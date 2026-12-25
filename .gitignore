@@ -1,0 +1,8 @@
+# Local offline reference & scratch verification files
+Cat-Cursor-zh-CN.html
+work/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.tmp
