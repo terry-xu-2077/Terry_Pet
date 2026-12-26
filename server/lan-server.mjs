@@ -149,7 +149,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
   const BALL_POOL = ['soccer', 'tennis', 'baseball', 'yarn', 'bouncy'];
   // Shared normalized ball state (nx, ny in [0, 1] so different screen sizes stay aligned!)
   const ball = {
-    nx: 0.52, ny: 0.48, nvx: 0, nvy: 0, spin: 0, seq: 0,
+    nx: 0.52, ny: 0.48, nvx: 0, nvy: 0, spin: 0, seq: 0, round: 0,
     hitterId: null, hitterUuid: null, ballType: 'soccer', colorIdx: 0
   };
 
@@ -512,6 +512,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         client.state = msg.state;
         broadcast({type: 'peer_state', id, uuid: client.uuid, state: msg.state}, id);
       } else if (msg.type === 'ball') {
+        if (msg.round !== undefined && msg.round !== ball.round) return;
         Object.assign(ball, {
           nx: Number(msg.nx) || 0.5,
           ny: Number(msg.ny) || 0.5,
@@ -526,7 +527,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         broadcast({type: 'ball', ball}, id);
       } else if (msg.type === 'goal') {
         const now = Date.now();
-        if (now - lastGoalAt < 3000) return;
+        if (msg.round === undefined ? now - lastGoalAt < 3000 : msg.round !== ball.round) return;
         lastGoalAt = now;
         const scorerUuid = msg.scorerUuid || ball.hitterUuid || client.uuid;
         if (scorerUuid) {
@@ -542,6 +543,9 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
           ny: 0.24 + Math.random() * 0.44,
           nvx: 0, nvy: 0, spin: 0,
           seq: ball.seq + 1,
+          round: ball.round + 1,
+          hitterId: null,
+          hitterUuid: null,
           fast: false,
           ballType: nextType,
           colorIdx: nextColor

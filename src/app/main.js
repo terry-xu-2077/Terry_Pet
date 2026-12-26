@@ -15,6 +15,9 @@ import { DEG } from '../engine/math.js';
 const {min} = Math;
 
 const field = el('field');
+const previewApp = el('previewApp');
+const arenaFrame = el('soloArena');
+const openArena = el('openArena');
 const ctx = field.getContext('2d');
 const scene = createPlayground();
 const {world} = scene;
@@ -103,6 +106,7 @@ function setPause(v) {
 }
 
 function resize() {
+  if (!arenaFrame.hidden) return;
   const width = innerWidth, height = innerHeight;
   const dpr = min(devicePixelRatio || 1, 2);
   field.width = width * dpr; field.height = height * dpr;
@@ -115,6 +119,30 @@ function resize() {
   viewport = {width, height, scale};
   renderScene();
 }
+
+openArena.onclick = () => {
+  scene.release(performance.now());
+  stopStudioDrag();
+  previewApp.hidden = true;
+  arenaFrame.hidden = false;
+  if (!arenaFrame.hasAttribute('srcdoc') && !arenaFrame.hasAttribute('src')) {
+    const html = JSON.parse(el('soloArenaDocument').textContent);
+    if (html) arenaFrame.srcdoc = html;
+    else arenaFrame.src = arenaFrame.dataset.devSrc;
+  } else {
+    arenaFrame.contentWindow.postMessage('terrypet:resume-solo', '*');
+  }
+  arenaFrame.focus();
+};
+
+window.addEventListener('message', event => {
+  if (event.source !== arenaFrame.contentWindow || event.data !== 'terrypet:show-preview') return;
+  arenaFrame.contentWindow.postMessage('terrypet:pause-solo', '*');
+  arenaFrame.hidden = true;
+  previewApp.hidden = false;
+  resize();
+  openArena.focus();
+});
 
 function stopStudioDrag() {
   if (!studioDrag) return;
@@ -194,6 +222,10 @@ window.TerryPet = {
 function tick(now) {
   const dt = lastTs ? min((now - lastTs) / 1000, 0.04) : 0.016;
   lastTs = now;
+  if (!arenaFrame.hidden) {
+    requestAnimationFrame(tick);
+    return;
+  }
   if (studioOpen) {
     if (studio.playing) {
       preview.advance(dt);

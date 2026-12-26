@@ -60,9 +60,9 @@ export function presetForAnimal(animalId) {
   return buildPersonality({talkative: 0.62, playful: 0.68, lazy: 0.38, ballDrive: 0.65}, '鸭鸭性格');
 }
 
-export function loadSavedProfile() {
+export function loadSavedProfile(storageKey = STORAGE_KEY) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data || !data.username || !data.petName) return null;
@@ -76,20 +76,20 @@ export function loadSavedProfile() {
       personality: buildPersonality(data.personality || presetForAnimal(animal.id)),
       outfit: readOutfit(animal, data.outfit)
     };
-    if (!data.uuid) saveProfile(loaded);
+    if (!data.uuid) saveProfile(loaded, storageKey);
     return loaded;
   } catch {
     return null;
   }
 }
 
-export function saveProfile(profile) {
+export function saveProfile(profile, storageKey = STORAGE_KEY) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+    localStorage.setItem(storageKey, JSON.stringify(profile));
   } catch {}
 }
 
-export function createOnboarding(onComplete) {
+export function createOnboarding(onComplete, storageKey) {
   const modal = document.getElementById('onboardModal');
   const titleEl = document.getElementById('onboardTitle');
   const closeBtn = document.getElementById('onboardClose');
@@ -717,7 +717,7 @@ export function createOnboarding(onComplete) {
       personality: buildPersonality(draft.personality, draft.personality.label),
       outfit: readOutfit(getAnimal(), draft.outfit)
     };
-    saveProfile(finalProfile);
+    saveProfile(finalProfile, storageKey);
     close(false);
     onComplete(finalProfile);
   };

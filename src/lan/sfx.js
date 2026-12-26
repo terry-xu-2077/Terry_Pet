@@ -1,6 +1,7 @@
 // Lightweight Web Audio SFX manager for TerryPet (MP3 only, Node-safe, autoplay-safe)
 const MUTE_KEY = 'TerryPet.sfx.muted.v1';
 const BASE_URL = '/assets/sfx/';
+const embeddedSfx = typeof TERRY_OFFLINE_SFX === 'undefined' ? null : TERRY_OFFLINE_SFX;
 
 const MEOW_KEYS = ['cat-meow', 'cat-meow-curious', 'cat-meow-drowsy'];
 const ALL_KEYS = [
@@ -43,10 +44,12 @@ async function loadBuffer(key) {
   if (buffers.has(key)) return buffers.get(key);
   if (loading.has(key)) return loading.get(key);
   const ctx = getCtx();
-  if (!ctx || typeof fetch !== 'function') return null;
+  if (!ctx) return null;
 
-  const p = fetch(`${BASE_URL}${key}.mp3`)
-    .then(r => (r.ok ? r.arrayBuffer() : null))
+  const bytes = embeddedSfx
+    ? Promise.resolve().then(() => Uint8Array.from(atob(embeddedSfx[key]), ch => ch.charCodeAt(0)).buffer)
+    : fetch(`${BASE_URL}${key}.mp3`).then(r => (r.ok ? r.arrayBuffer() : null));
+  const p = bytes
     .then(ab => (ab ? ctx.decodeAudioData(ab) : null))
     .then(buf => {
       if (buf) buffers.set(key, buf);

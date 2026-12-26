@@ -31,14 +31,14 @@ try {
     await page.click('[data-animal="' + id + '"]');
     assert.equal(await page.evaluate(() => window.TerryPet.animal.id), id);
   }
-  assert.equal(await page.locator('#animalList button').count(), 9);
+  assert.equal(await page.locator('#animalList button').count(), 11);
   for (const name of ['british', 'ginger', 'ragdoll', 'silver', 'tuxedo', 'golden', 'lihua']) {
     await choose(name);
     assert.equal(await page.textContent('#frameInfo'), '2 / 16');
   }
   await page.click('[data-clip="pounce"]');
   await choose('duckling');
-  assert.equal(await page.locator('#clipList button').count(), 16);
+  assert.equal(await page.locator('#clipList button').count(), 18);
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'fly');
   await page.click('#stNext');
   assert.equal(await page.textContent('#frameInfo'), '2 / 48');
@@ -79,7 +79,7 @@ try {
     }
     return draws;
   });
-  assert.equal(result, 1408);
+  assert.equal(result, 1840);
   await page.click('#studioBtn');
   assert.equal(await page.locator('#actions button').count(), 10);
   await page.click('[data-mode="run"]');
@@ -91,7 +91,7 @@ try {
   assert.equal(await page.locator('[data-mode="meow"]').count(), 0);
   await choose('siamese');
   await page.click('#studioBtn');
-  assert.equal(await page.locator('#clipList button').count(), 20);
+  assert.equal(await page.locator('#clipList button').count(), 22);
   await page.click('#studioBtn');
   await page.click('[data-mode="sit"]');
   assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'sit');
@@ -102,8 +102,36 @@ try {
   await page.mouse.up();
   assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'tennis');
   assert.deepEqual(requests, [url]);
+  const sockets = [];
+  page.on('websocket', ws => sockets.push(ws.url()));
+  await page.click('#openArena');
+  const arena = page.frameLocator('#soloArena');
+  await arena.locator('#inputPetName').fill('布丁');
+  await arena.locator('#submitProfileBtn').click();
+  assert.equal(await arena.locator('#statusBadge').textContent(), '离线单人');
+  assert.equal(await arena.locator('#scorePetName').textContent(), '布丁');
+  assert.equal(await arena.locator('#scoreText').textContent(), '0');
+  const arenaFrame = await page.locator('#soloArena').elementHandle();
+  const game = await arenaFrame.contentFrame();
+  const setBallAtGoal = (velocity) => {
+    const {scene, goalZone} = window.__terryLan;
+    Object.assign(scene.world.toy, {x: goalZone.x, y: goalZone.yFront - 4, vx: 0, vy: velocity});
+  };
+  await game.evaluate(setBallAtGoal, 0);
+  await game.waitForFunction(() => window.__terryLan.scene.world.simTime > 0.15);
+  assert.equal(await arena.locator('#scoreText').textContent(), '0');
+  for (const score of ['1', '2']) {
+    await game.evaluate(setBallAtGoal, 300);
+    await game.waitForFunction(n => document.getElementById('scoreText').textContent === n, score);
+  }
+  await arena.getByRole('button', {name: '返回首页'}).click();
+  await page.locator('#openArena').waitFor();
+  await page.click('#openArena');
+  assert.equal(await arena.locator('#scoreText').textContent(), '2');
+  assert.deepEqual(requests, [url]);
+  assert.deepEqual(sockets, []);
   assert.deepEqual(errors, []);
-  console.log('Offline preview passed: ' + result + ' combinations, studio controls, drag and throw');
+  console.log('Offline preview and solo arena passed: ' + result + ' combinations, studio controls, ball play and scoring');
 } finally {
   await browser.close();
 }

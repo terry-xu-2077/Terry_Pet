@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TerryPet · 宠物游乐场</title>
 <link rel="stylesheet" href="./styles.css">
+<div id="previewApp">
 <canvas id="field" aria-label="宠物游乐场"></canvas>
 <header>
   <h1><svg viewBox="0 0 40 40"><ellipse cx="6" cy="16" rx="4.2" ry="5.8" transform="rotate(-24 6 16)"/><ellipse cx="15" cy="8" rx="4.3" ry="6"/><ellipse cx="26" cy="8.5" rx="4.3" ry="6"/><ellipse cx="35" cy="17" rx="4.2" ry="5.8" transform="rotate(24 35 17)"/><path d="M8 27Q10 24 14 19C17 15 23 15 26 19L33 28C37 35 30 39 24 36Q20 34 16 36C8 39 4 33 8 27"/></svg>TerryPet</h1>
@@ -17,6 +18,9 @@
     <div id="animalList" role="group" aria-label="宠物品种"></div>
   </section>
   <nav>
+    <button id="openArena" title="进入离线单人球场">
+      <span aria-hidden="true">⚽</span><span>单人球场</span>
+    </button>
     <button id="dressBtn" aria-label="宠物配饰" title="宠物配饰" aria-controls="wardrobe" aria-expanded="false">
       <svg viewBox="0 0 24 24"><path d="M9 10Q5 6 2 6Q0 12 2 18Q6 18 9 14M15 10Q19 6 22 6Q24 12 22 18Q18 18 15 14"/><rect x="9" y="9" width="6" height="6" rx="2"/></svg>
       <span>配饰</span>
@@ -74,5 +78,8 @@
   <p id="hint"><svg viewBox="0 0 18 22"><rect x="2" y="1" width="14" height="20" rx="7"/><path d="M9 5v4"/></svg><span><span id="hintStart"></span><span class="hint-divider"> · </span><span id="hintEnd"></span></span></p>
   <div id="actions" role="group" aria-label="宠物动作"></div>
 </footer>
+</div>
+<iframe id="soloArena" title="离线单人球场" data-dev-src="../lan/index.html?mode=solo" hidden></iframe>
+<script id="soloArenaDocument" type="application/json">null</script>
 <script type="module" src="./main.js"></script>
 </html>

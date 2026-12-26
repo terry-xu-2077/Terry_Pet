@@ -8,7 +8,7 @@ import {
   getFacilities, hitFacility, drawPlaygroundBackdrop, drawFacilities, drawCatHouseFront, clipCatHouseDoor
 } from './facilities.js';
 import {
-  getGoalZone, isBallInGoal, collideBallWithGoal, collideBallWithFacilities, drawGoalBase, drawGoalFront,
+  getGoalZone, crossedGoalLine, collideBallWithGoal, collideBallWithFacilities, drawGoalBase, drawGoalFront,
   getMovingSunspot, drawMovingSunspot,
   drawRoomba, drawProps, drawEmoteBubble, drawSoundwaves,
   spawnConfetti, updateAndDrawConfetti
@@ -17,9 +17,13 @@ import {loadSavedProfile, saveProfile, createOnboarding, buildPersonality} from 
 import {sfx} from './sfx.js';
 
 const {min, max, sin, cos, hypot, atan2} = Math;
+const solo = document.body.dataset.mode === 'solo'
+  || (window.parent !== window && new URLSearchParams(location.search).get('mode') === 'solo');
+const profileStorageKey = solo ? 'TerryPet.solo.profile.v1' : undefined;
 
 const field = document.getElementById('field');
 const ctx = field.getContext('2d');
+const hudTop = document.querySelector('.hud-top');
 const onboardModalEl = document.getElementById('onboardModal');
 const hudPetName = document.getElementById('hudPetName');
 const petNameBadge = document.getElementById('petNameBadge');
@@ -33,8 +37,9 @@ const statusBadge = document.getElementById('statusBadge');
 const addBotBtn = document.getElementById('addBotBtn');
 const removeBotBtn = document.getElementById('removeBotBtn');
 const sfxToggleBtn = document.getElementById('sfxToggleBtn');
-const scoreBadge = document.getElementById('scoreBadge');
 const scoreText = document.getElementById('scoreText');
+const scorePetName = document.getElementById('scorePetName');
+const scoreLeaders = document.getElementById('scoreLeaders');
 const shareUrlBtn = document.getElementById('shareUrlBtn');
 const actionBar = document.getElementById('actionBar');
 const facilityBar = document.getElementById('facilityBar');
@@ -45,7 +50,7 @@ const scene = createPlayground();
 const {world} = scene;
 const {toy} = world;
 
-let profile = loadSavedProfile();
+let profile = loadSavedProfile(profileStorageKey);
 let localLayer = null;
 let facilities = [];
 let goalZone = null;
@@ -92,7 +97,8 @@ function updateCamera(dt, snap = false) {
 }
 
 // Core gameplay state ("萌宠客厅大乱斗")
-let mouseControl = false;  // false = 🐾 自由行动 (default), true = 🖱️ 鼠标操作 (100% player-controlled)
+let mouseControl = solo;
+let soloPaused = false;
 let floorDragId = null;    // active pointer guiding the pet in 鼠标操作 mode
 let roomEpoch = Date.now();
 let watchCharge = 0;       // 0..1 progressive ball-interest buildup
@@ -100,7 +106,14 @@ let chasePhase = 'none';   // 'none' | 'watching' | 'stalking' | 'chasing'
 let chaseCooldown = 0;     // simTime cooldown after collision or disruption
 let wasAutoPlaying = false;
 let lastBallTouchUuid = null;
-let goalCooldown = 0;
+let ballRound = 0;
+let scores = [];
+let localGoals = 0;
+let ballCorrectionX = 0;
+let ballCorrectionY = 0;
+let respawnVisual = null;
+const BALL_FADE_OUT = 0.18;
+const BALL_FADE_IN = 0.24;
 let goalFlash = 0;
 let celebrateTimer = 0;
 let localBubble = null;    // {icon, t}
@@ -174,20 +187,30 @@ function wsSend(msg) {
 
 function updateOnlineStatus() {
   if (!connected) {
-    statusBadge.textContent = '离线模式（单机）';
+    statusBadge.textContent = solo ? '离线单人' : '离线模式（单机）';
     return;
   }
   statusBadge.textContent = `局域网在线 ${1 + peers.size} 人`;
 }
 
-function updateScoreboard(scores) {
-  if (!Array.isArray(scores) || !scores.length) {
-    scoreBadge.hidden = true;
-    return;
+function updateScoreboard() {
+  const own = scores.find(score => score.uuid === profile?.uuid);
+  scorePetName.textContent = profile?.petName || '我的宠物';
+  const goals = String(connected ? (own?.goals ?? 0) : localGoals);
+  if (scoreText.textContent !== goals) scoreText.textContent = goals;
+  const leaders = connected ? scores.filter(score => score !== own).slice(0, 3) : [];
+  scoreLeaders.replaceChildren();
+  for (const score of leaders) {
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    const count = document.createElement('strong');
+    name.textContent = peers.get(score.uuid)?.profile?.petName || score.petName;
+    name.title = name.textContent;
+    count.textContent = score.goals;
+    item.append(name, count);
+    scoreLeaders.append(item);
   }
-  const top = scores.slice(0, 3).map(s => `${s.petName} ${s.goals}`).join(' · ');
-  scoreText.textContent = top;
-  scoreBadge.hidden = false;
+  scoreLeaders.hidden = leaders.length === 0;
 }
 
 function packLocalState() {
@@ -500,17 +523,24 @@ function collideBallWithPets() {
 function handleGoalScored(msg) {
   sfx.playConfirm();
   goalFlash = 1.0;
-  updateScoreboard(msg.scores);
+  if (Array.isArray(msg.scores)) scores = msg.scores;
+  updateScoreboard();
   if (goalZone) spawnConfetti(confetti, goalZone.x, goalZone.y - 26 * goalZone.scale);
 
-  // Switch ball type & respawn at the new random position!
   if (msg.ball) {
+    respawnVisual = {
+      x: toy.x + ballCorrectionX, y: toy.y + ballCorrectionY,
+      spin: toy.spin, ballType, ballColorIdx, elapsed: 0
+    };
+    ballCorrectionX = ballCorrectionY = 0;
+    if (Number.isInteger(msg.ball.round)) ballRound = msg.ball.round;
     if (msg.ball.ballType) ballType = msg.ball.ballType;
     if (typeof msg.ball.colorIdx === 'number') ballColorIdx = msg.ball.colorIdx;
     const bp = fromNorm(msg.ball.nx, msg.ball.ny);
     toy.x = bp.x; toy.y = bp.y;
     toy.vx = 0; toy.vy = 0; toy.spin = 0;
     lastBallVx = 0; lastBallVy = 0;
+    lastBallTouchUuid = null;
   }
   const spec = getBallSpec(ballType);
   showToast(`⚽ 进球啦！「${msg.petName}」得 1 分！下一球：${spec.label}（${spec.desc}）`, 3400);
@@ -850,7 +880,7 @@ function handleSpawnedProp(prop) {
 // WebSocket Networking
 // =========================================================
 function connectLan() {
-  if (replacedByNewTab) return;
+  if (solo || replacedByNewTab) return;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -892,7 +922,8 @@ function connectLan() {
       myId = msg.id;
       if (msg.roomEpoch) roomEpoch = msg.roomEpoch;
       if (Array.isArray(msg.urls) && msg.urls.length) lanUrls = msg.urls;
-      if (Array.isArray(msg.scores)) updateScoreboard(msg.scores);
+      if (Array.isArray(msg.scores)) scores = msg.scores;
+      updateScoreboard();
       if (Array.isArray(msg.props)) activeProps = msg.props;
       // Clear any stale locomotion/facility state on reconnect after a server restart
       activeFacility = null;
@@ -904,6 +935,9 @@ function connectLan() {
       peers.clear();
       for (const p of msg.peers || []) upsertPeer(peerKey(p), p.id, p.profile, p.state);
       if (msg.ball) {
+        if (Number.isInteger(msg.ball.round)) ballRound = msg.ball.round;
+        ballCorrectionX = ballCorrectionY = 0;
+        respawnVisual = null;
         if (msg.ball.ballType) ballType = msg.ball.ballType;
         if (typeof msg.ball.colorIdx === 'number') ballColorIdx = msg.ball.colorIdx;
         const bp = fromNorm(msg.ball.nx, msg.ball.ny);
@@ -911,7 +945,7 @@ function connectLan() {
         toy.vx = (msg.ball.nvx || 0) * max(1, world.width);
         toy.vy = (msg.ball.nvy || 0) * max(1, world.bottomY - world.topY);
         toy.spin = msg.ball.spin || 0;
-        lastBallTouchUuid = msg.ball.hitterUuid || lastBallTouchUuid;
+        lastBallTouchUuid = msg.ball.hitterUuid || null;
         lastBallVx = toy.vx; lastBallVy = toy.vy;
       }
       updateOnlineStatus();
@@ -920,6 +954,7 @@ function connectLan() {
       if (profile?.uuid && key === profile.uuid) return;
       const existed = peers.has(key);
       upsertPeer(key, msg.id, msg.profile, msg.state);
+      if (scores.some(score => score.uuid === key)) updateScoreboard();
       if (!existed && msg.profile?.petName) {
         showToast(`🐾 ${msg.profile.username} 带着「${msg.profile.petName}」加入了游乐场！`);
       }
@@ -936,10 +971,14 @@ function connectLan() {
       }
     } else if (msg.type === 'ball' && msg.ball) {
       const b = msg.ball;
+      if (Number.isInteger(b.round) && b.round !== ballRound) return;
       if (b.ballType) ballType = b.ballType;
       if (typeof b.colorIdx === 'number') ballColorIdx = b.colorIdx;
       const bp = fromNorm(b.nx, b.ny);
       const spanY = max(1, world.bottomY - world.topY);
+      // Reconcile physics immediately and ease the drawn ball onto the synced path.
+      ballCorrectionX += toy.x - bp.x;
+      ballCorrectionY += toy.y - bp.y;
       toy.x = bp.x;
       toy.y = bp.y;
       toy.vx = (b.nvx || 0) * max(1, world.width);
@@ -978,6 +1017,7 @@ function connectLan() {
     ws = null;
     connected = false;
     peers.clear();
+    updateScoreboard();
     if (replacedByNewTab) {
       statusBadge.textContent = '已在其他标签页联机';
       return;
@@ -993,6 +1033,7 @@ function broadcastBall(fast = false, hitterUuid = profile?.uuid || null) {
   if (hitterUuid) lastBallTouchUuid = hitterUuid;
   wsSend({
     type: 'ball',
+    round: ballRound,
     nx, ny,
     nvx: toy.vx / max(1, world.width),
     nvy: toy.vy / spanY,
@@ -1011,6 +1052,7 @@ function syncControlModeBtn() {
   world.directMove = mouseControl;
   if (!controlModeBtn) return;
   controlModeBtn.textContent = mouseControl ? '🖱️ 鼠标操作' : '🐾 自由行动';
+  controlModeBtn.title = mouseControl ? '点击地面走位，点击球射门。再点击切回自由行动' : '宠物自主行动，点击切换鼠标操作';
 }
 if (controlModeBtn) {
   syncControlModeBtn();
@@ -1106,6 +1148,7 @@ function applyProfile(nextProfile) {
   scene.setPersonality(profile.personality);
   localLayer = createDecoration(entry, readOutfit(entry, profile.outfit));
   hudPetName.textContent = profile.petName;
+  updateScoreboard();
   rebuildActionBar();
   wsSend({type: 'profile', profile, state: packLocalState()});
 }
@@ -1124,8 +1167,9 @@ function closeInlineRename(commit) {
     const nextName = inlineRenameInput.value.trim().slice(0, 16);
     if (nextName && nextName !== profile.petName) {
       profile.petName = nextName;
-      saveProfile(profile);
+      saveProfile(profile, profileStorageKey);
       hudPetName.textContent = nextName;
+      updateScoreboard();
       wsSend({type: 'profile', profile, state: packLocalState()});
       showToast(`✨ 宠物已改名为「${nextName}」`);
     }
@@ -1145,7 +1189,21 @@ inlineRenameInput.onkeydown = e => {
 const onboarding = createOnboarding(p => {
   applyProfile(p);
   if (connected) wsSend({type: 'join', profile: p, state: packLocalState()});
-});
+  if (solo && localGoals === 0) showToast('点击地面走位，绕到球的上方后，点击球朝球门射门。', 3500);
+}, profileStorageKey);
+
+if (solo) {
+  for (const button of [addBotBtn, removeBotBtn, shareUrlBtn]) button.hidden = true;
+  for (const button of document.querySelectorAll('[data-return-to-preview]')) {
+    button.hidden = false;
+    button.onclick = () => window.parent.postMessage('terrypet:show-preview', '*');
+  }
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent) return;
+    if (event.data === 'terrypet:pause-solo') soloPaused = true;
+    if (event.data === 'terrypet:resume-solo') soloPaused = false;
+  });
+}
 
 editProfileBtn.onclick = () => {
   sfx.playPanelOpen();
@@ -1223,9 +1281,9 @@ function drawNameTag(ctx, x, y, petName, ownerName, isSelf, scale) {
   ctx.textBaseline = 'bottom';
   ctx.lineJoin = 'round';
   ctx.lineWidth = 3.5;
-  ctx.strokeStyle = 'rgba(255, 250, 240, 0.88)';
+  ctx.strokeStyle = '#3b2a23';
   ctx.strokeText(fullText, x, y);
-  ctx.fillStyle = isSelf ? '#5a3c28' : '#4a647a';
+  ctx.fillStyle = '#fff';
   ctx.fillText(fullText, x, y);
   ctx.restore();
 }
@@ -1355,11 +1413,17 @@ function renderAll(nowSec, dt, sunspot) {
   // 3. Tennis ball feathered soft ground shadow
   const bScale = min(1.08, scale * 0.86);
   const liftY = dragId !== null ? 6 * bScale : 0;
+  const fadingOut = respawnVisual && respawnVisual.elapsed < BALL_FADE_OUT;
+  const ballX = fadingOut ? respawnVisual.x : toy.x + ballCorrectionX;
+  const ballY = fadingOut ? respawnVisual.y : toy.y + ballCorrectionY;
+  const ballOpacity = fadingOut ? 1 - respawnVisual.elapsed / BALL_FADE_OUT
+    : respawnVisual ? min(1, (respawnVisual.elapsed - BALL_FADE_OUT) / BALL_FADE_IN) : 1;
   const sRx = 27 * bScale * (dragId !== null ? 0.86 : 1);
   const sRy = 8.5 * bScale;
   const sAlpha = dragId !== null ? 0.26 : 0.46;
   ctx.save();
-  ctx.translate(toy.x - 3 * bScale, toy.y + 20 * bScale);
+  ctx.globalAlpha *= ballOpacity;
+  ctx.translate(ballX - 3 * bScale, ballY + 20 * bScale);
   ctx.scale(sRx, sRy);
   const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
   sg.addColorStop(0, `rgba(54, 34, 18, ${sAlpha})`);
@@ -1419,8 +1483,14 @@ function renderAll(nowSec, dt, sunspot) {
   // 5. Depth-sort remaining pets, Roomba, and tennis ball by ground Y
   const drawables = [];
   drawables.push({
-    y: toy.y + 17 * scale,
-    draw: () => drawArenaBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin, ballType, ballColorIdx)
+    y: ballY + 17 * scale,
+    draw: () => {
+      ctx.save();
+      ctx.globalAlpha *= ballOpacity;
+      drawArenaBall(ctx, ballX, ballY - liftY, bScale, fadingOut ? respawnVisual.spin : toy.spin,
+        fadingOut ? respawnVisual.ballType : ballType, fadingOut ? respawnVisual.ballColorIdx : ballColorIdx);
+      ctx.restore();
+    }
   });
 
   if (roomba) {
@@ -1481,7 +1551,7 @@ function drawOffscreenGoalIndicator(ctx, goal, nowSec) {
   const gx = (goal.x - camera.x) * camera.zoom;
   const gy = (goal.y - 16 * goal.scale - camera.y) * camera.zoom;
   const compact = screenH < 500;
-  const topSafe = compact ? 44 : 66;
+  const topSafe = min(screenH * 0.48, hudTop.offsetTop + hudTop.offsetHeight + 6);
   const botSafe = compact ? 16 : 24;
   const halfGoalW = goal.halfW * camera.zoom * 0.65;
 
@@ -1565,6 +1635,7 @@ function drawOffscreenGoalIndicator(ctx, goal, nowSec) {
 
 function resize() {
   const rect = field.getBoundingClientRect();
+  if (solo && (!rect.width || !rect.height)) return;
   const screenW = max(1, Math.round(rect.width || innerWidth));
   const screenH = max(1, Math.round(rect.height || innerHeight));
   const isMobile = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
@@ -1747,6 +1818,12 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 120));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 resize();
 
+if (solo) {
+  const start = fromNorm(0.57, 0.55);
+  toy.x = start.x;
+  toy.y = start.y;
+}
+
 if (profile) {
   applyProfile(profile);
 } else {
@@ -1754,14 +1831,23 @@ if (profile) {
   onboarding.open(null, {firstTime: true});
 }
 
-fetch('/api/info').then(r => r.json()).then(d => {
-  if (Array.isArray(d.urls) && d.urls.length) lanUrls = d.urls;
-}).catch(() => {});
-connectLan();
+if (solo) {
+  updateOnlineStatus();
+} else {
+  fetch('/api/info').then(r => r.json()).then(d => {
+    if (Array.isArray(d.urls) && d.urls.length) lanUrls = d.urls;
+  }).catch(() => {});
+  connectLan();
+}
 
 // Main simulation + render loop
 let lastTs = 0;
 function loop(ts) {
+  if (solo && (soloPaused || !onboardModalEl.hidden)) {
+    lastTs = 0;
+    requestAnimationFrame(loop);
+    return;
+  }
   if (!lastTs) lastTs = ts;
   const dt = min(0.05, (ts - lastTs) / 1000);
   lastTs = ts;
@@ -1769,6 +1855,16 @@ function loop(ts) {
   const nowSec = ts / 1000;
   const roomTime = (Date.now() - roomEpoch) / 1000;
   const sunspot = getMovingSunspot(world, roomTime);
+  if (respawnVisual) {
+    respawnVisual.elapsed += dt;
+    if (respawnVisual.elapsed >= BALL_FADE_OUT + BALL_FADE_IN) respawnVisual = null;
+  }
+  const correctionDist = hypot(ballCorrectionX, ballCorrectionY);
+  if (correctionDist > 0) {
+    const correction = correctionDist < 0.5 ? 1 : min(follow(12, dt), 720 * dt / correctionDist);
+    ballCorrectionX *= 1 - correction;
+    ballCorrectionY *= 1 - correction;
+  }
 
   if (goalFlash > 0) goalFlash = max(0, goalFlash - dt * 1.4);
   if (celebrateTimer > 0) {
@@ -1779,8 +1875,10 @@ function loop(ts) {
   const prevBallX = toy.x;
   const prevBallY = toy.y;
   scene.advance(dt);
+  let scored = false;
   if (world.dragId === null) {
     const hitGoalSide = goalZone ? collideBallWithGoal(goalZone, toy, prevBallX, prevBallY) : false;
+    scored = !hitGoalSide && crossedGoalLine(goalZone, toy, prevBallX, prevBallY);
     const hitFac = collideBallWithFacilities(facilities, toy);
     const hitPetBody = collideBallWithPets();
     if ((hitGoalSide || hitFac || hitPetBody) && hypot(toy.vx, toy.vy) > 45 * max(0.6, world.scale)) {
@@ -1871,20 +1969,18 @@ function loop(ts) {
   lastBallVx = toy.vx;
   lastBallVy = toy.vy;
 
-  // Goal scoring detection!
-  if (goalZone && world.dragId === null && world.simTime >= goalCooldown && isBallInGoal(goalZone, toy)) {
-    goalCooldown = world.simTime + 3.2;
-    const scorerUuid = lastBallTouchUuid || profile?.uuid;
+  if (scored && profile) {
+    const scorerUuid = lastBallTouchUuid || profile.uuid;
     if (connected) {
-      wsSend({type: 'goal', scorerUuid});
+      wsSend({type: 'goal', scorerUuid, round: ballRound});
     } else {
       const next = pickRandomBall(ballType);
+      localGoals++;
       handleGoalScored({
         scorerUuid,
-        petName: profile?.petName || '小宠物',
-        scores: [{uuid: scorerUuid, petName: profile?.petName || '小宠物', goals: 1}],
+        petName: profile.petName,
         ball: {
-          nx: 0.26 + Math.random() * 0.48,
+          nx: 0.38 + Math.random() * 0.24,
           ny: 0.24 + Math.random() * 0.44,
           ballType: next.ballType,
           colorIdx: next.colorIdx

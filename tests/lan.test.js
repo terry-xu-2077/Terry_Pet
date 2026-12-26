@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLanServer} from '../server/lan-server.mjs';
 import {getFacilities, hitFacility} from '../src/lan/facilities.js';
-import {getGoalZone, isBallInGoal, getMovingSunspot} from '../src/lan/arena.js';
+import {crossedGoalLine, getGoalZone, isBallInGoal, getMovingSunspot} from '../src/lan/arena.js';
 import {buildPersonality} from '../src/lan/onboarding.js';
 import {animals} from '../src/animals/catalog.js';
 import {personalities} from '../src/animals/cat/personality.js';
@@ -136,7 +136,7 @@ test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sy
     const u1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const u2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const ws1 = new WebSocket(wsUrl);
-    await waitMsg(ws1, m => m.type === 'welcome');
+    const {ball: startBall} = await waitMsg(ws1, m => m.type === 'welcome');
     ws1.send(JSON.stringify({type: 'join', profile: {uuid: u1, username: '小明', petName: '小橘', animalId: 'ginger'}}));
 
     const ws2 = new WebSocket(wsUrl);
@@ -145,12 +145,25 @@ test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sy
 
     // Goal scoring updates scoreboard, swaps to a new random ballType, and respawns ball randomly on the field
     const goalP = waitMsg(ws2, m => m.type === 'goal_scored');
-    ws1.send(JSON.stringify({type: 'goal', scorerUuid: u1}));
+    ws1.send(JSON.stringify({type: 'goal', scorerUuid: u1, round: startBall.round}));
     const goalMsg = await goalP;
     assert.equal(goalMsg.scorerUuid, u1);
     assert.equal(goalMsg.scores[0].goals, 1);
     assert.ok(goalMsg.ball.nx >= 0.25 && goalMsg.ball.nx <= 0.75);
     assert.notEqual(goalMsg.ball.ballType, 'soccer');
+    assert.equal(goalMsg.ball.round, startBall.round + 1);
+
+    // Messages already in flight from the previous ball must not undo the respawn.
+    const subsequent = [];
+    const collect = e => subsequent.push(JSON.parse(e.data));
+    ws2.addEventListener('message', collect);
+    ws1.send(JSON.stringify({type: 'ball', round: startBall.round, nx: 0.1, ny: 0.9}));
+    ws1.send(JSON.stringify({type: 'goal', round: startBall.round, scorerUuid: u1}));
+    const nextGoal = waitMsg(ws2, m => m.type === 'goal_scored' && m.ball.round === goalMsg.ball.round + 1);
+    ws1.send(JSON.stringify({type: 'goal', round: goalMsg.ball.round, scorerUuid: u1}));
+    assert.equal((await nextGoal).scores[0].goals, 2);
+    ws2.removeEventListener('message', collect);
+    assert.deepEqual(subsequent.map(msg => msg.type), ['goal_scored']);
 
     // Soundwave broadcast
     const waveP = waitMsg(ws2, m => m.type === 'soundwave');
@@ -183,8 +196,14 @@ test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sy
     // Goal zone geometry & moving sunspot sanity
     const w = {width: 1200, topY: 160, bottomY: 660, scale: 1};
     const gz = getGoalZone(w);
+    assert.ok(Math.abs(gz.halfW / gz.scale - 62 * 1.4) < 1e-10);
     assert.equal(isBallInGoal(gz, {x: gz.x, y: gz.y}), true);
     assert.equal(isBallInGoal(gz, {x: 600, y: 400}), false);
+    const nearPost = gz.x + 65 * gz.scale;
+    assert.equal(crossedGoalLine(gz, {x: nearPost, y: gz.yFront + 3}, nearPost, gz.yFront - 3), true);
+    assert.equal(crossedGoalLine(gz, {x: gz.x, y: gz.yFront - 1}, gz.x, gz.yFront - 3), false);
+    assert.equal(crossedGoalLine(gz, {x: gz.x, y: gz.yFront + 3}, gz.x, gz.yFront + 1), false);
+    assert.equal(crossedGoalLine(gz, {x: gz.maxX + 1, y: gz.yFront + 3}, gz.maxX + 1, gz.yFront - 3), false);
     const sun1 = getMovingSunspot(w, 0);
     const sun2 = getMovingSunspot(w, 20);
     assert.notEqual(sun1.x, sun2.x);

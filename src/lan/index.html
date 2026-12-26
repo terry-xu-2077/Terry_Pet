@@ -11,6 +11,7 @@
 
   <header class="hud-top">
     <div class="hud-left">
+      <button class="chip-btn return-btn" data-return-to-preview hidden>← 返回首页</button>
       <button id="petNameBadge" class="chip-btn name-badge" title="点击随时修改宠物名字">
         <span class="dot"></span>
         <span id="hudPetName">小橘</span>
@@ -25,23 +26,32 @@
       <button id="controlModeBtn" class="chip-btn" title="切换自由行动或鼠标控制">🐾 自由行动</button>
     </div>
 
+    <section id="scoreboard" class="scoreboard" aria-label="球场计分板">
+      <div class="scoreboard-title"><span aria-hidden="true">⚽</span> 球场计分</div>
+      <div class="scoreboard-team">
+        <div class="scoreboard-player">
+          <span id="scorePetName">我的宠物</span>
+          <strong id="scoreText" aria-live="polite" aria-atomic="true" aria-label="进球数">0</strong>
+        </div>
+        <ol id="scoreLeaders" class="scoreboard-leaders" aria-label="其他宠物进球排行" hidden></ol>
+      </div>
+    </section>
     <div class="hud-right">
-      <div id="scoreBadge" class="status-pill score-pill" hidden>🏆 <span id="scoreText">0</span></div>
       <button id="addBotBtn" class="chip-btn" title="添加一只电脑玩家宠物">+ 电脑</button>
       <button id="removeBotBtn" class="chip-btn" title="移除一只电脑玩家宠物">- 电脑</button>
       <button id="sfxToggleBtn" class="chip-btn" title="开关音效" aria-label="开关音效">🔊</button>
       <span id="statusBadge" class="status-pill">连接中...</span>
       <button id="shareUrlBtn" class="chip-btn" title="点击复制局域网联机地址">局域网地址</button>
     </div>
+    <div id="toast" class="toast" role="status" hidden></div>
   </header>
-
-  <div id="toast" class="toast" hidden></div>
 
   <!-- Full-screen Pet Creation / Customization Studio -->
   <div id="onboardModal" class="catalog-overlay" hidden>
     <!-- Top Bar: Owner chip (left), Logo & subtitle (center), Settings gear (right) -->
     <div class="catalog-topbar">
       <div class="topbar-left">
+        <button class="circle-icon-btn" data-return-to-preview hidden aria-label="返回首页" title="返回首页">⌂</button>
         <button id="onboardClose" class="circle-icon-btn" aria-label="返回游乐场" title="返回游乐场">←</button>
         <label class="owner-chip" title="点击修改主人昵称">
           <span class="owner-chip-label">主人</span>

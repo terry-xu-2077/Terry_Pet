@@ -25,14 +25,14 @@ export function getGoalZone(world) {
   const s = max(0.58, min(1.12, scale * 0.92));
   const x = width * 0.5;
   const y = bottomY - 12 * s;
-  const halfW = 62 * s;
+  const halfW = 62 * 1.4 * s;
   const depth = 24 * s;
+  const yFront = y - depth * 0.58;
   return {
-    x, y, halfW, depth, scale: s,
-    // Ball scores when it enters the goal mouth from above
+    x, y, halfW, depth, yFront, scale: s,
     minX: x - halfW + 8 * s,
     maxX: x + halfW - 8 * s,
-    minY: y - depth * 0.85,
+    minY: yFront,
     maxY: y + depth * 0.85
   };
 }
@@ -42,13 +42,19 @@ export function isBallInGoal(goal, toy) {
   return toy.x >= goal.minX && toy.x <= goal.maxX && toy.y >= goal.minY && toy.y <= goal.maxY;
 }
 
+export function crossedGoalLine(goal, toy, prevX, prevY) {
+  if (!goal || prevY >= goal.yFront || toy.y < goal.yFront) return false;
+  const t = (goal.yFront - prevY) / (toy.y - prevY);
+  return isBallInGoal(goal, {x: prevX + (toy.x - prevX) * t, y: goal.yFront});
+}
+
 // Rebound the ball off the goal's front posts and left/right side nets so it can ONLY enter through the front mouth!
 export function collideBallWithGoal(goal, toy, prevX = toy.x, prevY = toy.y) {
   if (!goal || !toy) return false;
   const s = goal.scale || 1;
   const xL = goal.x - goal.halfW;
   const xR = goal.x + goal.halfW;
-  const yFront = goal.y - goal.depth * 0.58;
+  const {yFront} = goal;
   const yBack = goal.y + goal.depth * 0.78;
   const ballR = 15 * s;
   const postHitR = ballR + 5 * s;
@@ -131,13 +137,12 @@ export function collideBallWithFacilities(facilities, toy) {
 }
 
 function goalGeometry(goal) {
-  const {x, y, halfW, depth, scale: s} = goal;
+  const {x, y, halfW, depth, yFront, scale: s} = goal;
   const inset = 10 * s;
   const xFL = x - halfW;
   const xFR = x + halfW;
   const xBL = x - halfW + inset;
   const xBR = x + halfW - inset;
-  const yFront = y - depth * 0.58;
   const yBack = y + depth * 0.62;
   const hFront = 40 * s;
   const hBack = 24 * s;
