@@ -135,6 +135,56 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   #petSwitch{padding-left:6px}
   nav button{padding:0;min-width:34px}
 }
+
+#dressBtn{color:#744259;background:#ffe1e8;border-color:#eeb7c6}
+#dressBtn:hover,#dressBtn[aria-expanded=true]{background:#ffbfce;border-color:#cd708e}
+#wardrobe{position:absolute;right:3vw;top:72px;z-index:6;width:min(352px,94vw);padding:15px;max-height:calc(100dvh - 84px);overflow:auto;overscroll-behavior:contain;background:var(--paper);border:1px solid var(--line);border-radius:21px;box-shadow:0 14px 38px #65433326}
+.dress-title,#wardrobe h3{display:flex;align-items:center;gap:8px}
+.dress-title h2{font-size:16px;margin:0 auto 0 2px}
+#wardrobe h3{justify-content:space-between;margin:12px 2px 7px;font-size:14px;height:21px}
+#dressClose,.fitting button{height:29px;width:29px;border-radius:50%;background:var(--tint);border:1px solid var(--line)}
+#dressClose svg,.fitting svg{width:16px;height:16px}
+#undress,.remove-piece,.swatches button{padding:2px;color:#536889;font-size:12px;font-weight:600}
+#undress:disabled{opacity:.5;cursor:default}
+#undress:enabled:hover,.remove-piece:hover,.swatches button:hover{color:var(--rose);text-decoration:underline}
+.fitting{margin-top:11px;border-radius:15px;position:relative;display:flex;align-items:center;justify-content:center;gap:6px;background:radial-gradient(ellipse 87% 28% at 50% 100%,#ffedbd 99%,transparent 100%),linear-gradient(165deg,#d8edff,#f4fafd)}
+#outfitPreview{width:65%;max-width:200px}
+.fitting button{background:var(--paper);border-color:var(--mist)}
+.fitting button:hover,#dressClose:hover{background:var(--sky)}
+.accessory-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.accessory-options button{min-width:0;flex-direction:column;border-radius:13px;background:var(--tint);border:1px solid #ede6d7;gap:2px;padding:6px 0 7px;font-size:12px;font-weight:600}
+.accessory-options button:hover{background:var(--honey);border-color:var(--gold)}
+.accessory-options button[aria-pressed=true]{background:#ffedb4;border-color:var(--gold);box-shadow:inset 0 0 0 .5px var(--gold)}
+.accessory-options svg,.accessory-options canvas{width:68px;height:42px;max-width:100%;stroke:#493327;stroke-width:2.5}
+.swatches:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:9px 1px 2px}
+.swatches label{display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer}
+.swatches label:hover{color:var(--rose)}
+.swatches input{appearance:none;background:white;width:24px;height:24px;padding:2px;border:1px solid #bfb9ac;border-radius:50%;cursor:pointer}
+.swatches input::-webkit-color-swatch-wrapper{padding:0}
+.swatches input::-webkit-color-swatch{border:0;border-radius:50%}
+.swatches input::-moz-color-swatch{border:0;border-radius:50%}
+.swatches button{margin-left:auto}
+@media(max-width:850px){
+  #dressBtn span{display:none}
+  #dressBtn{padding:0;min-width:40px}
+}
+@media(max-width:700px){
+  #wardrobe{top:62px;max-height:calc(100dvh - 72px);padding:12px}
+  nav{gap:4px}
+  nav button,#dressBtn,#studioBtn{padding:0;min-width:36px}
+}
+@media(max-width:440px){
+  #full{display:none}
+  nav button,#dressBtn,#studioBtn{min-width:33px;height:36px}
+}
+@media(max-width:345px){
+  h1{display:none}
+  #petSwitch{margin-left:0}
+}
+@media(max-height:610px){
+  #outfitPreview{max-width:130px}
+  .accessory-options svg,.accessory-options canvas{height:34px;width:55px}
+}
 </style>
 <canvas id="field" aria-label="宠物游乐场"></canvas>
 <header>
@@ -149,6 +199,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     <div id="animalList" role="group" aria-label="宠物品种"></div>
   </section>
   <nav>
+    <button id="dressBtn" aria-label="宠物配饰" title="宠物配饰" aria-controls="wardrobe" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><path d="M9 10Q5 6 2 6Q0 12 2 18Q6 18 9 14M15 10Q19 6 22 6Q24 12 22 18Q18 18 15 14"/><rect x="9" y="9" width="6" height="6" rx="2"/></svg>
+      <span>配饰</span>
+    </button>
     <button id="studioBtn" aria-label="动作调试" title="动作工坊 / 8朝向逐帧调试" aria-pressed="false">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M10 9l5 3-5 3V9z"/></svg>
       <span>动作调试</span>
@@ -158,6 +212,19 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     <button id="full" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
   </nav>
 </header>
+<section id="wardrobe" aria-label="宠物配饰" hidden>
+  <div class="dress-title">
+    <h2>宠物配饰</h2>
+    <button id="undress">全部摘下</button>
+    <button id="dressClose" aria-label="关闭配饰"><svg viewBox="0 0 24 24"><path d="M6 6L18 18M6 18L18 6"/></svg></button>
+  </div>
+  <div class="fitting">
+    <button id="turnLeft" aria-label="向左旋转试戴预览"><svg viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></svg></button>
+    <canvas id="outfitPreview" width="400" height="264" aria-label="试戴预览"></canvas>
+    <button id="turnRight" aria-label="向右旋转试戴预览"><svg viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></svg></button>
+  </div>
+  <div id="dressSlots"></div>
+</section>
 <section id="settings" hidden>
   <label>宠物大小<input id="size" type="range" min="65" max="150" value="105"></label>
   <label>追逐速度<input id="speed" type="range" min="60" max="180" value="100"></label>
@@ -299,8 +366,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const contacts = /* @__PURE__ */ new Set();
     for (const { id, parent, channel, contact, limits } of bones) {
       if (!id || seen.has(id) || !seen.has(parent)) throw Error("Invalid joint or parent: " + id);
-      for (const key of [channel, contact]) {
-        if (key && !Object.hasOwn(rest, key)) throw Error("Unknown pose channel: " + key);
+      for (const key2 of [channel, contact]) {
+        if (key2 && !Object.hasOwn(rest, key2)) throw Error("Unknown pose channel: " + key2);
       }
       if (contact) {
         const target = rest[contact];
@@ -318,9 +385,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
       seen.add(id);
     }
-    function angle(local, key, limits) {
-      const value = local[key] ?? 0;
-      const range = limits?.[key];
+    function angle(local, key2, limits) {
+      const value = local[key2] ?? 0;
+      const range = limits?.[key2];
       return range ? clamp(value, range[0], range[1]) : value;
     }
     return (pose) => {
@@ -330,7 +397,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       joints.root = rig.center ?? root.place0(V3());
       axes.root = root.bodyAxes;
       for (const bone of bones) {
-        const { id, parent, channel, offset, point, frame, limits } = bone;
+        const { id, parent, channel, offset, point, frame: frame2, limits } = bone;
         const local = channel && pose[channel];
         const base = axes[parent];
         if (point) {
@@ -344,7 +411,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           );
           joints[id] = add3(joints[parent], delta);
         }
-        axes[id] = frame ? frame(rig) : local ? turnAxes(base, angle(local, "yaw", limits), angle(local, "pitch", limits), angle(local, "roll", limits)) : base;
+        axes[id] = frame2 ? frame2(rig) : local ? turnAxes(base, angle(local, "yaw", limits), angle(local, "pitch", limits), angle(local, "roll", limits)) : base;
       }
       return Object.assign(rig, { pose, joints, axes, bones });
     };
@@ -798,7 +865,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
     }
   }
-  function drawRig(c, x, y, scale, rig, skin, debug = false) {
+  function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null) {
     const { pose } = rig;
     const owner = c.canvas.ownerDocument;
     const dpr = min4(owner.defaultView?.devicePixelRatio || 1, 2);
@@ -807,6 +874,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const s = getSurface(samples, owner);
     clearSurface(s);
     skin.build(s, rig);
+    const material = decorate ? decorate(s, rig, skin.material) : skin.material;
     c.save();
     c.translate(x, y);
     c.scale(scale, scale);
@@ -814,7 +882,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     c.restore();
     if (s.xMin <= s.xMax && s.yMin <= s.yMax) {
       softenSurface(s);
-      shadeSurfaceAndOutline(s, rig, skin.material);
+      shadeSurfaceAndOutline(s, rig, material);
       const pad = s.kRad + 2;
       const left = max3(0, floor3((s.xMin - pad) / samples));
       const top = max3(0, floor3((s.yMin - pad) / samples));
@@ -972,7 +1040,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function defineAnimal({ id, label, pose, skeleton: skeleton2, clips, skin, initial = "idle" }) {
     if (!id || !Object.hasOwn(clips, initial)) throw Error("Missing initial clip: " + id);
     const materialMethods = ["prepare", "samePlushGroup", "creaseWeight", "castsCrease"];
-    if (typeof skin?.build !== "function" || materialMethods.some((key) => typeof skin.material?.[key] !== "function")) {
+    if (typeof skin?.build !== "function" || materialMethods.some((key2) => typeof skin.material?.[key2] !== "function")) {
       throw Error("Incomplete skin: " + id);
     }
     for (const [name, clip] of Object.entries(clips)) {
@@ -986,8 +1054,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       p.root.yaw = wrapAngle(p.root.yaw + yaw);
       return p;
     }
-    function draw(ctx2, x, y, scale, p, debug = false) {
-      return drawRig(ctx2, x, y, scale, solve(p), skin, debug);
+    function draw(ctx2, x, y, scale, p, debug = false, decorate = null) {
+      return drawRig(ctx2, x, y, scale, solve(p), skin, debug, decorate);
     }
     return { id, label, pose, skeleton: skeleton2, clips, initial, feet, sample, solve, draw };
   }
@@ -1160,7 +1228,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const clip = animal.clips[studio2.clip];
       studio2.progress = frac(studio2.progress + dt * studio2.rate / clip.duration);
     }
-    function draw(ctx2, { width, height, scale }, showBones) {
+    function draw(ctx2, { width, height, scale }, showBones, decorate) {
       const def = animal.clips[studio2.clip];
       const narrow = width <= 700;
       const cx = narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
@@ -1175,7 +1243,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       ctx2.stroke();
       ctx2.restore();
       const p = animal.sample(studio2.clip, studio2.progress, studio2.yawDeg * DEG);
-      animal.draw(ctx2, cx, cy, sc, p, showBones);
+      animal.draw(ctx2, cx, cy, sc, p, showBones, decorate);
       const frameIdx = frameIndex(def, studio2.progress);
       el("frameInfo").textContent = `${frameIdx + 1} / ${def.frames}`;
       el("clipMeta").textContent = `${def.duration.toFixed(2)}s · ${def.loop ? "循环" : "单次"}`;
@@ -1231,7 +1299,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
 
   // src/playground/draw.js
   var { min: min7 } = Math;
-  function drawPlayground(ctx2, scene2, showBones) {
+  function drawPlayground(ctx2, scene2, showBones, decorate) {
     const { world: world2, animal, actor, pose: livePose } = scene2;
     const { ripple, simTime, scale, toy: toy2, dragId } = world2;
     if (ripple && simTime - ripple.t < 0.55) {
@@ -1256,9 +1324,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const ballGroundY = toy2.y + 17 * scale;
     if (ballGroundY < actor.y) {
       drawTennisBall(ctx2, toy2.x, toy2.y - liftY, bScale, toy2.spin);
-      animal.draw(ctx2, actor.x, actor.y, scale, livePose, showBones);
+      animal.draw(ctx2, actor.x, actor.y, scale, livePose, showBones, decorate);
     } else {
-      animal.draw(ctx2, actor.x, actor.y, scale, livePose, showBones);
+      animal.draw(ctx2, actor.x, actor.y, scale, livePose, showBones, decorate);
       drawTennisBall(ctx2, toy2.x, toy2.y - liftY, bScale, toy2.spin);
     }
   }
@@ -2626,7 +2694,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     return p;
   }
   var stretchSeq = (() => {
-    const bow = Pose.over(IDLE_0, {
+    const bow2 = Pose.over(IDLE_0, {
       pelvis: { y: 29.5, z: -16.5 },
       chest: { y: 12.8, z: 13.5 },
       head: { y: 22.8, z: 22.5, yaw: 26 * DEG, pitch: -10 * DEG, roll: -5 * DEG },
@@ -2638,8 +2706,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       legBR: { x: -8.8, y: 0, z: -18.5 },
       tail: { lift: 74 * DEG, curlUp: 54 * DEG, side: 0, curlSide: 0 }
     });
-    const deeper = Pose.over(bow, { chest: { y: 11.8, z: 14.5 }, head: { y: 21.8, z: 23.5 }, pelvis: { y: 31 }, legFL: { z: 36.2 }, legFR: { z: 36.2 } });
-    return buildSeq([[0, IDLE_0], [0.22, bow], [0.52, deeper], [0.76, bow], [1, IDLE_0]], { tail: 0.06, earL: 0.03, earR: 0.03 });
+    const deeper = Pose.over(bow2, { chest: { y: 11.8, z: 14.5 }, head: { y: 21.8, z: 23.5 }, pelvis: { y: 31 }, legFL: { z: 36.2 }, legFR: { z: 36.2 } });
+    return buildSeq([[0, IDLE_0], [0.22, bow2], [0.52, deeper], [0.76, bow2], [1, IDLE_0]], { tail: 0.06, earL: 0.03, earR: 0.03 });
   })();
   function clipStretch(q) {
     const p = stretchSeq(q);
@@ -2832,9 +2900,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     ear: seal,
     inner: pink,
     head(x, y, z) {
-      const cap = blend32(mink, seal, smoothstep(-2, 10, z));
+      const cap2 = blend32(mink, seal, smoothstep(-2, 10, z));
       const blaze = fade(7.2 - y * 0.79 - Math.abs(x)) * smoothstep(1, 11, z);
-      return blend32(cap, white, Math.max(blaze, smoothstep(-7, -14, y)));
+      return blend32(cap2, white, Math.max(blaze, smoothstep(-7, -14, y)));
     },
     body: (u, h) => blend32(white, mink, smoothstep(-3, 13, h) * smoothstep(1.12, 0.72, u)),
     leg: () => white,
@@ -3955,6 +4023,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   var dash = { ...motion2, near: 10, far: 74 };
   var gaits = ["walk", "jog", "run"];
   function createDuckBehavior(animal, world2, random) {
+    let flyOnNextChance = true;
     let phase = 0, gait = 0, lastHit = -1, nextFlight = 0, gaze = 0;
     const strides = gaits.map((name) => animal.clips[name]);
     const player = createPlayer(animal, {
@@ -4004,7 +4073,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function takeOff() {
       actor.speed = actor.turnRate = 0;
       actor.following = false;
-      nextFlight = world2.simTime + 2.8;
+      if (actor.mode === "fly") nextFlight = world2.simTime + 2.8;
       player.play("fly", 0.1);
     }
     function point(x, y) {
@@ -4057,8 +4126,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
             hitBall(toy2, world2, actor, 0.62 + random() * 0.27, random);
           }
         } else if (dist > 95 * scale && dist < 195 * scale && Math.abs(error) < 0.48 && simTime >= nextFlight && Math.hypot(toy2.vx, toy2.vy) < 380 * scale) {
-          takeOff();
-          return;
+          nextFlight = simTime + 2.8;
+          const fly2 = flyOnNextChance;
+          flyOnNextChance = !flyOnNextChance;
+          if (fly2) {
+            takeOff();
+            return;
+          }
         } else if (dist < 49 * scale && (Math.abs(error) < 0.75 || dist < 12) && simTime - lastHit > 0.7) {
           lastHit = simTime;
           actor.speed = 0;
@@ -4095,6 +4169,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   // src/animals/catalog.js
   var feline = {
     species: "猫",
+    slots: ["neck", "ears"],
     intercept: "pounce",
     createBehavior: createCatBehavior,
     tap: "paw",
@@ -4112,6 +4187,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   };
   var duck = {
     species: "鸭",
+    slots: ["neck", "head"],
     intercept: "fly",
     createBehavior: createDuckBehavior,
     tap: "peck",
@@ -4249,14 +4325,384 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     };
   }
 
+  // src/app/accessory-icons.js
+  var icons = {
+    bow: `<path fill="var(--c0)" d="M31 23C22 18 14 10 8 13C4 16 4 40 8 43C14 46 24 38 31 34H37C45 38 54 46 60 43C64 40 64 16 60 13C54 10 46 18 37 23Z"/>
+    <path d="M18 26L27 28L19 32M50 26L41 28L49 32" fill="none" opacity=".45"/>
+    <rect x="27" y="19" width="14" height="18" rx="6" fill="var(--c1)"/>`,
+    bell: `<ellipse cx="34" cy="19" rx="28" ry="10" fill="var(--c0)"/>
+    <ellipse cx="34" cy="16" rx="24" ry="5" fill="#fff9ea"/>
+    <rect x="31" y="22" width="6" height="10" rx="3" fill="var(--c1)"/>
+    <circle cx="34" cy="39" r="12" fill="var(--c1)"/><path d="M22 37H46M34 44V50"/>
+    <circle cx="34" cy="43" r="1.7" fill="#493327"/><path d="M28 33L31 31" stroke="white"/>`,
+    clover: `<path d="M33 31Q37 44 29 51" stroke="var(--c2)" stroke-width="4" fill="none"/>
+    ${[0, 90, 180, 270].map((a) => '<path transform="rotate(' + a + ' 34 26)" d="M34 26C4 29 9 8 21 13C20 -1 39 -1 34 26Z" fill="var(--c0)"/>').join("")}
+    <circle cx="34" cy="26" r="5" fill="var(--c1)"/>`,
+    cap: `<path d="M28 31Q6 28 4 38Q4 45 34 41Z" fill="var(--c2)"/>
+    <path d="M16 32Q13 8 37 7Q59 6 61 31Q42 40 16 32Z" fill="var(--c0)"/>
+    <path d="M37 7Q56 8 61 31L38 35Q31 15 37 7Z" fill="var(--c1)"/>
+    <path d="M16 31Q40 34 58 30L61 35Q41 44 16 36Z" fill="var(--c2)"/>
+    <path d="M42 32Q48 19 55 31Z" fill="var(--c2)"/><ellipse cx="36" cy="7" rx="4" ry="2.6" fill="var(--c2)"/>`,
+    straw: `<g transform="rotate(-12 34 28)"><ellipse cx="34" cy="35" rx="31" ry="10" fill="var(--c0)"/>
+    <path d="M13 32Q12 8 34 8Q56 8 55 32Q35 40 13 32Z" fill="var(--c0)"/>
+    <path d="M13 32L13 25Q34 31 55 25L55 32Q34 40 13 32Z" fill="var(--c1)"/>
+    <path d="M47 22C47 13 57 15 55 23C64 21 64 31 56 30C60 39 50 40 49 33C44 40 38 34 43 28C36 25 39 18 47 22Z" fill="var(--c2)" stroke-width="1.5"/>
+    <circle cx="50" cy="26" r="3.6" fill="var(--c3)" stroke-width="1.5"/></g>`,
+    headphones: `<path d="M10 33C5 -5 61 -5 58 33L52 34C54 4 14 4 16 34Z" fill="var(--c0)"/>
+    <g fill="var(--c1)"><rect x="10" y="24" width="14" height="24" rx="7"/><rect x="42" y="24" width="14" height="24" rx="7"/></g>
+    <g fill="var(--c0)"><ellipse cx="11" cy="35" rx="7" ry="11"/><ellipse cx="54" cy="35" rx="11" ry="13"/></g>
+    <path d="M54 41C42 33 51 28 54 32C58 27 66 34 54 41Z" stroke="none" fill="var(--c2)"/>`
+  };
+  function icon(id) {
+    return '<svg viewBox="0 0 68 56" aria-hidden="true">' + icons[id] + "</svg>";
+  }
+
+  // src/accessories/catalog.js
+  var items = {
+    bow: { label: "蝴蝶结", fields: ["缎带", "结心"], colors: ["#56afe3", "#93dcfa"] },
+    bell: { label: "项圈铃铛", fields: ["项圈", "铃铛"], colors: ["#ea6568", "#ffbf36"] },
+    clover: { label: "四叶草", fields: ["叶片", "中心", "项圈"], colors: ["#58bc77", "#ffe172", "#268069"] },
+    flower: { label: "花朵", fields: ["花瓣", "花心"], colors: ["#ff94a9", "#ffd466"] },
+    cap: { label: "棒球帽", fields: ["帽身", "拼色", "帽檐"], colors: ["#ee6546", "#fff8e9", "#309c98"] },
+    straw: { label: "小花草帽", fields: ["草帽", "帽带", "花瓣", "花心"], colors: ["#f6bd72", "#ad6642", "#fffdf1", "#ffbf28"] },
+    headphones: { label: "爱心耳机", fields: ["外壳", "软垫", "爱心"], colors: ["#ff9fb5", "#d35877", "#fff2f1"] }
+  };
+  var slots = {
+    neck: { label: "颈饰", options: ["bow", "bell", "clover"] },
+    ears: { label: "耳花", options: ["left", "right", "both"] },
+    head: { label: "头饰", options: ["cap", "straw", "headphones"] }
+  };
+  var flowerLabels = { left: "左耳花", right: "右耳花", both: "双耳花" };
+  var itemId = (slot, choice) => slot === "ears" ? "flower" : choice;
+  var labelFor = (slot, choice) => slot === "ears" ? flowerLabels[choice] : items[choice].label;
+  function readOutfit(pet, saved) {
+    const outfit = { colors: {} };
+    for (const slot of pet.slots) {
+      if (slots[slot].options.includes(saved?.[slot])) outfit[slot] = saved[slot];
+      for (const choice of slots[slot].options) {
+        const id = itemId(slot, choice);
+        if (outfit.colors[id]) continue;
+        outfit.colors[id] = items[id].colors.map((fallback, i) => {
+          const hex = saved?.colors?.[id]?.[i];
+          return typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
+        });
+      }
+    }
+    return outfit;
+  }
+
+  // src/accessories/geometry.js
+  function frame(origin, axes) {
+    const at = (x, y, z) => add3(origin, xfAxesXYZ(axes, x, y, z));
+    return {
+      origin,
+      axes,
+      at,
+      offset(x, y, z, yaw = 0, pitch = 0, roll = 0) {
+        return frame(at(x, y, z), turnAxes(axes, yaw, pitch, roll));
+      }
+    };
+  }
+  function oval(surface, part, base, x, y, z, rx, ry, rz) {
+    addOval(surface, base.at(x, y, z), base.axes, rx, ry, rz, part);
+  }
+  function flower(s, base, [petal, center], radius2) {
+    for (let i = 0; i < 5; i++) {
+      const axis = base.offset(0, 0, 0, 0, 0, i * TAU / 5 + 0.16);
+      oval(s, petal, axis, 0, radius2 * 0.56, 0, radius2 * 0.33, radius2 * 0.48, radius2 * 0.25);
+    }
+    addBall(s, base.at(0, 0, radius2 * 0.23), radius2 * 0.32, center);
+  }
+
+  // src/accessories/neck.js
+  function bow(s, neck, [ribbon, knot]) {
+    for (const d of [-1, 1]) {
+      for (let i = 0; i <= 6; i++) {
+        const t = i / 6;
+        oval(s, ribbon, neck, d * (1 + 7.2 * t), 0.35 * t, -1.2 * t, 2.2, 2.2 + 3.4 * t, 2.5);
+      }
+    }
+    oval(s, knot, neck, 0, 0, 1.5, 3.2, 3.4, 2.5);
+  }
+  function bell(s, neck, [strap, gold]) {
+    addBall(s, neck.at(0, 0.5, 1), 2.4, gold);
+    addBall(s, neck.at(0, -4.2, 1.4), 5, gold);
+    oval(s, gold, neck, 0, -3.5, 1.4, 5.5, 1, 5.5);
+    oval(s, strap, neck, 0, -5, 6.35, 1.15, 1.1, 0.56);
+    oval(s, strap, neck, 0, -6.7, 5.7, 0.53, 2, 0.8);
+  }
+  function clover(s, neck, [leaf, center]) {
+    for (let i = 0; i < 4; i++) {
+      const lobe = neck.offset(0, -1, 1.3, 0, 0, (i + 0.5) * TAU / 4);
+      for (const d of [-1, 1]) {
+        const half = lobe.offset(d * 1.32, 4, 0, 0, 0, -d * 0.38);
+        oval(s, leaf, half, 0, 0, 0, 1.95, 3.5, 1.65);
+      }
+    }
+    addBall(s, neck.at(0, -1, 3), 2.05, center);
+  }
+  function buildNeck(s, rig, choice, colors2) {
+    const head = frame(rig.joints.head, rig.axes.head);
+    const duck2 = Boolean(rig.joints.body);
+    const chest = rig.joints.body ?? rig.joints.chest;
+    const delta = invAxes(head.axes, sub3(chest, head.origin));
+    const radius2 = duck2 ? 17.2 : 19.2;
+    const front = duck2 ? clamp(delta.z + 23.5, 9, 20) : 14;
+    const collar = head.offset(delta.x * 0.26, duck2 ? -18.8 : -17.8, front - radius2);
+    const strap = choice === "clover" ? colors2[2] : colors2[0];
+    oval(s, strap, collar, 0, 0, 0, radius2, 2.85, radius2);
+    const charm = collar.offset(0, -0.5, radius2 + 1.2, 0, -0.23);
+    if (choice === "bow") bow(s, charm, colors2);
+    if (choice === "bell") bell(s, charm, colors2);
+    if (choice === "clover") clover(s, charm, colors2);
+  }
+
+  // src/accessories/head.js
+  function buildFlowers(s, rig, side, colors2) {
+    for (const i of [0, 1]) {
+      if (side !== "both" && side !== (i ? "right" : "left")) continue;
+      const ear = frame(rig.earBases[i], rig.earFrames[i]);
+      const sign = i ? -1 : 1;
+      flower(s, ear.offset(sign * 1.4, 3, 7.3, -sign * 0.21, -0.18), colors2, 8.3);
+    }
+  }
+  function cap(s, head, [crown, panel, brim]) {
+    const top = head.offset(0, 14, 0, -0.52, -0.09, 0.08);
+    oval(s, crown, top, 0, 0, 0, 20.8, 12.7, 18.7);
+    oval(s, panel, top, 0, 1.3, 6, 16, 11.55, 13.6);
+    oval(s, brim, top, 0, -2.2, 0, 21.7, 3.15, 20.1);
+    oval(s, brim, top.offset(0, -3.2, -16, 0, -0.13), 0, 0, 0, 18.6, 1.95, 15.2);
+    oval(s, brim, top, 0, 0.6, 19, 6.6, 3.9, 1.25);
+    oval(s, crown, top, 0, -1.2, 20, 6, 1.15, 0.9);
+    oval(s, brim, top, 0, 12.4, 0, 2.7, 1.6, 2.7);
+  }
+  function straw(s, head, [straw2, ribbon, petals, center]) {
+    const top = head.offset(0, 12.8, 0, 0, -0.21, 0.17);
+    oval(s, straw2, top, 0, 0, 0, 27.1, 2.4, 25.2);
+    oval(s, straw2, top, 0, 3.2, 0, 19.9, 11, 18.8);
+    oval(s, ribbon, top, 0, 4.2, 0, 20.85, 3.5, 19.75);
+    flower(s, top.offset(12, 4.4, 17.2, 0.48, -0.26), [petals, center], 5.75);
+  }
+  function headphones(s, head, [shell, cushion, heart]) {
+    for (let i = 0; i <= 32; i++) {
+      const t = Math.PI * i / 32;
+      addBall(s, head.at(22.7 * Math.cos(t), 1 + 22 * Math.sin(t), -1), 2.5, shell);
+    }
+    for (const d of [-1, 1]) {
+      const ear = head.offset(d * 20.7, 0.4, 1.5, d * 1.19);
+      oval(s, cushion, ear, 0, 0, 0, 10.2, 11.6, 5.3);
+      oval(s, shell, ear, 0, 0, 3.9, 9.3, 10.1, 4.6);
+      for (const sign of [-1, 1]) {
+        const lobe = ear.offset(1.65 * sign, 0.5, 8.1, 0, 0, -sign * 0.62);
+        oval(s, heart, lobe, 0, 0, 0, 2.45, 4, 1.12);
+      }
+      oval(s, heart, ear, 0, -2.25, 8.05, 1.8, 1.9, 1.04);
+    }
+  }
+  function buildHead(s, rig, choice, colors2) {
+    const head = frame(rig.joints.head, rig.axes.head);
+    if (choice === "cap") cap(s, head, colors2);
+    if (choice === "straw") straw(s, head, colors2);
+    if (choice === "headphones") headphones(s, head, colors2);
+  }
+
+  // src/accessories/render.js
+  var FIRST = 128;
+  var builders = { neck: buildNeck, ears: buildFlowers, head: buildHead };
+  function rgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return packRGBA(n >> 16, n >> 8 & 255, n & 255);
+  }
+  function createDecoration(pet, outfit) {
+    const palette = [];
+    const layers = pet.slots.filter((slot) => outfit[slot]).map((slot) => {
+      const choice = outfit[slot];
+      const ids = outfit.colors[itemId(slot, choice)].map((hex) => FIRST + palette.push(rgb(hex)) - 1);
+      return { build: builders[slot], choice, ids };
+    });
+    if (!layers.length) return null;
+    return (surface, rig, skin) => {
+      for (const { build: build2, choice, ids } of layers) build2(surface, rig, choice, ids);
+      return {
+        prepare(rig2, aa) {
+          const pixel = skin.prepare(rig2, aa);
+          return (id, x, y, z, light, rim) => id >= FIRST ? velvet32(palette[id - FIRST], light, rim) : pixel(id, x, y, z, light, rim);
+        },
+        castsCrease: (id) => id >= FIRST || skin.castsCrease(id),
+        samePlushGroup: (id, other) => id >= FIRST || other >= FIRST ? id === other : skin.samePlushGroup(id, other),
+        creaseWeight(id, other, dz) {
+          if (id < FIRST && other < FIRST) return skin.creaseWeight(id, other, dz);
+          const strength = id >= FIRST && other >= FIRST ? 0.4 : 0.83;
+          return strength * smoothstep(0.5, 3.2, dz);
+        }
+      };
+    };
+  }
+
+  // src/app/wardrobe.js
+  var key = (pet) => "TerryPet.outfit.v1." + pet.id;
+  function load(pet) {
+    let saved;
+    try {
+      saved = JSON.parse(localStorage.getItem(key(pet)));
+    } catch {
+    }
+    return readOutfit(pet, saved);
+  }
+  function createWardrobe(animals2, current, refresh) {
+    const trigger = el("dressBtn"), panel = el("wardrobe"), list = el("dressSlots");
+    const outfits = new Map(animals2.map((pet) => [pet, load(pet)]));
+    const layers = new Map(animals2.map((pet) => [pet, createDecoration(pet, outfits.get(pet))]));
+    const layerFor2 = (pet) => layers.get(pet);
+    let angle = 0;
+    function preview2() {
+      const pet = current(), canvas = el("outfitPreview");
+      const c = canvas.getContext("2d");
+      c.clearRect(0, 0, canvas.width, canvas.height);
+      const pose = pet.sample(pet.slots.includes("head") ? "idle" : "sit", 0, angle);
+      pet.draw(c, 200, 220, 2.68, pose, false, layerFor2(pet));
+      el("undress").disabled = !layerFor2(pet);
+    }
+    function sync(committed = true) {
+      const pet = current(), outfit = outfits.get(pet);
+      layers.set(pet, createDecoration(pet, outfit));
+      if (committed) {
+        try {
+          localStorage.setItem(key(pet), JSON.stringify(outfit));
+        } catch {
+        }
+      }
+      preview2();
+      refresh(committed);
+    }
+    function drawOptions(section, slot) {
+      const pet = current(), outfit = outfits.get(pet);
+      for (const button of section.querySelectorAll("[data-choice]")) {
+        const choice = button.dataset.choice;
+        button.setAttribute("aria-pressed", outfit[slot] === choice);
+        if (slot === "ears") {
+          const canvas = button.querySelector("canvas"), c = canvas.getContext("2d");
+          c.clearRect(0, 0, canvas.width, canvas.height);
+          const layer = createDecoration(pet, { ...outfit, ears: choice, neck: null });
+          pet.draw(c, 68, 148, 1.92, pet.sample("sit", 0), false, layer);
+        } else {
+          outfit.colors[choice].forEach((hex, i) => button.style.setProperty("--c" + i, hex));
+        }
+      }
+    }
+    function renderSlot(section, slot) {
+      const outfit = outfits.get(current()), selected = outfit[slot];
+      drawOptions(section, slot);
+      const palette = section.querySelector(".swatches");
+      palette.replaceChildren();
+      const remove = section.querySelector(".remove-piece");
+      remove.hidden = !selected;
+      remove.onclick = () => {
+        delete outfit[slot];
+        renderSlot(section, slot);
+        sync();
+      };
+      if (!selected) return;
+      const id = itemId(slot, selected);
+      items[id].fields.forEach((title, i) => {
+        const label = document.createElement("label"), input = document.createElement("input");
+        input.type = "color";
+        input.value = outfit.colors[id][i];
+        input.setAttribute("aria-label", items[id].label + " · " + title);
+        input.oninput = () => {
+          outfit.colors[id][i] = input.value;
+          drawOptions(section, slot);
+          sync(false);
+        };
+        input.onchange = () => {
+          outfit.colors[id][i] = input.value;
+          drawOptions(section, slot);
+          sync();
+        };
+        label.append(input, title);
+        palette.append(label);
+      });
+      const reset = document.createElement("button");
+      reset.textContent = "还原";
+      reset.title = "还原" + items[id].label + "配色";
+      reset.onclick = () => {
+        outfit.colors[id] = [...items[id].colors];
+        renderSlot(section, slot);
+        sync();
+      };
+      palette.append(reset);
+    }
+    function fillPanel() {
+      const pet = current(), outfit = outfits.get(pet);
+      list.replaceChildren();
+      for (const slot of pet.slots) {
+        const { label, options } = slots[slot];
+        const section = document.createElement("section");
+        section.dataset.slot = slot;
+        section.innerHTML = "<h3>" + label + '<button class="remove-piece">摘下</button></h3><div class="accessory-options"></div><div class="swatches"></div>';
+        const optionsRow = section.querySelector(".accessory-options");
+        for (const choice of options) {
+          const button = document.createElement("button");
+          button.dataset.choice = choice;
+          button.innerHTML = slot === "ears" ? '<canvas width="136" height="84" aria-hidden="true"></canvas>' : icon(choice);
+          button.append(labelFor(slot, choice));
+          button.onclick = () => {
+            if (outfit[slot] === choice) delete outfit[slot];
+            else outfit[slot] = choice;
+            renderSlot(section, slot);
+            sync();
+          };
+          optionsRow.append(button);
+        }
+        list.append(section);
+        renderSlot(section, slot);
+      }
+    }
+    function toggle(open) {
+      panel.hidden = !open;
+      trigger.setAttribute("aria-expanded", open);
+      if (!open) return;
+      angle = 0;
+      fillPanel();
+      preview2();
+      panel.scrollTop = 0;
+    }
+    el("turnLeft").onclick = () => {
+      angle -= Math.PI / 4;
+      preview2();
+    };
+    el("turnRight").onclick = () => {
+      angle += Math.PI / 4;
+      preview2();
+    };
+    el("undress").onclick = () => {
+      const pet = current(), outfit = outfits.get(pet);
+      for (const slot of pet.slots) delete outfit[slot];
+      fillPanel();
+      sync();
+    };
+    trigger.onclick = () => toggle(panel.hidden);
+    el("dressClose").onclick = () => {
+      toggle(false);
+      trigger.focus();
+    };
+    document.addEventListener("pointerdown", (e) => {
+      if (!panel.hidden && !e.target.closest("#wardrobe,#dressBtn")) toggle(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!panel.hidden && e.key === "Escape") el("dressClose").click();
+    });
+    return { layerFor: layerFor2 };
+  }
+
   // src/app/picker.js
-  function portrait(canvas, pet) {
+  function portrait(canvas, pet, layer) {
     const c = canvas.getContext("2d");
     c.clearRect(0, 0, canvas.width, canvas.height);
     const k = canvas.height / 80;
-    pet.draw(c, canvas.width / 2, 69 * k, 0.87 * k, pet.sample("sit", 0.12, -0.17));
+    pet.draw(c, canvas.width / 2, 69 * k, 0.87 * k, pet.sample("sit", 0.12, -0.17), false, layer);
   }
-  function createPicker(animals2, onChange) {
+  function createPicker(animals2, onChange, layerFor2) {
     const trigger = el("petSwitch"), picker = el("petPicker"), list = el("animalList");
     function toggle(open) {
       trigger.setAttribute("aria-expanded", open);
@@ -4266,7 +4712,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function show(pet) {
       el("petName").textContent = pet.label;
       trigger.setAttribute("aria-label", "切换宠物，当前" + pet.label);
-      portrait(trigger.querySelector("canvas"), pet);
+      portrait(trigger.querySelector("canvas"), pet, layerFor2(pet));
       for (const b of list.children) b.setAttribute("aria-pressed", b.dataset.animal === pet.id);
     }
     for (const pet of animals2) {
@@ -4275,7 +4721,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const canvas = document.createElement("canvas");
       canvas.width = 168;
       canvas.height = 128;
-      portrait(canvas, pet);
+      portrait(canvas, pet, layerFor2(pet));
       button.append(canvas, pet.label);
       button.onclick = () => {
         show(pet);
@@ -4296,6 +4742,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         trigger.focus();
       }
     });
+    return (pet) => {
+      show(pet);
+      const button = list.querySelector("[aria-pressed=true]");
+      portrait(button.querySelector("canvas"), pet, layerFor2(pet));
+    };
   }
 
   // src/app/main.js
@@ -4326,8 +4777,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function renderScene() {
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     const showBones = el("bones").checked;
-    if (studioOpen) preview.draw(ctx, viewport, showBones);
-    else drawPlayground(ctx, scene, showBones);
+    const layer = layerFor(scene.animal);
+    if (studioOpen) preview.draw(ctx, viewport, showBones, layer);
+    else drawPlayground(ctx, scene, showBones, layer);
     syncMode();
   }
   function rebuildActions(animal) {
@@ -4347,17 +4799,24 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       tc.scale(2, 2);
       const p = animal.sample(clipName, prog, deg * DEG);
       const scale = id === "fly" ? 0.5 : id === "jump" ? 0.54 : 0.63;
-      animal.draw(tc, id === "tennis" ? 35 : 46, 55, scale, p);
+      animal.draw(tc, id === "tennis" ? 35 : 46, 55, scale, p, false, layerFor(animal));
       if (id === "tennis") drawTennisBall(tc, 73, 45, 0.43);
     }
   }
+  var { layerFor } = createWardrobe(animals, () => scene.animal, (committed) => {
+    if (committed) {
+      refreshPortrait(scene.animal);
+      rebuildActions(scene.animal);
+    }
+    renderScene();
+  });
   rebuildActions(scene.animal);
-  createPicker(animals, (entry) => {
+  var refreshPortrait = createPicker(animals, (entry) => {
     scene.switchAnimal(entry);
     preview.switchAnimal(entry);
     rebuildActions(entry);
     renderScene();
-  });
+  }, layerFor);
   el("studioBtn").onclick = () => {
     studioOpen = !studioOpen;
     el("pause").hidden = studioOpen;

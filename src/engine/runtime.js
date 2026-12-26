@@ -26,8 +26,8 @@ export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 
     return p;
   }
 
-  function draw(ctx, x, y, scale, p, debug = false) {
-    return drawRig(ctx, x, y, scale, solve(p), skin, debug);
+  function draw(ctx, x, y, scale, p, debug = false, decorate = null) {
+    return drawRig(ctx, x, y, scale, solve(p), skin, debug, decorate);
   }
 
   return {id, label, pose, skeleton, clips, initial, feet, sample, solve, draw};

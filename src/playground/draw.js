@@ -2,7 +2,7 @@ import { drawTennisBall } from '../toys/tennis-draw.js';
 import { TAU } from '../engine/math.js';
 const {min} = Math;
 
-export function drawPlayground(ctx, scene, showBones) {
+export function drawPlayground(ctx, scene, showBones, decorate) {
   const {world, animal, actor, pose: livePose} = scene;
   const {ripple, simTime, scale, toy, dragId} = world;
   if (ripple && simTime - ripple.t < 0.55) {
@@ -29,9 +29,9 @@ export function drawPlayground(ctx, scene, showBones) {
   const ballGroundY = toy.y + 17 * scale;
   if (ballGroundY < actor.y) {
     drawTennisBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
-    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones);
+    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
   } else {
-    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones);
+    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
     drawTennisBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
   }
 }

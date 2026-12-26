@@ -12,6 +12,7 @@ const dash = {...motion, near: 10, far: 74};
 const gaits = ['walk', 'jog', 'run'];
 
 export function createDuckBehavior(animal, world, random) {
+  let flyOnNextChance = true;
   let phase = 0, gait = 0, lastHit = -1, nextFlight = 0, gaze = 0;
   const strides = gaits.map(name => animal.clips[name]);
   const player = createPlayer(animal, {
@@ -56,7 +57,7 @@ export function createDuckBehavior(animal, world, random) {
   function takeOff() {
     actor.speed = actor.turnRate = 0;
     actor.following = false;
-    nextFlight = world.simTime + 2.8;
+    if (actor.mode === 'fly') nextFlight = world.simTime + 2.8;
     player.play('fly', 0.1);
   }
 
@@ -107,8 +108,14 @@ export function createDuckBehavior(animal, world, random) {
         }
       } else if (dist > 95 * scale && dist < 195 * scale && Math.abs(error) < 0.48 &&
                  simTime >= nextFlight && Math.hypot(toy.vx, toy.vy) < 380 * scale) {
-        takeOff();
-        return;
+        // Consume even a skipped chance so the next frame cannot retry it.
+        nextFlight = simTime + 2.8;
+        const fly = flyOnNextChance;
+        flyOnNextChance = !flyOnNextChance;
+        if (fly) {
+          takeOff();
+          return;
+        }
       } else if (dist < 49 * scale && (Math.abs(error) < 0.75 || dist < 12) && simTime - lastHit > 0.7) {
         lastHit = simTime;
         actor.speed = 0;

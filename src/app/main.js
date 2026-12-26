@@ -4,6 +4,7 @@ import { drawPlayground } from '../playground/draw.js';
 import { createPlayground } from '../playground/scene.js';
 import { drawTennisBall } from '../toys/tennis-draw.js';
 import {animals} from '../animals/catalog.js';
+import {createWardrobe} from './wardrobe.js';
 import {createPicker} from './picker.js';
 import { siamese } from '../animals/cat/index.js';
 import { createPlayer } from '../engine/runtime.js';
@@ -38,8 +39,9 @@ function selectMode(id) {
 function renderScene() {
   ctx.clearRect(0, 0, viewport.width, viewport.height);
   const showBones = el('bones').checked;
-  if (studioOpen) preview.draw(ctx, viewport, showBones);
-  else drawPlayground(ctx, scene, showBones);
+  const layer = layerFor(scene.animal);
+  if (studioOpen) preview.draw(ctx, viewport, showBones, layer);
+  else drawPlayground(ctx, scene, showBones, layer);
   syncMode();
 }
 
@@ -60,17 +62,24 @@ function rebuildActions(animal) {
     tc.scale(2, 2);
     const p = animal.sample(clipName, prog, deg * DEG);
     const scale = id === 'fly' ? 0.5 : id === 'jump' ? 0.54 : 0.63;
-    animal.draw(tc, id === 'tennis' ? 35 : 46, 55, scale, p);
+    animal.draw(tc, id === 'tennis' ? 35 : 46, 55, scale, p, false, layerFor(animal));
     if (id === 'tennis') drawTennisBall(tc, 73, 45, 0.43);
   }
 }
+const {layerFor} = createWardrobe(animals, () => scene.animal, committed => {
+  if (committed) {
+    refreshPortrait(scene.animal);
+    rebuildActions(scene.animal);
+  }
+  renderScene();
+});
 rebuildActions(scene.animal);
-createPicker(animals, entry => {
+const refreshPortrait = createPicker(animals, entry => {
   scene.switchAnimal(entry);
   preview.switchAnimal(entry);
   rebuildActions(entry);
   renderScene();
-});
+}, layerFor);
 
 el('studioBtn').onclick = () => {
   studioOpen = !studioOpen;

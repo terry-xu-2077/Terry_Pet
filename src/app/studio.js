@@ -109,7 +109,7 @@ export function createStudio(animal, renderScene, initialClip) {
     studio.progress = frac(studio.progress + dt * studio.rate / clip.duration);
   }
 
-  function draw(ctx, {width, height, scale}, showBones) {
+  function draw(ctx, {width, height, scale}, showBones, decorate) {
     const def = animal.clips[studio.clip];
     const narrow = width <= 700;
     const cx = narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
@@ -124,7 +124,7 @@ export function createStudio(animal, renderScene, initialClip) {
     ctx.stroke();
     ctx.restore();
     const p = animal.sample(studio.clip, studio.progress, studio.yawDeg * DEG);
-    animal.draw(ctx, cx, cy, sc, p, showBones);
+    animal.draw(ctx, cx, cy, sc, p, showBones, decorate);
     const frameIdx = frameIndex(def, studio.progress);
     el('frameInfo').textContent = `${frameIdx + 1} / ${def.frames}`;
     el('clipMeta').textContent = `${def.duration.toFixed(2)}s · ${def.loop ? '循环' : '单次'}`;

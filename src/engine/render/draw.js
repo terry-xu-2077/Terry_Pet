@@ -21,7 +21,7 @@ function drawSkeletonOverlay(c, rig) {
 }
 
 // A surface is scratch storage only; a completed draw is copied to the host canvas.
-export function drawRig(c, x, y, scale, rig, skin, debug = false) {
+export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null) {
   const {pose} = rig;
   const owner = c.canvas.ownerDocument;
   const dpr = min(owner.defaultView?.devicePixelRatio || 1, 2);
@@ -31,6 +31,8 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false) {
 
   clearSurface(s);
   skin.build(s, rig);
+  // Optional attachments share the animal's depth buffer, lighting and outline.
+  const material = decorate ? decorate(s, rig, skin.material) : skin.material;
 
   c.save();
   c.translate(x, y);
@@ -40,7 +42,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false) {
 
   if (s.xMin <= s.xMax && s.yMin <= s.yMax) {
     softenSurface(s);
-    shadeSurfaceAndOutline(s, rig, skin.material);
+    shadeSurfaceAndOutline(s, rig, material);
 
     const pad = s.kRad + 2;
     const left = max(0, floor((s.xMin - pad) / samples));
