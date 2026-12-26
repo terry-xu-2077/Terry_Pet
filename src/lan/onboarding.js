@@ -5,6 +5,30 @@ import {createDecoration} from '../accessories/render.js';
 import {DEG, clamp, mix} from '../engine/math.js';
 
 const STORAGE_KEY = 'TerryPet.lan.profile.v1';
+const UUID_KEY = 'TerryPet.lan.uuid.v1';
+
+export function createUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, ch => {
+    const r = (Math.random() * 16) | 0;
+    return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+export function getOrCreatePlayerUuid(existing = null) {
+  if (typeof existing === 'string' && existing.length >= 8) return existing;
+  try {
+    const saved = localStorage.getItem(UUID_KEY);
+    if (saved && saved.length >= 8) return saved;
+    const id = createUuid();
+    localStorage.setItem(UUID_KEY, id);
+    return id;
+  } catch {
+    return createUuid();
+  }
+}
 
 export function buildPersonality(sliders, baseLabel = '自定义性格') {
   const talkative = clamp(Number(sliders.talkative ?? 0.52), 0.05, 1);
@@ -39,13 +63,17 @@ export function loadSavedProfile() {
     const data = JSON.parse(raw);
     if (!data || !data.username || !data.petName) return null;
     const animal = animals.find(a => a.id === data.animalId) || animals[0];
-    return {
+    const uuid = getOrCreatePlayerUuid(data.uuid);
+    const loaded = {
+      uuid,
       username: String(data.username).slice(0, 16),
       petName: String(data.petName).slice(0, 16),
       animalId: animal.id,
       personality: buildPersonality(data.personality || presetForAnimal(animal.id)),
       outfit: readOutfit(animal, data.outfit)
     };
+    if (!data.uuid) saveProfile(loaded);
+    return loaded;
   } catch {
     return null;
   }
@@ -309,6 +337,7 @@ export function createOnboarding(onComplete) {
     const username = (userInput.value || '').trim().slice(0, 16) || '铲屎官';
     const petName = (petInput.value || '').trim().slice(0, 16) || getAnimal().label;
     const finalProfile = {
+      uuid: getOrCreatePlayerUuid(draft.uuid),
       username,
       petName,
       animalId: draft.animalId,
@@ -323,6 +352,7 @@ export function createOnboarding(onComplete) {
   function open(existingProfile, {firstTime = false} = {}) {
     const baseAnimal = animals.find(a => a.id === existingProfile?.animalId) || animals[0];
     draft = {
+      uuid: getOrCreatePlayerUuid(existingProfile?.uuid),
       username: existingProfile?.username || '',
       petName: existingProfile?.petName || '',
       animalId: baseAnimal.id,

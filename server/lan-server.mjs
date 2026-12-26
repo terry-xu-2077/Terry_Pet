@@ -109,7 +109,8 @@ function getLanUrls(port) {
 }
 
 export function createLanServer({port = PORT, host = HOST} = {}) {
-  const clients = new Map(); // id -> {id, ws, profile, state}
+  const clients = new Map(); // id -> {id, uuid, ws, profile, state}
+  const profilesByUuid = new Map(); // uuid -> last known profile (persists across renames & reconnects)
   let nextId = 1;
   // Shared normalized ball state (nx, ny in [0, 1] so different screen sizes stay aligned!)
   const ball = {nx: 0.56, ny: 0.55, nvx: 0, nvy: 0, spin: 0, seq: 0, hitterId: null};
@@ -153,22 +154,29 @@ export function createLanServer({port = PORT, host = HOST} = {}) {
     );
 
     const id = 'p' + nextId++;
-    const client = {id, ws: null, profile: null, state: null};
+    const client = {id, uuid: null, ws: null, profile: null, state: null};
     client.ws = attachWebSocket(socket, msg => {
       if (!msg || typeof msg.type !== 'string') return;
       if (msg.type === 'join' || msg.type === 'profile') {
+        const rawUuid = typeof msg.profile?.uuid === 'string' && msg.profile.uuid.trim()
+          ? msg.profile.uuid.trim().slice(0, 64)
+          : (client.uuid || crypto.randomUUID());
+        client.uuid = rawUuid;
+        const prev = profilesByUuid.get(rawUuid);
         client.profile = {
-          username: String(msg.profile?.username || '玩家').slice(0, 16),
-          petName: String(msg.profile?.petName || '小可爱').slice(0, 16),
-          animalId: String(msg.profile?.animalId || 'ginger'),
-          personality: msg.profile?.personality || null,
-          outfit: msg.profile?.outfit || null
+          uuid: rawUuid,
+          username: String(msg.profile?.username || prev?.username || '玩家').slice(0, 16),
+          petName: String(msg.profile?.petName || prev?.petName || '小可爱').slice(0, 16),
+          animalId: String(msg.profile?.animalId || prev?.animalId || 'ginger'),
+          personality: msg.profile?.personality ?? prev?.personality ?? null,
+          outfit: msg.profile?.outfit ?? prev?.outfit ?? null
         };
+        profilesByUuid.set(rawUuid, client.profile);
         if (msg.state) client.state = msg.state;
-        broadcast({type: 'peer_profile', id, profile: client.profile, state: client.state}, id);
+        broadcast({type: 'peer_profile', id, uuid: rawUuid, profile: client.profile, state: client.state}, id);
       } else if (msg.type === 'state') {
         client.state = msg.state;
-        broadcast({type: 'peer_state', id, state: msg.state}, id);
+        broadcast({type: 'peer_state', id, uuid: client.uuid, state: msg.state}, id);
       } else if (msg.type === 'ball') {
         Object.assign(ball, {
           nx: Number(msg.nx) || 0.5,
@@ -178,19 +186,20 @@ export function createLanServer({port = PORT, host = HOST} = {}) {
           spin: Number(msg.spin) || 0,
           seq: ball.seq + 1,
           hitterId: id,
+          hitterUuid: client.uuid,
           fast: Boolean(msg.fast)
         });
         broadcast({type: 'ball', ball}, id);
       }
     }, () => {
       clients.delete(id);
-      broadcast({type: 'peer_leave', id});
+      broadcast({type: 'peer_leave', id, uuid: client.uuid});
     });
 
     clients.set(id, client);
     const peers = [];
     for (const [pid, p] of clients) {
-      if (pid !== id && p.profile) peers.push({id: pid, profile: p.profile, state: p.state});
+      if (pid !== id && p.profile) peers.push({id: pid, uuid: p.uuid, profile: p.profile, state: p.state});
     }
     client.ws.send({type: 'welcome', id, peers, ball, urls: getLanUrls(server.address().port)});
   });

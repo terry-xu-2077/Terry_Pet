@@ -38,38 +38,46 @@ test('LAN server serves HTML, /api/info, and syncs multiplayer profiles, live re
     const info = await infoRes.json();
     assert.ok(Array.isArray(info.urls) && info.urls.length >= 1);
 
-    // Connect Player 1
+    // Connect Player 1 with persistent UUID
+    const p1Uuid = '11111111-1111-4111-8111-111111111111';
     const ws1 = new WebSocket(wsUrl);
     const w1 = await waitMsg(ws1, m => m.type === 'welcome');
     assert.ok(w1.id);
     ws1.send(JSON.stringify({
       type: 'join',
-      profile: {username: '小明', petName: '小橘', animalId: 'ginger', personality: buildPersonality({playful: 0.9})},
+      profile: {
+        uuid: p1Uuid, username: '小明', petName: '小橘', animalId: 'ginger',
+        personality: buildPersonality({playful: 0.9}), outfit: {neck: 'bell'}
+      },
       state: {nx: 0.3, ny: 0.5, yaw: 0, clip: 'idle', progress: 0}
     }));
 
-    // Connect Player 2 -> should see Player 1 in welcome.peers
+    // Connect Player 2 -> should see Player 1 with its persistent UUID
     const ws2 = new WebSocket(wsUrl);
     const w2 = await waitMsg(ws2, m => m.type === 'welcome');
     assert.equal(w2.peers.length, 1);
     assert.equal(w2.peers[0].profile.petName, '小橘');
+    assert.equal(w2.peers[0].uuid, p1Uuid);
 
     const p2Joined = waitMsg(ws1, m => m.type === 'peer_profile' && m.profile.petName === '布丁');
     ws2.send(JSON.stringify({
       type: 'join',
-      profile: {username: '小红', petName: '布丁', animalId: 'ragdoll'},
+      profile: {uuid: '22222222-2222-4222-8222-222222222222', username: '小红', petName: '布丁', animalId: 'ragdoll'},
       state: {nx: 0.7, ny: 0.5, yaw: 1, clip: 'sit', progress: 0.5}
     }));
     await p2Joined;
 
-    // Live rename from Player 1 -> Player 2 receives updated name
+    // Live rename from Player 1 (partial profile with same UUID) -> preserves outfit & personality!
     const renamed = waitMsg(ws2, m => m.type === 'peer_profile' && m.profile.petName === '大橘子');
     ws1.send(JSON.stringify({
       type: 'profile',
-      profile: {username: '小明', petName: '大橘子', animalId: 'ginger'}
+      profile: {uuid: p1Uuid, petName: '大橘子'}
     }));
     const renamedMsg = await renamed;
+    assert.equal(renamedMsg.uuid, p1Uuid);
     assert.equal(renamedMsg.profile.petName, '大橘子');
+    assert.equal(renamedMsg.profile.username, '小明');
+    assert.equal(renamedMsg.profile.outfit?.neck, 'bell');
 
     // High-speed ball hit from Player 1 -> Player 2 receives fast=true
     const ballFast = waitMsg(ws2, m => m.type === 'ball' && m.ball.fast === true);

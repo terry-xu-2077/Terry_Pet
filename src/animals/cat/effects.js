@@ -2,6 +2,22 @@ import { PAL } from './palette.js';
 import { TAU, clamp, smoothstep, frac, dot3, SE, CAM_AXES } from '../../engine/math.js';
 const {sin, cos, abs, min, max, PI, round} = Math;
 
+function softEllipse(c, x, y, rx, ry, alpha) {
+  if (rx < 1 || ry < 1 || alpha <= 0.005) return;
+  c.save();
+  c.translate(x, y);
+  c.scale(rx, ry);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, `rgba(54, 34, 18, ${alpha.toFixed(3)})`);
+  g.addColorStop(0.55, `rgba(54, 34, 18, ${(alpha * 0.56).toFixed(3)})`);
+  g.addColorStop(1, 'rgba(54, 34, 18, 0)');
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(0, 0, 1, 0, TAU);
+  c.fill();
+  c.restore();
+}
+
 export function drawGroundShadow(c, rig, pose) {
   const sh = pose.shadow || {alpha: 1, scale: 1};
   if (sh.alpha <= 0.02) return;
@@ -11,28 +27,20 @@ export function drawGroundShadow(c, rig, pose) {
   const x2 = b.x + lb * 0.14, y2 = SE * (dot3(b, CAM_AXES.nose) + lb * 0.06);
   const alt = max(0, min(la, lb) - 20);
   const shrink = (sh.scale || 1) / (1 + alt * 0.012);
-  const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5 + 1.4;
-  const rx = (abs(x1 - x2) * 0.5 + 20.5 * shrink);
-  const ry = (abs(y1 - y2) * 0.5 + 7.4 * shrink);
-  const baseA = 0.105 * (sh.alpha || 1) * shrink;
-  c.save();
-  c.fillStyle = `rgba(48, 36, 30, ${baseA.toFixed(3)})`;
-  c.beginPath();
-  c.ellipse(cx, cy, max(4, rx), max(2, ry), 0, 0, TAU);
-  c.fill();
+  const cx = (x1 + x2) * 0.5 - 3.5, cy = (y1 + y2) * 0.5 + 2.0;
+  const rx = (abs(x1 - x2) * 0.5 + 26 * shrink);
+  const ry = (abs(y1 - y2) * 0.5 + 10.5 * shrink);
+  const baseA = 0.42 * (sh.alpha || 1) * shrink;
+  softEllipse(c, cx, cy, max(6, rx), max(3, ry), baseA);
   // Soft per-paw ground contact shadows for planted paws
-  c.fillStyle = `rgba(48, 36, 30, ${(baseA * 0.78).toFixed(3)})`;
   for (let k = 0; k < 4; k++) {
     const ft = rig.pawCenters[k];
     const fh = dot3(ft, CAM_AXES.up) - pose.root.y;
     if (fh > 12) continue;
     const kw = 1 - clamp((fh - 3) / 9, 0, 1);
-    const fx = ft.x, fy = SE * dot3(ft, CAM_AXES.nose) + 0.8;
-    c.beginPath();
-    c.ellipse(fx, fy, 6.8 * kw, 2.7 * kw, 0, 0, TAU);
-    c.fill();
+    const fx = ft.x - 1, fy = SE * dot3(ft, CAM_AXES.nose) + 1.0;
+    softEllipse(c, fx, fy, 9.5 * kw, 4.2 * kw, baseA * 0.68);
   }
-  c.restore();
 }
 
 export function drawFX(c, rig, pose) {

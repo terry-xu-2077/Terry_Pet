@@ -104,22 +104,27 @@ function packLocalState() {
   };
 }
 
-function upsertPeer(id, pData, st) {
+function peerKey(msg) {
+  return msg.uuid || msg.profile?.uuid || msg.id;
+}
+
+function upsertPeer(key, id, pData, st) {
   const animal = animals.find(a => a.id === pData?.animalId) || animals[0];
   const outfit = readOutfit(animal, pData?.outfit);
   const layer = createDecoration(animal, outfit);
   const pos = st ? fromNorm(st.nx, st.ny) : {x: world.width * 0.5, y: (world.topY + world.bottomY) * 0.52};
-  let peer = peers.get(id);
+  let peer = peers.get(key);
   if (!peer) {
     peer = {
-      id, profile: pData, animal, layer,
+      key, id, uuid: pData?.uuid || key, profile: pData, animal, layer,
       x: pos.x, y: pos.y, yaw: st?.yaw || 0, lift: st?.lift || 0,
       tx: pos.x, ty: pos.y, tyaw: st?.yaw || 0, tlift: st?.lift || 0,
       clip: st?.clip || 'idle', progress: st?.progress || 0,
       facKind: st?.facKind || null, meow: Boolean(st?.meow)
     };
-    peers.set(id, peer);
+    peers.set(key, peer);
   } else {
+    peer.id = id;
     peer.profile = pData;
     peer.animal = animal;
     peer.layer = layer;
@@ -191,7 +196,7 @@ function connectLan() {
       myId = msg.id;
       if (Array.isArray(msg.urls) && msg.urls.length) lanUrls = msg.urls;
       peers.clear();
-      for (const p of msg.peers || []) upsertPeer(p.id, p.profile, p.state);
+      for (const p of msg.peers || []) upsertPeer(peerKey(p), p.id, p.profile, p.state);
       if (msg.ball) {
         const bp = fromNorm(msg.ball.nx, msg.ball.ny);
         toy.x = bp.x; toy.y = bp.y;
@@ -202,19 +207,24 @@ function connectLan() {
       }
       updateOnlineStatus();
     } else if (msg.type === 'peer_profile') {
-      const existed = peers.has(msg.id);
-      upsertPeer(msg.id, msg.profile, msg.state);
+      const key = peerKey(msg);
+      if (profile?.uuid && key === profile.uuid) return;
+      const existed = peers.has(key);
+      upsertPeer(key, msg.id, msg.profile, msg.state);
       if (!existed && msg.profile?.petName) {
         showToast(`🐾 ${msg.profile.username} 带着「${msg.profile.petName}」加入了游乐场！`);
       }
     } else if (msg.type === 'peer_state') {
-      const peer = peers.get(msg.id);
+      const peer = peers.get(peerKey(msg)) || peers.get(msg.id);
       if (peer && msg.state) applyPeerState(peer, msg.state);
     } else if (msg.type === 'peer_leave') {
-      const leaving = peers.get(msg.id);
-      peers.delete(msg.id);
-      updateOnlineStatus();
-      if (leaving?.profile?.petName) showToast(`👋 ${leaving.profile.petName} 离开了游乐场`);
+      const key = peerKey(msg);
+      const leaving = peers.get(key) || peers.get(msg.id);
+      if (leaving && leaving.id === msg.id) {
+        peers.delete(leaving.key);
+        updateOnlineStatus();
+        if (leaving.profile?.petName) showToast(`👋 ${leaving.profile.petName} 离开了游乐场`);
+      }
     } else if (msg.type === 'ball' && msg.ball) {
       const b = msg.ball;
       const bp = fromNorm(b.nx, b.ny);
@@ -227,7 +237,7 @@ function connectLan() {
       lastBallVx = toy.vx;
       lastBallVy = toy.vy;
       if (b.fast) {
-        const hitter = peers.get(b.hitterId);
+        const hitter = peers.get(b.hitterUuid) || peers.get(b.hitterId);
         maybeAttractToFastBall(hitter?.profile?.petName ? `${hitter.profile.petName} 拍出的球` : '');
       }
     }
@@ -492,13 +502,24 @@ function renderAll(nowSec) {
     ctx.restore();
   }
 
-  // 3. Tennis ball ground shadow
+  // 3. Tennis ball feathered soft ground shadow
   const bScale = min(1.08, scale * 0.86);
   const liftY = dragId !== null ? 6 * bScale : 0;
-  ctx.fillStyle = dragId !== null ? '#67502912' : '#67502922';
+  const sRx = 27 * bScale * (dragId !== null ? 0.86 : 1);
+  const sRy = 8.5 * bScale;
+  const sAlpha = dragId !== null ? 0.26 : 0.46;
+  ctx.save();
+  ctx.translate(toy.x - 3 * bScale, toy.y + 20 * bScale);
+  ctx.scale(sRx, sRy);
+  const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  sg.addColorStop(0, `rgba(54, 34, 18, ${sAlpha})`);
+  sg.addColorStop(0.55, `rgba(54, 34, 18, ${sAlpha * 0.56})`);
+  sg.addColorStop(1, 'rgba(54, 34, 18, 0)');
+  ctx.fillStyle = sg;
   ctx.beginPath();
-  ctx.ellipse(toy.x, toy.y + 20 * bScale, 22 * bScale * (dragId !== null ? 0.88 : 1), 5 * bScale, 0, 0, TAU);
+  ctx.arc(0, 0, 1, 0, TAU);
   ctx.fill();
+  ctx.restore();
 
   const catHouse = facilities.find(f => f.id === 'catHouse');
   const localHiding = activeFacility?.phase === 'using' && activeFacility.action === 'hide';

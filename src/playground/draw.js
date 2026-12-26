@@ -20,10 +20,21 @@ export function drawPlayground(ctx, scene, showBones, decorate) {
 
   const bScale = min(1.08, scale * 0.86);
   const liftY = dragId !== null ? 6 * bScale : 0;
-  ctx.fillStyle = dragId !== null ? '#67502912' : '#67502922';
+  const sRx = 27 * bScale * (dragId !== null ? 0.86 : 1);
+  const sRy = 8.5 * bScale;
+  const sAlpha = dragId !== null ? 0.26 : 0.46;
+  ctx.save();
+  ctx.translate(toy.x - 3 * bScale, toy.y + 20 * bScale);
+  ctx.scale(sRx, sRy);
+  const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  sg.addColorStop(0, `rgba(54, 34, 18, ${sAlpha})`);
+  sg.addColorStop(0.55, `rgba(54, 34, 18, ${sAlpha * 0.56})`);
+  sg.addColorStop(1, 'rgba(54, 34, 18, 0)');
+  ctx.fillStyle = sg;
   ctx.beginPath();
-  ctx.ellipse(toy.x, toy.y + 20 * bScale, 22 * bScale * (dragId !== null ? 0.88 : 1), 5 * bScale, 0, 0, TAU);
+  ctx.arc(0, 0, 1, 0, TAU);
   ctx.fill();
+  ctx.restore();
 
   // Depth-sort tennis ball and pet naturally by ground Y
   const ballGroundY = toy.y + 17 * scale;

@@ -91,9 +91,24 @@ export function createDuckSkin(plumage = null) {
     },
     shadow(c, rig, p) {
       const {amount, wave} = p.water;
-      const size = 1 - p.root.y / 110;
-      c.fillStyle = amount > 0.5 ? '#9dd9dcaa' : '#65433320';
-      c.beginPath(); c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU); c.fill();
+      const size = Math.max(0.2, 1 - p.root.y / 110);
+      if (amount > 0.5) {
+        c.fillStyle = '#9dd9dcaa';
+        c.beginPath(); c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU); c.fill();
+        return;
+      }
+      const rx = 32 * size, ry = 11 * size;
+      const a = 0.42 * size;
+      c.save();
+      c.translate(-2.5, 1.5);
+      c.scale(rx, ry);
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, `rgba(54, 34, 18, ${a.toFixed(3)})`);
+      g.addColorStop(0.55, `rgba(54, 34, 18, ${(a * 0.56).toFixed(3)})`);
+      g.addColorStop(1, 'rgba(54, 34, 18, 0)');
+      c.fillStyle = g;
+      c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill();
+      c.restore();
     },
     effects(c, rig, p) {
       const {amount, wave} = p.water;

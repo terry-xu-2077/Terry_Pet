@@ -87,6 +87,23 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Feathered radial-gradient soft shadow helper for all playground props & facilities
+function softShadow(ctx, x, y, rx, ry, alpha = 0.42, rot = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot) ctx.rotate(rot);
+  ctx.scale(rx, ry);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, `rgba(56, 34, 16, ${alpha})`);
+  g.addColorStop(0.55, `rgba(56, 34, 16, ${alpha * 0.56})`);
+  g.addColorStop(1, 'rgba(56, 34, 16, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawPawMark(ctx, x, y, r, color, rot = 0) {
   ctx.save();
   ctx.translate(x, y);
@@ -123,16 +140,27 @@ function drawWallArt(ctx, wallY, width, s) {
   const winH = min(wallY - 18 * s, 96 * s);
   if (winH > 42) {
     const winTop = wallY - winH;
-    const beam = ctx.createLinearGradient(winX, wallY, winX - 70 * s, wallY + 220 * s);
-    beam.addColorStop(0, 'rgba(255, 248, 212, 0.42)');
-    beam.addColorStop(1, 'rgba(255, 248, 212, 0)');
+    // Layered warm golden sunbeam spilling diagonally down-left onto the floor
+    const beam = ctx.createLinearGradient(winX + 10 * s, wallY, winX - 110 * s, wallY + 290 * s);
+    beam.addColorStop(0, 'rgba(255, 250, 216, 0.50)');
+    beam.addColorStop(0.55, 'rgba(255, 244, 200, 0.20)');
+    beam.addColorStop(1, 'rgba(255, 242, 196, 0)');
     ctx.fillStyle = beam;
     ctx.beginPath();
     ctx.moveTo(winX - winW / 2, wallY);
     ctx.lineTo(winX + winW / 2, wallY);
-    ctx.lineTo(winX + winW / 2 - 48 * s, wallY + 230 * s);
-    ctx.lineTo(winX - winW / 2 - 115 * s, wallY + 230 * s);
+    ctx.lineTo(winX + winW / 2 - 72 * s, wallY + 300 * s);
+    ctx.lineTo(winX - winW / 2 - 155 * s, wallY + 300 * s);
     ctx.closePath();
+    ctx.fill();
+
+    // Soft sunlit floor glow pool where the window light hits the room
+    const pool = ctx.createRadialGradient(winX - 58 * s, wallY + 135 * s, 10 * s, winX - 58 * s, wallY + 135 * s, 165 * s);
+    pool.addColorStop(0, 'rgba(255, 250, 222, 0.34)');
+    pool.addColorStop(1, 'rgba(255, 248, 214, 0)');
+    ctx.fillStyle = pool;
+    ctx.beginPath();
+    ctx.ellipse(winX - 58 * s, wallY + 135 * s, 165 * s, 96 * s, -0.18, 0, TAU);
     ctx.fill();
 
     const traceArch = () => {
@@ -169,15 +197,23 @@ function drawWallArt(ctx, wallY, width, s) {
     ctx.stroke();
   }
 
-  // Cute framed wall picture & paw pennant (soft outer outline only)
+  // Cute framed wall picture & paw pennant (with soft drop shadows on the wall)
   const fx = width * 0.34;
   const fy = wallY - 56 * s;
   if (fy > 28) {
+    // Frame soft drop shadow on wall
+    ctx.save();
+    ctx.shadowColor = 'rgba(76, 46, 22, 0.40)';
+    ctx.shadowBlur = 11 * s;
+    ctx.shadowOffsetX = -4 * s;
+    ctx.shadowOffsetY = 5 * s;
     ctx.fillStyle = '#c59d7a';
     roundRect(ctx, fx - 26 * s, fy - 18 * s, 52 * s, 38 * s, 7 * s);
     ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.6;
+    roundRect(ctx, fx - 26 * s, fy - 18 * s, 52 * s, 38 * s, 7 * s);
     ctx.stroke();
 
     ctx.fillStyle = '#e7f4f2';
@@ -195,6 +231,12 @@ function drawWallArt(ctx, wallY, width, s) {
     ctx.fill();
 
     const px = fx + 54 * s;
+    // Pennant soft drop shadow on wall
+    ctx.save();
+    ctx.shadowColor = 'rgba(76, 46, 22, 0.36)';
+    ctx.shadowBlur = 10 * s;
+    ctx.shadowOffsetX = -4 * s;
+    ctx.shadowOffsetY = 5 * s;
     ctx.fillStyle = '#f8d2cc';
     ctx.beginPath();
     ctx.moveTo(px - 16 * s, fy - 16 * s);
@@ -204,6 +246,7 @@ function drawWallArt(ctx, wallY, width, s) {
     ctx.lineTo(px - 16 * s, fy + 18 * s);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = 1.6;
     ctx.stroke();
@@ -218,11 +261,11 @@ function drawAmbientProps(ctx, world, s) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // 1. Small sisal scratching post (soft fills, subtle outer outline only)
+  // 1. Small sisal scratching post (soft feathered shadow)
   const spX = max(56 * s, width * 0.062);
   const spY = (topY + bottomY) * 0.54;
-  ctx.fillStyle = 'rgba(103, 74, 43, 0.12)';
-  ctx.beginPath(); ctx.ellipse(spX, spY + 26 * s, 24 * s, 8 * s, 0, 0, TAU); ctx.fill();
+  softShadow(ctx, spX - 9 * s, spY + 26 * s, 38 * s, 13 * s, 0.38, -0.06);
+  softShadow(ctx, spX - 1 * s, spY + 25 * s, 25 * s, 9.5 * s, 0.36, 0);
   ctx.fillStyle = '#b9ce8d';
   ctx.beginPath(); ctx.ellipse(spX, spY + 22 * s, 22 * s, 9 * s, 0, 0, TAU); ctx.fill();
   ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.5; ctx.stroke();
@@ -256,8 +299,8 @@ function drawAmbientProps(ctx, world, s) {
   ctx.moveTo(yx - 12 * s, yy + 10 * s);
   ctx.bezierCurveTo(yx - 32 * s, yy + 18 * s, yx - 24 * s, yy + 28 * s, yx - 42 * s, yy + 24 * s);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(103, 74, 43, 0.12)';
-  ctx.beginPath(); ctx.ellipse(yx, yy + 13 * s, 16 * s, 5.5 * s, 0, 0, TAU); ctx.fill();
+  softShadow(ctx, yx - 6 * s, yy + 13 * s, 26 * s, 9 * s, 0.38, -0.06);
+  softShadow(ctx, yx - 1 * s, yy + 12.5 * s, 15 * s, 6 * s, 0.36, 0);
   ctx.fillStyle = '#ef9a94';
   ctx.beginPath(); ctx.arc(yx, yy, 13.5 * s, 0, TAU); ctx.fill();
   ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.6; ctx.stroke();
@@ -300,7 +343,13 @@ export function drawPlaygroundBackdrop(ctx, world, time) {
     ctx.beginPath(); ctx.moveTo(x, wallY + jOff); ctx.lineTo(x + plankW, wallY + jOff); ctx.stroke();
   }
 
-  // Baseboard molding
+  // Baseboard molding + soft wall-floor junction AO shadow
+  const aoFloor = ctx.createLinearGradient(0, wallY + 2 * s, 0, wallY + 42 * s);
+  aoFloor.addColorStop(0, 'rgba(92, 58, 28, 0.34)');
+  aoFloor.addColorStop(1, 'rgba(92, 58, 28, 0)');
+  ctx.fillStyle = aoFloor;
+  ctx.fillRect(0, wallY + 2 * s, width, 40 * s);
+
   ctx.fillStyle = '#fff7e8';
   ctx.fillRect(0, wallY - 8 * s, width, 10 * s);
   ctx.strokeStyle = 'rgba(148, 114, 84, 0.28)';
@@ -309,6 +358,30 @@ export function drawPlaygroundBackdrop(ctx, world, time) {
   ctx.moveTo(0, wallY - 8 * s); ctx.lineTo(width, wallY - 8 * s);
   ctx.moveTo(0, wallY + 2 * s); ctx.lineTo(width, wallY + 2 * s);
   ctx.stroke();
+
+  // Room corner ambient occlusion shadows (4 corners + gentle left/right room depth)
+  const cornerR = max(width, height) * 0.36;
+  const corners = [
+    [0, 0, 0.34],
+    [width, 0, 0.26],
+    [0, height, 0.38],
+    [width, height, 0.36]
+  ];
+  for (const [cx0, cy0, alpha] of corners) {
+    const cg = ctx.createRadialGradient(cx0, cy0, 8, cx0, cy0, cornerR);
+    cg.addColorStop(0, `rgba(88, 54, 24, ${alpha})`);
+    cg.addColorStop(0.52, `rgba(88, 54, 24, ${alpha * 0.40})`);
+    cg.addColorStop(1, 'rgba(88, 54, 24, 0)');
+    ctx.fillStyle = cg;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  // Subtle top-wall ceiling shade & bottom-floor edge shade for cozy framing
+  const botShade = ctx.createLinearGradient(0, height - 105 * s, 0, height);
+  botShade.addColorStop(0, 'rgba(88, 54, 24, 0)');
+  botShade.addColorStop(1, 'rgba(88, 54, 24, 0.24)');
+  ctx.fillStyle = botShade;
+  ctx.fillRect(0, height - 105 * s, width, 105 * s);
 
   drawWallArt(ctx, wallY, width, s);
 
@@ -320,9 +393,16 @@ export function drawPlaygroundBackdrop(ctx, world, time) {
   const rx = cx - rugW / 2;
   const ry = cy - rugH / 2;
 
-  ctx.fillStyle = 'rgba(116, 80, 48, 0.10)';
-  roundRect(ctx, rx + 3, ry + 5, rugW, rugH, 28 * s);
+  // Soft blurred rug shadow
+  ctx.save();
+  ctx.shadowColor = 'rgba(68, 42, 18, 0.34)';
+  ctx.shadowBlur = 20 * s;
+  ctx.shadowOffsetX = -5 * s;
+  ctx.shadowOffsetY = 7 * s;
+  ctx.fillStyle = '#fff9ec';
+  roundRect(ctx, rx, ry, rugW, rugH, 26 * s);
   ctx.fill();
+  ctx.restore();
 
   ctx.strokeStyle = 'rgba(205, 170, 128, 0.72)';
   ctx.lineWidth = 2.4;
@@ -371,11 +451,9 @@ function drawCatHouseBack(ctx, f) {
   ctx.translate(x, y);
   ctx.scale(s, s);
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(103, 74, 43, 0.14)';
-  ctx.beginPath();
-  ctx.ellipse(6, 36, 62, 18, -0.06, 0, TAU);
-  ctx.fill();
+  // Feathered soft cast shadow (down-left from upper-right window) + contact AO
+  softShadow(ctx, -11, 36, 86, 28, 0.42, -0.08);
+  softShadow(ctx, 5, 33, 62, 19, 0.40, -0.06);
 
   // Soft doormat
   ctx.fillStyle = '#e7d5a8';
@@ -538,10 +616,9 @@ function drawCatBed(ctx, f, hovered) {
   ctx.translate(x, y);
   ctx.scale(s, s);
 
-  ctx.fillStyle = 'rgba(103, 74, 43, 0.14)';
-  ctx.beginPath();
-  ctx.ellipse(0, 17, 58, 21, 0, 0, TAU);
-  ctx.fill();
+  // Feathered soft cast shadow + contact AO under catBed
+  softShadow(ctx, -10, 19, 75, 29, 0.42, -0.04);
+  softShadow(ctx, -1, 15, 60, 23, 0.38, 0);
 
   // 2.5D side bolster base
   ctx.fillStyle = hovered ? '#f6be79' : '#ebb06b';
@@ -588,6 +665,9 @@ function drawWaterBowl(ctx, f, time, hovered) {
   ctx.translate(x, y);
   ctx.scale(s, s);
 
+  // Feathered soft shadow under coaster
+  softShadow(ctx, -5, 16, 54, 21, 0.40, -0.04);
+
   // Soft pastel coaster
   ctx.fillStyle = '#dcedf7';
   ctx.beginPath();
@@ -596,6 +676,9 @@ function drawWaterBowl(ctx, f, time, hovered) {
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.4;
   ctx.stroke();
+
+  // Feathered bowl shadow onto coaster
+  softShadow(ctx, -5, 15, 36, 13.5, 0.42, -0.06);
 
   // Ceramic bowl side
   ctx.fillStyle = hovered ? '#88c8ee' : '#76b9e2';
@@ -650,6 +733,9 @@ function drawFoodBowl(ctx, f, hovered) {
   ctx.translate(x, y);
   ctx.scale(s, s);
 
+  // Feathered soft shadow under placemat
+  softShadow(ctx, -5, 16, 54, 21, 0.40, -0.04);
+
   // Woven placemat
   ctx.fillStyle = '#f7dfbe';
   ctx.beginPath();
@@ -658,6 +744,9 @@ function drawFoodBowl(ctx, f, hovered) {
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 1.4;
   ctx.stroke();
+
+  // Feathered bowl shadow onto placemat
+  softShadow(ctx, -5, 15, 36, 13.5, 0.44, -0.06);
 
   // Bowl base
   ctx.fillStyle = hovered ? '#f49a7c' : '#e98968';
