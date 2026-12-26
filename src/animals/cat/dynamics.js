@@ -1,5 +1,5 @@
 import { WALK_CFG, RUN_CFG } from './locomotion.js';
-import { DEG, clamp, mix, smoothstep, ramp, frac, wrapAngle, follow, bump, hold4 } from '../../engine/math.js';
+import { DEG, clamp, mix, smoothstep, ramp, frac, wrapAngle, follow, bump, win, hold4 } from '../../engine/math.js';
 const {cos, abs, min, max} = Math;
 
 export function updateDynamics(cat, dt, {random, scale, moved, prevSpeed, maxWalk, maxTurn, yawErr, isSwiping, target, heading, isSleeping}) {
@@ -91,13 +91,31 @@ export function applyDynamics(cat, p, footwork, scale, dt) {
       if (cat.twitchSide > 0) { p.earL.splay += fl; p.earL.pitch += fl * 0.5; }
       else { p.earR.splay += fl; p.earR.pitch += fl * 0.5; }
     }
-    if (cat.clip !== 'pet' && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat.blinkTimer >= cat.nextBlink) {
+    if (cat.clip !== 'pet' && cat.meowTime < 0 && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat.blinkTimer >= cat.nextBlink) {
       const bu = clamp((cat.blinkTimer - cat.nextBlink) / max(0.08, cat.blinkDur));
       const dip = cat.blinkKind === 1 ? max(bump(bu, 0.24, 0.22), bump(bu, 0.76, 0.22))
                 : cat.blinkKind === 2 ? hold4(bu, 0, 0.35, 0.65, 1)
                 : bump(bu, 0.48, 0.48);
       p.eyes.open = min(p.eyes.open, 1 - 0.95 * dip);
       if (cat.blinkKind === 2) p.eyes.happy = max(p.eyes.happy, 0.45 * dip);
+    }
+
+    // Head-only additive meow overlay: layers cleanly onto sit, walk, stretch, idle, etc. without interrupting body pose.
+    if (cat.meowTime >= 0 && cat.clip !== 'meow') {
+      const q = clamp(cat.meowTime / 1.1);
+      const inhale = bump(q, 0.12, 0.12);
+      const call = hold4(q, 0.14, 0.30, 0.62, 0.84);
+      p.head.y += 2.2 * call - 0.8 * inhale;
+      p.head.pitch += 4 * DEG * inhale - 14 * DEG * call;
+      p.head.roll += 4 * DEG * call;
+      p.earL.splay += 10 * DEG * call;
+      p.earR.splay += 10 * DEG * call;
+      p.eyes.open = mix(p.eyes.open, 0.2, call);
+      p.eyes.happy = max(p.eyes.happy, 0.9 * call);
+      p.mouth.open = max(p.mouth.open, 0.9 * call);
+      p.mouth.blush = max(p.mouth.blush, 0.5 * call);
+      p.fx.meow = max(p.fx.meow, win(q, 0.22, 0.78, 0.10));
+      p.fx.phase = q;
     }
   }
   return p;

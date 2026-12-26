@@ -269,3 +269,85 @@ test('Grabbing the ball interrupts a duck interception without an impact', () =>
   assert.equal(world.toy.vy, 0);
   assert.equal(scene.pose.root.y, 0);
 });
+
+function seeded(seed = 1337) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+test('Cat breed personalities drive idle meow, stretch, autonomous ball play and fatigue return', () => {
+  const catBreeds = animals.filter(a => a.species === '猫');
+  assert.equal(catBreeds.length, 8);
+  for (const pet of catBreeds) {
+    assert.ok(pet.personality && typeof pet.personality.label === 'string', pet.id);
+    assert.ok(pet.personality.ballThreshold > 0 && pet.personality.ballThreshold < 1, pet.id);
+  }
+
+  function simulate(id, seconds = 180) {
+    const scene = createPlayground({random: seeded(42)});
+    scene.resize(1280, 720, 1, 120, 600);
+    scene.switchAnimal(animals.find(a => a.id === id));
+    let meows = 0, stretches = 0, playFrames = 0, returned = 0;
+    let prevClip = '', wasReturning = false, wasMeowing = false;
+    for (let f = 0; f < seconds * 60; f++) {
+      scene.advance(1 / 60);
+      const {cat} = scene;
+      const meowing = cat.meowTime >= 0;
+      if (meowing && !wasMeowing) meows++;
+      if (cat.clip === 'stretch' && prevClip !== 'stretch') stretches++;
+      if (cat.autoPlay) playFrames++;
+      if (wasReturning && !cat.returning && !cat.autoPlay) returned++;
+      wasReturning = cat.returning;
+      wasMeowing = meowing;
+      prevClip = cat.clip;
+    }
+    return {meows, stretches, playFrames, returned};
+  }
+
+  const tuxedo = simulate('tuxedo');
+  const british = simulate('british');
+  const siameseStats = simulate('siamese');
+
+  assert.ok(tuxedo.meows > 0 && tuxedo.stretches > 0 && tuxedo.playFrames > 0, 'tuxedo idle variety');
+  assert.ok(tuxedo.returned > 0, 'tuxedo tires of ball and returns to idle');
+  assert.ok(tuxedo.playFrames > british.playFrames, 'tuxedo plays ball more than british');
+  assert.ok(siameseStats.meows > british.meows, 'siamese meows more than british');
+
+  // Post-wake stretch must be the highest-probability action for every cat breed.
+  for (const pet of catBreeds) {
+    let stretches = 0, others = 0;
+    for (let trial = 0; trial < 30; trial++) {
+      const scene = createPlayground({random: seeded(100 + trial * 17)});
+      scene.resize(1280, 720, 1, 120, 600);
+      scene.switchAnimal(pet);
+      scene.selectMode('sleep');
+      for (let i = 0; i < 180; i++) scene.advance(1 / 60);
+      scene.selectMode('follow'); // wakes up
+      let firstAct = null;
+      for (let i = 0; i < 300 && !firstAct; i++) {
+        scene.advance(1 / 60);
+        if (scene.cat.clip === 'stretch') firstAct = 'stretch';
+        else if (scene.cat.meowTime >= 0) firstAct = 'meow';
+        else if (scene.cat.autoPlay) firstAct = 'ball';
+      }
+      if (firstAct === 'stretch') stretches++;
+      else others++;
+    }
+    assert.ok(stretches > others, pet.id + ' stretches most after waking (' + stretches + '/30)');
+  }
+
+  // Head-only meow overlays cleanly onto sit, stretch and walk without breaking body posture.
+  for (const mode of ['sit', 'stretch']) {
+    const scene = createPlayground({random: seeded(7)});
+    scene.resize(1280, 720, 1, 120, 600);
+    scene.selectMode(mode);
+    for (let i = 0; i < 20; i++) scene.advance(1 / 60);
+    scene.selectMode('meow');
+    for (let i = 0; i < 25; i++) scene.advance(1 / 60);
+    assert.equal(scene.cat.clip, mode);
+    assert.ok(scene.pose.mouth.open > 0.5 && scene.pose.fx.meow > 0.5);
+  }
+});

@@ -4,6 +4,7 @@ import { ballTravel, hitBall } from '../../toys/ball.js';
 import { createPlayer } from '../../engine/runtime.js';
 import { clipPet } from './interaction.js';
 import { evalLocomotion } from './locomotion.js';
+import { personalities } from './personality.js';
 import { DEG, clamp, mix, wrapAngle, follow, SE } from '../../engine/math.js';
 const {sin, cos, abs, min, max, hypot, atan2} = Math;
 
@@ -19,11 +20,17 @@ export function createCatBehavior(animal, world, random = Math.random) {
       if (name === 'walk' || name === 'run') return evalLocomotion(cat.gaitMix, cat.gaitPhase);
       if (name === 'pet') return clipPet(progress, cat.petLean, cat.petWasSitting);
     },
-    onEnd() {
+    onEnd(finished) {
       if (cat.mode === 'paw' || cat.mode === 'meow') cat.mode = 'follow';
+      if (finished === 'wake') {
+        cat.justWoke = true;
+        cat.quirkCooldown = 0;
+        cat.nextIdleAct = cat.restTime + 0.35 + random() * 0.65;
+      }
     }
   });
   const {play: transitionTo, feet: footwork} = player;
+  let personality = animal.personality ?? personalities.siamese;
   const cat = Object.assign(player.state, {
     x: 0, y: 0,
     yaw: 0, turnRate: 0,
@@ -39,26 +46,52 @@ export function createCatBehavior(animal, world, random = Math.random) {
     petCharge: 0, petLean: 0, petWasSitting: false,
     quirkTried: false, quirkCooldown: 0, nextSitQuirk: 8,
     nextBallHit: 0, pendingHit: null,
-    pounceCooldown: 0, pounceArmed: false, pounce: null
+    pounceCooldown: 0, pounceArmed: false, pounce: null,
+    personality,
+    ballInterest: clamp(personality.ballDrive * 0.78, 0.25, 0.95),
+    autoPlay: false, returning: false, homeX: 0, homeY: 0,
+    autoStretch: false, autoStretchTimer: 0, autoReturnClip: null, justWoke: false,
+    meowTime: -1,
+    nextIdleAct: mix(personality.idleMin, personality.idleMax, random())
   });
   const launchBallAway = power => hitBall(world.toy, world, cat, power, random);
 
+  function setPersonality(next) {
+    personality = next ?? personalities.siamese;
+    cat.personality = personality;
+    cat.ballInterest = clamp(mix(cat.ballInterest, personality.ballDrive * 0.78, 0.5), 0, 1);
+  }
+
   function selectMode(id) {
     const {toy, simTime} = world;
+    if (id === 'meow') {
+      // Head-only meow overlays cleanly onto sit, walk, stretch, idle without breaking posture.
+      cat.meowTime = 0;
+      if (cat.clip === 'sleep' || cat.clip === 'lieDown') {
+        cat.mode = 'follow';
+        transitionTo('wake', 0.18);
+      }
+      return;
+    }
     cat.mode = id;
     cat.restTime = 0;
     cat.following = false;
     cat.petCharge = 0;
+    cat.autoPlay = false;
+    cat.returning = false;
+    cat.autoStretch = false;
+    cat.autoReturnClip = null;
     if (id === 'sit') transitionTo('sit', 0.22);
     else if (id === 'paw') transitionTo(sin(cat.yaw) >= 0 ? 'pawLeft' : 'pawRight', 0.10);
-    else if (id === 'meow') transitionTo('meow', 0.12);
     else if (id === 'roll') transitionTo('roll', 0.18);
     else if (id === 'stretch') transitionTo('stretch', 0.22);
     else if (id === 'sleep') transitionTo('lieDown', 0.24);
     else if (id === 'tennis') {
+      cat.ballInterest = 1;
       cat.nextBallHit = simTime;
       if (abs(toy.vx) < 20) toy.vx = toy.x > cat.x ? -95 : 95;
     } else if (id === 'follow') {
+      cat.nextIdleAct = mix(personality.idleMin, personality.idleMax, random());
       if (cat.clip === 'sleep' || cat.clip === 'lieDown') transitionTo('wake', 0.18);
       else transitionTo('idle', 0.18);
     }
@@ -67,6 +100,10 @@ export function createCatBehavior(animal, world, random = Math.random) {
   function update(dt) {
     const {width, scale, topY, bottomY, pointer, rawCursor, dragId, toy, simTime, bounds} = world;
     cat.quirkCooldown = max(0, cat.quirkCooldown - dt);
+    if (cat.meowTime >= 0) {
+      cat.meowTime += dt;
+      if (cat.meowTime >= animal.clips.meow.duration) cat.meowTime = -1;
+    }
     player.advance(dt);
     const curDef = animal.clips[cat.clip];
 
@@ -95,11 +132,23 @@ export function createCatBehavior(animal, world, random = Math.random) {
       transitionTo(cat.petWasSitting ? 'sit' : 'idle', 0.24);
     }
     const isPetting = cat.clip === 'pet';
+    if (cat.autoStretch) {
+      cat.autoStretchTimer -= dt;
+      if (cat.clip !== 'stretch' || cat.autoStretchTimer <= 0) {
+        const back = cat.autoReturnClip || 'idle';
+        cat.autoStretch = false;
+        cat.autoReturnClip = null;
+        if (cat.clip === 'stretch') transitionTo(back, 0.24);
+      }
+    }
 
-    const chasing = (cat.mode === 'follow' || cat.mode === 'tennis') && !isPetting;
+    const playingBall = cat.mode === 'tennis' || cat.autoPlay;
+    const chasing = (cat.mode === 'follow' || playingBall) && !isPetting && !cat.autoStretch;
     const ballGroundX = toy.x;
     const ballGroundY = toy.y + 17 * scale;
-    const target = cat.mode === 'tennis' ? {x: ballGroundX, y: ballGroundY} : pointer;
+    const target = playingBall
+      ? {x: ballGroundX, y: ballGroundY}
+      : cat.returning ? {x: cat.homeX, y: cat.homeY} : pointer;
 
     let dx = 0, dy = 0, dist = 0, heading = cat.yaw;
     if (target) {
@@ -110,16 +159,23 @@ export function createCatBehavior(animal, world, random = Math.random) {
     }
 
     const dirY = abs(cos(heading));
-    const stopDist  = cat.mode === 'tennis' ? scale * mix(42, 28, dirY * dirY) : scale * 44;
-    const startDist = stopDist + scale * (cat.mode === 'tennis' ? 14 : 18);
+    const stopDist  = playingBall ? scale * mix(42, 28, dirY * dirY) : scale * 44;
+    const startDist = stopDist + scale * (playingBall ? 14 : 18);
 
-    if (chasing && target && !(cat.mode === 'follow' && inPetZone && cat.speed < 15)) {
+    if (chasing && target && !(cat.mode === 'follow' && !cat.autoPlay && !cat.returning && inPetZone && cat.speed < 15)) {
       if (dist > startDist) {
         cat.startDelay += dt;
-        if (cat.startDelay >= (cat.mode === 'tennis' ? 0.05 : 0.08)) cat.following = true;
+        if (cat.startDelay >= (playingBall ? 0.05 : 0.08)) cat.following = true;
       } else {
         cat.startDelay = 0;
-        if (dist <= stopDist) cat.following = false;
+        if (dist <= stopDist) {
+          cat.following = false;
+          if (cat.returning) {
+            cat.returning = false;
+            cat.restTime = 0;
+            cat.nextIdleAct = mix(personality.idleMin, personality.idleMax, random());
+          }
+        }
       }
     } else {
       cat.following = false;
@@ -132,10 +188,25 @@ export function createCatBehavior(animal, world, random = Math.random) {
     let isSwiping    = cat.clip === 'pawLeft' || cat.clip === 'pawRight' || cat.clip === 'pawBoth';
     let isPouncing   = cat.clip === 'pounce';
 
+    // Hidden ball-interest fatigue while playing, and gradual recovery while resting.
+    if (playingBall && dragId === null) {
+      cat.ballInterest = max(0, cat.ballInterest - dt * personality.ballDecay);
+      if (cat.autoPlay && cat.ballInterest <= personality.ballThreshold && !isPouncing && !isSwiping) {
+        cat.autoPlay = false;
+        cat.returning = true;
+        cat.pendingHit = null;
+        cat.pounceArmed = false;
+        cat.following = true;
+      }
+    } else if (!playingBall) {
+      const recoverRate = 0.018 + personality.ballDrive * 0.032;
+      cat.ballInterest = min(1, cat.ballInterest + dt * recoverRate);
+    }
+
     if (cat.following && isSleeping) transitionTo('wake', 0.16);
     if (cat.following && isQuirk) transitionTo('walk', 0.16);
 
-    if (cat.mode === 'tennis' && dragId === null && dist < 24 * scale && dist > 0.5) {
+    if (playingBall && dragId === null && dist < 24 * scale && dist > 0.5) {
       const push = (24 * scale - dist) * 6.5;
       toy.vx += (dx / dist) * push * dt * 12;
       toy.vy += (dy / dist) * push * dt * 12;
@@ -150,8 +221,8 @@ export function createCatBehavior(animal, world, random = Math.random) {
       if (cat.pounce) {
         const remLand = max(0, (0.72 - qP) * curDef.duration);
         const dampInt = ballTravel(remLand);
-        const aimX = cat.mode === 'tennis' ? clamp(toy.x + toy.vx * dampInt, 96 * scale, width - 96 * scale) : (target ? target.x : cat.x);
-        const aimY = cat.mode === 'tennis' ? clamp(ballGroundY + toy.vy * dampInt, topY, bottomY) : (target ? target.y : cat.y);
+        const aimX = playingBall ? clamp(toy.x + toy.vx * dampInt, 96 * scale, width - 96 * scale) : (target ? target.x : cat.x);
+        const aimY = playingBall ? clamp(ballGroundY + toy.vy * dampInt, topY, bottomY) : (target ? target.y : cat.y);
         const adx = aimX - cat.x, ady = aimY - cat.y;
         const aDist = hypot(adx, ady);
         const aHead = aDist > 4 ? atan2(adx, ady) : cat.yaw;
@@ -177,8 +248,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
         }
         if (!cat.pounce.hitDone && qP >= 0.71) {
           cat.pounce.hitDone = true;
-          if (cat.mode === 'tennis' && dragId === null && hypot(toy.x - cat.x, ballGroundY - cat.y) < stopDist + 68 * scale) {
+          if (playingBall && dragId === null && hypot(toy.x - cat.x, ballGroundY - cat.y) < stopDist + 68 * scale) {
             launchBallAway(2.8 + random() * 1.1);
+            cat.ballInterest = max(0, cat.ballInterest - (0.07 + personality.lazy * 0.06));
             cat.pounceArmed = true;
           }
         }
@@ -196,7 +268,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
         cat.pounceArmed = false;
         if (dist <= 320 * scale && abs(yawToBall) < 55 * DEG && simTime >= cat.pounceCooldown) {
           cat.pounceCooldown = simTime + 2.6 + random() * 2.8;
-          if (random() < 0.48) {
+          if (random() < 0.30 + personality.playful * 0.34) {
             cat.pounce = {dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false};
             cat.following = false;
             cat.speed = 0;
@@ -209,7 +281,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
     // Pending ball paw hit synced to clipTime
     if (cat.pendingHit) {
-      if (!isSwiping || cat.mode !== 'tennis' || dragId !== null) {
+      if (!isSwiping || !playingBall || dragId !== null) {
         cat.pendingHit = null;
       } else {
         const qHit = curDef.duration > 0 ? cat.clipTime / curDef.duration : 1;
@@ -218,13 +290,16 @@ export function createCatBehavior(animal, world, random = Math.random) {
         }
         if (!cat.pendingHit.fired && qHit >= cat.pendingHit.hitQ) {
           cat.pendingHit.fired = true;
-          if (dist < stopDist + 48 * scale) launchBallAway(cat.pendingHit.power);
+          if (dist < stopDist + 48 * scale) {
+            launchBallAway(cat.pendingHit.power);
+            cat.ballInterest = max(0, cat.ballInterest - (0.04 + personality.lazy * 0.05));
+          }
         }
       }
     }
 
     // Ball paw swipe: ball on left -> right paw, ball on right -> left paw, center -> random paw
-    if (cat.mode === 'tennis' && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing
+    if (playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing
         && dist < stopDist + 24 * scale && abs(yawToBall) < 55 * DEG && simTime >= cat.nextBallHit) {
       cat.nextBallHit = simTime + 0.58 + random() * 0.47;
       const relX = toy.x - cat.x;
@@ -246,7 +321,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
     // Steering & locomotion
     const canMove = chasing && !isSleeping && !isWaking && !isSwiping && !isPouncing;
-    const ballAim = cat.mode === 'tennis' && dist > 16 * scale && dist < stopDist + 48 * scale;
+    const ballAim = playingBall && dist > 16 * scale && dist < stopDist + 48 * scale;
     const movement = steer(cat, dt, motion, {
       heading, canMove, aim: ballAim, dist, stopDist, scale, speedFactor: world.speedFactor,
       bounds, externalMotion: isPouncing
@@ -269,20 +344,49 @@ export function createCatBehavior(animal, world, random = Math.random) {
         if (cat.clip !== targetGait) transitionTo(targetGait, 0.14);
       } else {
         if (cat.clip === 'walk' || cat.clip === 'run') transitionTo('idle', 0.18);
-        if (cat.mode === 'follow' && !isQuirk) {
+        if (cat.mode === 'follow' && !cat.autoPlay && !cat.returning && !isQuirk) {
           cat.restTime += dt;
-          // Seated idle quirks: curious head-tilt (loading) or paw-licking (wash), then back to sit
-          if (cat.clip === 'sit' && cat.restTime > cat.nextSitQuirk && cat.quirkCooldown <= 0) {
+          const sleepAt = mix(34, 24, personality.lazy);
+          const kneadAt = sleepAt - 6;
+          if (cat.clip === 'loading' && cat.clipTime > animal.clips.loading.duration) {
+            transitionTo('sit', 0.24);
+          } else if (cat.restTime > kneadAt && cat.clip === 'sit' && !cat.quirkTried) {
+            cat.quirkTried = true;
+            transitionTo('knead', 0.22);
+          } else if (cat.restTime > sleepAt && cat.clip === 'sit') {
+            transitionTo('lieDown', 0.25);
+          } else if ((cat.clip === 'idle' || cat.clip === 'sit') && cat.restTime < kneadAt && cat.restTime >= cat.nextIdleAct && cat.quirkCooldown <= 0) {
+            // Personality-driven autonomous idle behaviors: meow, stretch, or wander off to play with the ball.
+            cat.nextIdleAct = cat.restTime + mix(personality.idleMin, personality.idleMax, random());
+            const canBall = dragId === null && cat.ballInterest >= personality.ballThreshold + 0.18;
+            const wMeow = personality.talkative;
+            const wStretch = (0.30 + personality.lazy * 0.65) + (cat.justWoke ? 3.2 : 0);
+            const wBall = canBall ? personality.playful * personality.ballDrive * 1.15 : 0;
+            cat.justWoke = false;
+            const totalW = wMeow + wStretch + wBall;
+            const pick = random() * totalW;
+            if (pick < wMeow) {
+              cat.quirkCooldown = 4.5 + random() * 3.5;
+              cat.meowTime = 0;
+            } else if (pick < wMeow + wStretch) {
+              cat.quirkCooldown = 5.5 + random() * 4;
+              cat.autoStretch = true;
+              cat.autoStretchTimer = animal.clips.stretch.duration;
+              cat.autoReturnClip = cat.clip;
+              transitionTo('stretch', 0.22);
+            } else if (canBall) {
+              cat.autoPlay = true;
+              cat.homeX = cat.x;
+              cat.homeY = cat.y;
+              cat.nextBallHit = simTime;
+              cat.restTime = 0;
+              cat.quirkCooldown = 3;
+              if (abs(toy.vx) < 20) toy.vx = toy.x > cat.x ? -75 : 75;
+            }
+          } else if (cat.clip === 'sit' && cat.restTime > cat.nextSitQuirk && cat.quirkCooldown <= 0) {
             cat.quirkCooldown = 6 + random() * 4;
             cat.nextSitQuirk = cat.restTime + 4 + random() * 4;
             transitionTo(random() < 0.55 ? 'loading' : 'wash', 0.24);
-          } else if (cat.clip === 'loading' && cat.clipTime > animal.clips.loading.duration) {
-            transitionTo('sit', 0.24);
-          } else if (cat.restTime > 28 && cat.clip === 'sit' && !cat.quirkTried) {
-            cat.quirkTried = true;
-            transitionTo('knead', 0.22);
-          } else if (cat.restTime > 34 && cat.clip === 'sit') {
-            transitionTo('lieDown', 0.25);
           } else if (cat.restTime > 5 && cat.clip === 'idle') {
             // Mouse still for 5s -> sit down
             cat.nextSitQuirk = cat.restTime + 2.5 + random() * 2.5;
@@ -298,6 +402,10 @@ export function createCatBehavior(animal, world, random = Math.random) {
       cat.mode = 'follow';
     }
     if (cat.mode === 'follow') {
+      cat.autoPlay = false;
+      cat.returning = false;
+      cat.autoStretch = false;
+      cat.autoReturnClip = null;
       world.pointer = world.bounds(x, y + 14 * world.scale);
       if (cat.clip !== 'pet') cat.restTime = 0;
     }
@@ -307,5 +415,5 @@ export function createCatBehavior(animal, world, random = Math.random) {
     return applyDynamics(cat, player.current(), footwork, world.scale, dt);
   }
 
-  return {actor: cat, selectMode, update, evaluate, point, resetFeet: () => footwork.reset()};
+  return {actor: cat, selectMode, setPersonality, update, evaluate, point, resetFeet: () => footwork.reset()};
 }

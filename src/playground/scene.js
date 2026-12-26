@@ -86,6 +86,8 @@ export function createPlayground({random = Math.random} = {}) {
       behavior = entry.createBehavior(entry, world, random);
       actor = Object.assign(behavior.actor, {x, y, yaw});
       pose = behavior.evaluate(0);
+    } else {
+      behavior.setPersonality?.(entry.personality);
     }
     animal = entry;
   }

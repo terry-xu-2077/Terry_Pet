@@ -185,9 +185,13 @@ window.TerryPet = {
 function tick(now) {
   const dt = lastTs ? min((now - lastTs) / 1000, 0.04) : 0.016;
   lastTs = now;
-  if (studioOpen || !paused) {
-    if (studioOpen) preview.advance(dt);
-    else scene.advance(dt);
+  if (studioOpen) {
+    if (studio.playing) {
+      preview.advance(dt);
+      renderScene();
+    }
+  } else if (!paused) {
+    scene.advance(dt);
     renderScene();
   }
   requestAnimationFrame(tick);

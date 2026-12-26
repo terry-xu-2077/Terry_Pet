@@ -6,15 +6,16 @@ import {buildCatSurface} from './geometry.js';
 import {CLIPS} from './clips.js';
 import {Pose} from './pose.js';
 import {british, silver, ragdoll, ginger, tuxedo, golden, lihua} from './coats.js';
+import {personalities} from './personality.js';
 
 function cat(id, label, coat) {
-  return defineAnimal({
+  return Object.assign(defineAnimal({
     id, label, pose: Pose, skeleton: felineSkeleton, clips: CLIPS,
     skin: {
       build: (surface, rig) => buildCatSurface(surface, rig, coat),
       material: fur(coat), shadow: drawGroundShadow, effects: drawFX
     }
-  });
+  }), {personality: personalities[id]});
 }
 
 export const siamese = cat('siamese', '暹罗猫');

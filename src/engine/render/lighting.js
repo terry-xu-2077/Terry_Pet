@@ -1,7 +1,7 @@
 import { MODEL_X0, MODEL_Y0, OUTLINE_R_MODEL } from './surface.js';
 import { COL_INK, blend32 } from './color.js';
 import { clamp, mix, smoothstep } from '../math.js';
-const {abs, min, max, hypot, pow, round} = Math;
+const {abs, min, max, sqrt, round} = Math;
 
 export function shadeSurfaceAndOutline(s, rig, material) {
   const {samples, w, h, parts, depth, outAlpha, creaseAlpha, pix32, kOffsets, cOffsets, kRad, softD} = s;
@@ -48,16 +48,22 @@ export function shadeSurfaceAndOutline(s, rig, material) {
       if (pD !== 0 && pD !== id) { t = creaseWeight(id, pD, qz - depth[idx + w]); if (t > cw) cw = t; }
       if (cw <= 0.02) continue;
       const baseR = 1.80 * (0.48 + 0.52 * cw);
+      const maxDistQ = ((mix(baseR, OUTLINE_R_MODEL, cw) + 0.5 * k) * 256 + 1) | 0;
+      const baseCutQ = ((baseR + 0.5 * k) * 256 + 1) | 0;
       for (let m = 0; m < cLen; m += 2) {
+        const distQ = cOffsets[m + 1];
+        if (distQ > maxDistQ) break;
         const dst = idx + cOffsets[m];
         const dp = parts[dst];
         if (dp === 0 || dp === id) continue;
+        const oa = outAlpha[dst];
+        if (oa === 0 && distQ > baseCutQ) continue;
         const zDiff = qz - depth[dst];
         if (zDiff <= 1.0) continue;
         const bgFade = smoothstep(1.0, 3.0, zDiff);
-        const edgeProx = outAlpha[dst] * (1 / 255);
+        const edgeProx = oa * (1 / 255);
         const rLocal = mix(baseR, OUTLINE_R_MODEL, edgeProx * cw);
-        const distM = cOffsets[m + 1] * inv256;
+        const distM = distQ * inv256;
         const a = clamp((rLocal - distM) * samples + 0.5, 0, 1) * mix(cw, 1, edgeProx * cw) * bgFade;
         if (a > 0.01) {
           const av = (a * 255 + 0.5) | 0;
@@ -96,11 +102,12 @@ export function shadeSurfaceAndOutline(s, rig, material) {
       const dOk = samePlushGroup(id, parts[idx + nStepW]) && abs(depth[idx + nStepW] - qz) < 6.5;
       const dzx = invStepModel * ((rOk ? depth[idx + nStep] - qz : 0) + (lOk ? qz - depth[idx - nStep] : 0)) / max(1, (rOk ? 1 : 0) + (lOk ? 1 : 0));
       const dzy = invStepModel * ((dOk ? depth[idx + nStepW] - qz : 0) + (uOk ? qz - depth[idx - nStepW] : 0)) / max(1, (dOk ? 1 : 0) + (uOk ? 1 : 0));
-      const invN = 1 / hypot(dzx, dzy, 1.0);
+      const invN = 1 / sqrt(dzx * dzx + dzy * dzy + 1);
       // Warm top-left-front studio key light + subtle plush velvet rim backlight
       const dotNL = (0.26 * dzx + 0.63 * dzy + 0.73) * invN;
       const shade = dotNL - 0.56;
-      const rim = pow(clamp(1 - invN, 0, 1), 2.1) * clamp(0.25 + 0.85 * dotNL, 0, 1) * 0.22;
+      const rimT = 1 - invN;
+      const rim = rimT > 0 ? rimT * rimT * clamp(0.25 + 0.85 * dotNL, 0, 1) * 0.22 : 0;
 
       let col = pixel(id, qx, qy, qz, shade, rim);
 

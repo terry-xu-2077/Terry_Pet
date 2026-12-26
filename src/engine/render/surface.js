@@ -43,22 +43,28 @@ export function getSurface(samples, owner) {
     }
   }
 
-  // Precomputed outward Euclidean disk kernel up to OUTLINE_R_MODEL so Y-junctions fillet smoothly from 2.65 -> 1.85!
+  // Precomputed outward Euclidean disk kernel sorted by distance so Pass A2 can early-break once dist > maxR!
   const cRad = ceil(OUTLINE_R_MODEL * samples + 0.75);
-  const cOffsets = [];
+  const cList = [];
   for (let dy = -cRad; dy <= cRad; dy++) {
     for (let dx = -cRad; dx <= cRad; dx++) {
       const distModel = hypot(dx, dy) / samples;
       if (distModel <= OUTLINE_R_MODEL + 0.6 / samples) {
-        cOffsets.push(dy * w + dx, (distModel * 256 + 0.5) | 0);
+        cList.push([dy * w + dx, (distModel * 256 + 0.5) | 0]);
       }
     }
+  }
+  cList.sort((a, b) => a[1] - b[1]);
+  const cOffsets = new Int32Array(cList.length * 2);
+  for (let i = 0; i < cList.length; i++) {
+    cOffsets[i * 2] = cList[i][0];
+    cOffsets[i * 2 + 1] = cList[i][1];
   }
 
   const softD = max(1, round(SOFTEN_R_MODEL * samples));
   s = {
     samples, w, h, canvas, ctx2d, imgData, pix32, depth, parts, integral, outAlpha, creaseAlpha,
-    kRad, kOffsets: new Int32Array(kOffsets), cOffsets: new Int32Array(cOffsets), softD,
+    kRad, kOffsets: new Int32Array(kOffsets), cOffsets, softD,
     dirtyX0: 0, dirtyX1: -1, dirtyY0: 0, dirtyY1: -1,
     xMin: w, xMax: 0, yMin: h, yMax: 0
   };

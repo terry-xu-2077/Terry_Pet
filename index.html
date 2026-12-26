@@ -459,14 +459,20 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
     }
     const cRad = ceil(OUTLINE_R_MODEL * samples + 0.75);
-    const cOffsets = [];
+    const cList = [];
     for (let dy = -cRad; dy <= cRad; dy++) {
       for (let dx = -cRad; dx <= cRad; dx++) {
         const distModel = hypot2(dx, dy) / samples;
         if (distModel <= OUTLINE_R_MODEL + 0.6 / samples) {
-          cOffsets.push(dy * w + dx, distModel * 256 + 0.5 | 0);
+          cList.push([dy * w + dx, distModel * 256 + 0.5 | 0]);
         }
       }
+    }
+    cList.sort((a, b) => a[1] - b[1]);
+    const cOffsets = new Int32Array(cList.length * 2);
+    for (let i = 0; i < cList.length; i++) {
+      cOffsets[i * 2] = cList[i][0];
+      cOffsets[i * 2 + 1] = cList[i][1];
     }
     const softD = max(1, round(SOFTEN_R_MODEL * samples));
     s = {
@@ -484,7 +490,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       creaseAlpha,
       kRad,
       kOffsets: new Int32Array(kOffsets),
-      cOffsets: new Int32Array(cOffsets),
+      cOffsets,
       softD,
       dirtyX0: 0,
       dirtyX1: -1,
@@ -774,16 +780,22 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         }
         if (cw <= 0.02) continue;
         const baseR = 1.8 * (0.48 + 0.52 * cw);
+        const maxDistQ = (mix(baseR, OUTLINE_R_MODEL, cw) + 0.5 * k) * 256 + 1 | 0;
+        const baseCutQ = (baseR + 0.5 * k) * 256 + 1 | 0;
         for (let m = 0; m < cLen; m += 2) {
+          const distQ = cOffsets[m + 1];
+          if (distQ > maxDistQ) break;
           const dst = idx + cOffsets[m];
           const dp = parts[dst];
           if (dp === 0 || dp === id) continue;
+          const oa = outAlpha[dst];
+          if (oa === 0 && distQ > baseCutQ) continue;
           const zDiff = qz - depth[dst];
           if (zDiff <= 1) continue;
           const bgFade = smoothstep(1, 3, zDiff);
-          const edgeProx = outAlpha[dst] * (1 / 255);
+          const edgeProx = oa * (1 / 255);
           const rLocal = mix(baseR, OUTLINE_R_MODEL, edgeProx * cw);
-          const distM = cOffsets[m + 1] * inv256;
+          const distM = distQ * inv256;
           const a = clamp((rLocal - distM) * samples + 0.5, 0, 1) * mix(cw, 1, edgeProx * cw) * bgFade;
           if (a > 0.01) {
             const av = a * 255 + 0.5 | 0;
@@ -816,10 +828,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         const dOk = samePlushGroup2(id, parts[idx + nStepW]) && abs2(depth[idx + nStepW] - qz) < 6.5;
         const dzx = invStepModel * ((rOk ? depth[idx + nStep] - qz : 0) + (lOk ? qz - depth[idx - nStep] : 0)) / max2(1, (rOk ? 1 : 0) + (lOk ? 1 : 0));
         const dzy = invStepModel * ((dOk ? depth[idx + nStepW] - qz : 0) + (uOk ? qz - depth[idx - nStepW] : 0)) / max2(1, (dOk ? 1 : 0) + (uOk ? 1 : 0));
-        const invN = 1 / hypot3(dzx, dzy, 1);
+        const invN = 1 / Math.sqrt(dzx * dzx + dzy * dzy + 1);
         const dotNL = (0.26 * dzx + 0.63 * dzy + 0.73) * invN;
         const shade = dotNL - 0.56;
-        const rim = pow(clamp(1 - invN, 0, 1), 2.1) * clamp(0.25 + 0.85 * dotNL, 0, 1) * 0.22;
+        const rimT = 1 - invN;
+        const rim = rimT > 0 ? rimT * rimT * clamp(0.25 + 0.85 * dotNL, 0, 1) * 0.22 : 0;
         let col = pixel(id, qx, qy, qz, shade, rim);
         const ca = creaseAlpha[idx];
         if (ca > 0) {
@@ -1749,6 +1762,28 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const bodyBack = xfAxes(rig.bodyAxes, rig.back);
     const bodySide = xfAxes(rig.bodyAxes, rig.across);
     const invSpan = 1 / max6(10, rig.spanLen);
+    const sideView = 1 - smoothstep(0.08, 0.72, abs7(face.nose.z));
+    const sv2 = sideView * sideView;
+    const invRxMask = 1 / mix(17.2, 90, sv2);
+    const invRxSnout = 1 / mix(10.5, 45, sv2);
+    const maxMouthX = mix(5.2, 9.2, sideView);
+    const wScale = mix(1, 1.55, sideView);
+    const cxW = 1.48 * wScale, cyW = -2.05, rW = 1.48 * wScale;
+    const invNoseX = 1 / (1.22 * wScale);
+    const eyeXBase = mix(8.1, 17.6, sideView);
+    const ey0 = 1.25 + lookY;
+    const makeEye = (sign) => {
+      const ex0 = sign * eyeXBase + lookX;
+      const ez0 = 19.7 * sqrt4(max6(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
+      const tx0 = ez0, tz0 = -ex0 * (19.7 / 23.4);
+      const inv = 1 / sqrt4(tx0 * tx0 + tz0 * tz0);
+      return { ex0, ez0, tanX: tx0 * inv, tanZ: tz0 * inv };
+    };
+    const eyeL = makeEye(1), eyeR = makeEye(-1);
+    const cheekAmt = 0.16 + blush * 0.56;
+    const rEye = 2.58, invREye = 1 / rEye, aaN = aa * invREye;
+    const openK = clamp(open, 0.35, 1.08), invRyEye = 1 / (rEye * openK);
+    const eyePhase = (p.eyes.phase || 0) * TAU;
     return (id, qx, qy, qz, shade, rim) => {
       let col = COL_FUR;
       let skipVelvet = false;
@@ -1792,20 +1827,18 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         const tx = dx * face.side.x + dy * face.side.y + dz * face.side.z;
         const ty = dx * face.up.x + dy * face.up.y + dz * face.up.z;
         const tz = dx * face.nose.x + dy * face.nose.y + dz * face.nose.z;
-        const sideView = 1 - smoothstep(0.08, 0.72, abs7(face.nose.z));
         if (coat) {
           col = coat.head(tx, ty, tz);
         } else if (tz > 0.6) {
-          const tym = ty + 0.9;
-          const rxMask = mix(17.2, 90, sideView * sideView);
-          const tzm = max6(0, 14.2 - tz);
-          const rMask = hypot6(tx / rxMask, tym / 12.2, tzm / 11.6);
+          const mx = tx * invRxMask, my = (ty + 0.9) * (1 / 12.2), mz = max6(0, 14.2 - tz) * (1 / 11.6);
+          const rMask = sqrt4(mx * mx + my * my + mz * mz);
           const fHalo = smoothstep(1.26, 0.84, rMask) * smoothstep(0.6, 3.2, tz);
           if (fHalo > 5e-3) {
             col = blend32(COL_FUR, COL_AIRBRUSH, fHalo * 0.82);
             const fCore = smoothstep(1.06, 0.76, rMask);
             col = blend32(col, COL_MASK, fCore);
-            const rSnout = hypot6(tx / mix(10.5, 45, sideView * sideView), (ty + 1.8) / 7.6, max6(0, 15.6 - tz) / 8.5);
+            const sx = tx * invRxSnout, sy = (ty + 1.8) * (1 / 7.6), sz = max6(0, 15.6 - tz) * (1 / 8.5);
+            const rSnout = sqrt4(sx * sx + sy * sy + sz * sz);
             const fDeep = smoothstep(1.15, 0.32, rSnout) * fCore;
             if (fDeep > 0.01) col = blend32(col, COL_MASK_DEEP, fDeep * 0.52);
           }
@@ -1814,28 +1847,24 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         skipVelvet = true;
         if (tz > 2.8) {
           const ax = abs7(tx);
-          const cheekAmt = 0.16 + blush * 0.56;
           if (ty < -0.6 && ty > -7.6 && ax > 8 && ax < 19.2) {
-            const dB = hypot6((ax - 12.8) / 3.2, (ty + 3.7) / 1.9);
-            if (dB < 1) {
-              const fB = 1 - dB * dB;
+            const bx = (ax - 12.8) * (1 / 3.2), by = (ty + 3.7) * (1 / 1.9);
+            const dB2 = bx * bx + by * by;
+            if (dB2 < 1) {
+              const fB = 1 - dB2;
               col = blend32(col, COL_BLUSH, cheekAmt * fB * fB);
             }
           }
           const eyeSide = tx >= 0 ? 1 : -1;
-          const rEye = 2.58;
-          const ex0 = eyeSide * mix(8.1, 17.6, sideView) + lookX;
-          const ey0 = 1.25 + lookY;
-          const ez0 = 19.7 * sqrt4(max6(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
-          const eTanX = nrm3(V3(ez0, 0, -ex0 * (19.7 / 23.4)));
-          const dtx = tx - ex0, dty = ty - ey0, dtz = tz - ez0;
-          const u = dtx * eTanX.x + dtz * eTanX.z;
-          const v = dty;
+          const eye = tx >= 0 ? eyeL : eyeR;
+          const u = (tx - eye.ex0) * eye.tanX + (tz - eye.ez0) * eye.tanZ;
+          const v = ty - ey0;
           if (abs7(u) < 4.6 && abs7(v) < 4.6) {
             if (dizzy > 0.25) {
-              const d = hypot6(u, v);
-              if (d < 3.2) {
-                const wave = cos5(atan22(v, u) * eyeSide - d * 2.8 + (p.eyes.phase || 0) * TAU);
+              const d2 = u * u + v * v;
+              if (d2 < 10.24) {
+                const d = sqrt4(d2);
+                const wave = cos5(atan22(v, u) * eyeSide - d * 2.8 + eyePhase);
                 const fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, d);
                 if (fE > 0.02) col = blend32(col, coat?.iris ?? COL_EYE, fE);
               }
@@ -1845,27 +1874,27 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
               if (abs7(u) < spanW + aa) {
                 const un = clamp(u / spanW, -1, 1);
                 const arcY = dirSign * (0.8 - 1.42 * un * un);
-                const dArc = hypot6(max6(0, abs7(u) - spanW), v - arcY);
+                const du = max6(0, abs7(u) - spanW), dv = v - arcY;
+                const dArc = sqrt4(du * du + dv * dv);
                 const fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
                 if (fE > 0.02) col = blend32(col, coat?.iris ?? COL_EYE, fE);
               }
             } else {
-              const openK = clamp(open, 0.35, 1.08);
-              const ry = rEye * openK;
-              const nu = u / rEye, nv = v / ry;
-              const rNorm = hypot6(nu, nv);
-              const aaN = aa / rEye;
+              const nu = u * invREye, nv = v * invRyEye;
+              const rNorm2 = nu * nu + nv * nv;
+              const rNorm = sqrt4(rNorm2);
               if (coat?.iris) {
                 const iris = smoothstep(1.36 + aaN, 1.36 - aaN, rNorm);
                 col = blend32(col, coat.iris, iris);
               }
               if (rNorm < 1 + aaN * 1.3) {
                 const fE = smoothstep(1 + aaN, 1 - aaN, rNorm);
-                const nzEye = sqrt4(max6(0, 1 - min10(1, rNorm * rNorm)));
+                const nzEye = sqrt4(max6(0, 1 - min10(1, rNorm2)));
                 const ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0, 1);
                 const rimDark = smoothstep(0.72, 0.98, rNorm);
                 let eCol = blend32(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1 - rimDark * 0.7));
-                const matteSheen = pow2(ndotl, 4) * smoothstep(0.95, 0.48, rNorm);
+                const nd2 = ndotl * ndotl;
+                const matteSheen = nd2 * nd2 * smoothstep(0.95, 0.48, rNorm);
                 if (matteSheen > 0.01) {
                   eCol = blend32(eCol, COL_EYE_MATTE, matteSheen * 0.86);
                 }
@@ -1876,12 +1905,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
               }
             }
           }
-          const maxMouthX = mix(5.2, 9.2, sideView);
           if (ax < maxMouthX && ty < 0.2 && ty > -8 && tz > 12) {
             if (mOpen > 0.12) {
               const my = (ty + 4.1) / (1.8 * mOpen + 0.3);
-              const mx = tx / 2.1;
-              const dM = hypot6(mx, my);
+              const mx = tx * (1 / 2.1);
+              const dM = sqrt4(mx * mx + my * my);
               if (dM < 1 + aa * 0.4) {
                 const fM = smoothstep(1 + aa * 0.35, 1 - aa * 0.35, dM);
                 col = blend32(col, COL_PINK, fM);
@@ -1890,18 +1918,18 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
                 col = blend32(col, COL_EYE, fR);
               }
             }
-            const wScale = mix(1, 1.55, sideView);
-            const cxW = 1.48 * wScale, cyW = -2.05, rW = 1.48 * wScale;
             const dxW = ax - cxW, dyW = ty - cyW;
             if (dyW <= 0.35 && ax < cxW + rW + 0.8) {
-              const radW = hypot6(dxW, min10(0, dyW));
+              const mdy = min10(0, dyW);
+              const radW = sqrt4(dxW * dxW + mdy * mdy);
               const dStroke = abs7(radW - rW);
-              const capEnd = dyW > 0 ? hypot6(dxW - rW, dyW) : 99;
-              const dMouth = dyW <= 0 ? dStroke : min10(capEnd, ax < 0.55 ? hypot6(ax, dyW) : 99);
+              const capEnd = dyW > 0 ? sqrt4((dxW - rW) * (dxW - rW) + dyW * dyW) : 99;
+              const dMouth = dyW <= 0 ? dStroke : min10(capEnd, ax < 0.55 ? sqrt4(ax * ax + dyW * dyW) : 99);
               const fW = smoothstep(0.58 + aa, 0.58 - aa, dMouth);
               if (fW > 0.02) col = blend32(col, COL_EYE, fW);
             }
-            const dNose = hypot6(tx / (1.22 * wScale), (ty + 1.55) / 0.85);
+            const nx = tx * invNoseX, ny = (ty + 1.55) * (1 / 0.85);
+            const dNose = sqrt4(nx * nx + ny * ny);
             const fN = smoothstep(1 + aa * 0.7, 1 - aa * 0.7, dNose);
             if (fN > 0.02) col = blend32(col, coat?.nose ?? COL_EYE, fN);
           }
@@ -3032,9 +3060,61 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     tail: (u) => blend32(tawny, umber, Math.max(smoothstep(-0.1, 0.6, Math.cos(TAU * u * 5)), fade((u - 0.86) * 30)))
   };
 
+  // src/animals/cat/personality.js
+  var personalities = {
+    siamese: {
+      label: "粘人话痨",
+      talkative: 0.9, playful: 0.66, lazy: 0.36,
+      ballDrive: 0.68, ballDecay: 0.085, ballThreshold: 0.25,
+      idleMin: 3.2, idleMax: 6.4
+    },
+    british: {
+      label: "佛系稳重",
+      talkative: 0.24, playful: 0.28, lazy: 0.86,
+      ballDrive: 0.36, ballDecay: 0.16, ballThreshold: 0.36,
+      idleMin: 6, idleMax: 10.5
+    },
+    silver: {
+      label: "活力运动",
+      talkative: 0.44, playful: 0.88, lazy: 0.28,
+      ballDrive: 0.9, ballDecay: 0.055, ballThreshold: 0.2,
+      idleMin: 3, idleMax: 5.8
+    },
+    ragdoll: {
+      label: "温柔粘人",
+      talkative: 0.56, playful: 0.4, lazy: 0.72,
+      ballDrive: 0.44, ballDecay: 0.135, ballThreshold: 0.33,
+      idleMin: 5, idleMax: 8.8
+    },
+    ginger: {
+      label: "慵懒干饭",
+      talkative: 0.52, playful: 0.44, lazy: 0.82,
+      ballDrive: 0.48, ballDecay: 0.14, ballThreshold: 0.34,
+      idleMin: 5.2, idleMax: 9
+    },
+    tuxedo: {
+      label: "神经质戏精",
+      talkative: 0.82, playful: 0.95, lazy: 0.22,
+      ballDrive: 0.92, ballDecay: 0.06, ballThreshold: 0.18,
+      idleMin: 2.4, idleMax: 5
+    },
+    golden: {
+      label: "甜美温和",
+      talkative: 0.6, playful: 0.58, lazy: 0.52,
+      ballDrive: 0.58, ballDecay: 0.1, ballThreshold: 0.28,
+      idleMin: 4.2, idleMax: 7.6
+    },
+    lihua: {
+      label: "敏锐猎手",
+      talkative: 0.26, playful: 0.92, lazy: 0.24,
+      ballDrive: 0.95, ballDecay: 0.048, ballThreshold: 0.16,
+      idleMin: 2.8, idleMax: 5.6
+    }
+  };
+
   // src/animals/cat/index.js
   function cat(id, label, coat) {
-    return defineAnimal({
+    return Object.assign(defineAnimal({
       id,
       label,
       pose: Pose,
@@ -3046,7 +3126,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         shadow: drawGroundShadow,
         effects: drawFX
       }
-    });
+    }), { personality: personalities[id] });
   }
   var siamese = cat("siamese", "暹罗猫");
   var cats = [
@@ -3151,11 +3231,27 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           p.earR.pitch += fl * 0.5;
         }
       }
-      if (cat2.clip !== "pet" && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat2.blinkTimer >= cat2.nextBlink) {
+      if (cat2.clip !== "pet" && cat2.meowTime < 0 && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat2.blinkTimer >= cat2.nextBlink) {
         const bu = clamp((cat2.blinkTimer - cat2.nextBlink) / max11(0.08, cat2.blinkDur));
         const dip = cat2.blinkKind === 1 ? max11(bump(bu, 0.24, 0.22), bump(bu, 0.76, 0.22)) : cat2.blinkKind === 2 ? hold4(bu, 0, 0.35, 0.65, 1) : bump(bu, 0.48, 0.48);
         p.eyes.open = min11(p.eyes.open, 1 - 0.95 * dip);
         if (cat2.blinkKind === 2) p.eyes.happy = max11(p.eyes.happy, 0.45 * dip);
+      }
+      if (cat2.meowTime >= 0 && cat2.clip !== "meow") {
+        const q = clamp(cat2.meowTime / 1.1);
+        const inhale = bump(q, 0.12, 0.12);
+        const call = hold4(q, 0.14, 0.3, 0.62, 0.84);
+        p.head.y += 2.2 * call - 0.8 * inhale;
+        p.head.pitch += 4 * DEG * inhale - 14 * DEG * call;
+        p.head.roll += 4 * DEG * call;
+        p.earL.splay += 10 * DEG * call;
+        p.earR.splay += 10 * DEG * call;
+        p.eyes.open = mix(p.eyes.open, 0.2, call);
+        p.eyes.happy = max11(p.eyes.happy, 0.9 * call);
+        p.mouth.open = max11(p.mouth.open, 0.9 * call);
+        p.mouth.blush = max11(p.mouth.blush, 0.5 * call);
+        p.fx.meow = max11(p.fx.meow, win(q, 0.22, 0.78, 0.1));
+        p.fx.phase = q;
       }
     }
     return p;
@@ -3326,11 +3422,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         if (name === "walk" || name === "run") return evalLocomotion(cat2.gaitMix, cat2.gaitPhase);
         if (name === "pet") return clipPet(progress, cat2.petLean, cat2.petWasSitting);
       },
-      onEnd() {
+      onEnd(finished) {
         if (cat2.mode === "paw" || cat2.mode === "meow") cat2.mode = "follow";
+        if (finished === "wake") {
+          cat2.justWoke = true;
+          cat2.quirkCooldown = 0;
+          cat2.nextIdleAct = cat2.restTime + 0.35 + random() * 0.65;
+        }
       }
     });
     const { play: transitionTo, feet: footwork } = player;
+    let personality = animal.personality ?? personalities.siamese;
     const cat2 = Object.assign(player.state, {
       x: 0,
       y: 0,
@@ -3371,25 +3473,55 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       pendingHit: null,
       pounceCooldown: 0,
       pounceArmed: false,
-      pounce: null
+      pounce: null,
+      personality,
+      ballInterest: clamp(personality.ballDrive * 0.78, 0.25, 0.95),
+      autoPlay: false,
+      returning: false,
+      homeX: 0,
+      homeY: 0,
+      autoStretch: false,
+      autoStretchTimer: 0,
+      autoReturnClip: null,
+      justWoke: false,
+      meowTime: -1,
+      nextIdleAct: mix(personality.idleMin, personality.idleMax, random())
     });
     const launchBallAway = (power) => hitBall(world2.toy, world2, cat2, power, random);
+    function setPersonality(next) {
+      personality = next ?? personalities.siamese;
+      cat2.personality = personality;
+      cat2.ballInterest = clamp(mix(cat2.ballInterest, personality.ballDrive * 0.78, 0.5), 0, 1);
+    }
     function selectMode2(id) {
       const { toy: toy2, simTime } = world2;
+      if (id === "meow") {
+        cat2.meowTime = 0;
+        if (cat2.clip === "sleep" || cat2.clip === "lieDown") {
+          cat2.mode = "follow";
+          transitionTo("wake", 0.18);
+        }
+        return;
+      }
       cat2.mode = id;
       cat2.restTime = 0;
       cat2.following = false;
       cat2.petCharge = 0;
+      cat2.autoPlay = false;
+      cat2.returning = false;
+      cat2.autoStretch = false;
+      cat2.autoReturnClip = null;
       if (id === "sit") transitionTo("sit", 0.22);
       else if (id === "paw") transitionTo(sin12(cat2.yaw) >= 0 ? "pawLeft" : "pawRight", 0.1);
-      else if (id === "meow") transitionTo("meow", 0.12);
       else if (id === "roll") transitionTo("roll", 0.18);
       else if (id === "stretch") transitionTo("stretch", 0.22);
       else if (id === "sleep") transitionTo("lieDown", 0.24);
       else if (id === "tennis") {
+        cat2.ballInterest = 1;
         cat2.nextBallHit = simTime;
         if (abs13(toy2.vx) < 20) toy2.vx = toy2.x > cat2.x ? -95 : 95;
       } else if (id === "follow") {
+        cat2.nextIdleAct = mix(personality.idleMin, personality.idleMax, random());
         if (cat2.clip === "sleep" || cat2.clip === "lieDown") transitionTo("wake", 0.18);
         else transitionTo("idle", 0.18);
       }
@@ -3397,6 +3529,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function update(dt) {
       const { width, scale, topY, bottomY, pointer, rawCursor, dragId, toy: toy2, simTime, bounds } = world2;
       cat2.quirkCooldown = max14(0, cat2.quirkCooldown - dt);
+      if (cat2.meowTime >= 0) {
+        cat2.meowTime += dt;
+        if (cat2.meowTime >= animal.clips.meow.duration) cat2.meowTime = -1;
+      }
       player.advance(dt);
       const curDef = animal.clips[cat2.clip];
       const hoverX = (rawCursor.x - cat2.x) / max14(0.4, scale);
@@ -3421,10 +3557,20 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         transitionTo(cat2.petWasSitting ? "sit" : "idle", 0.24);
       }
       const isPetting = cat2.clip === "pet";
-      const chasing = (cat2.mode === "follow" || cat2.mode === "tennis") && !isPetting;
+      if (cat2.autoStretch) {
+        cat2.autoStretchTimer -= dt;
+        if (cat2.clip !== "stretch" || cat2.autoStretchTimer <= 0) {
+          const back = cat2.autoReturnClip || "idle";
+          cat2.autoStretch = false;
+          cat2.autoReturnClip = null;
+          if (cat2.clip === "stretch") transitionTo(back, 0.24);
+        }
+      }
+      const playingBall = cat2.mode === "tennis" || cat2.autoPlay;
+      const chasing = (cat2.mode === "follow" || playingBall) && !isPetting && !cat2.autoStretch;
       const ballGroundX = toy2.x;
       const ballGroundY = toy2.y + 17 * scale;
-      const target = cat2.mode === "tennis" ? { x: ballGroundX, y: ballGroundY } : pointer;
+      const target = playingBall ? { x: ballGroundX, y: ballGroundY } : cat2.returning ? { x: cat2.homeX, y: cat2.homeY } : pointer;
       let dx = 0, dy = 0, dist = 0, heading = cat2.yaw;
       if (target) {
         dx = target.x - cat2.x;
@@ -3433,15 +3579,22 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         heading = atan23(dx, dy);
       }
       const dirY = abs13(cos12(heading));
-      const stopDist = cat2.mode === "tennis" ? scale * mix(42, 28, dirY * dirY) : scale * 44;
-      const startDist = stopDist + scale * (cat2.mode === "tennis" ? 14 : 18);
-      if (chasing && target && !(cat2.mode === "follow" && inPetZone && cat2.speed < 15)) {
+      const stopDist = playingBall ? scale * mix(42, 28, dirY * dirY) : scale * 44;
+      const startDist = stopDist + scale * (playingBall ? 14 : 18);
+      if (chasing && target && !(cat2.mode === "follow" && !cat2.autoPlay && !cat2.returning && inPetZone && cat2.speed < 15)) {
         if (dist > startDist) {
           cat2.startDelay += dt;
-          if (cat2.startDelay >= (cat2.mode === "tennis" ? 0.05 : 0.08)) cat2.following = true;
+          if (cat2.startDelay >= (playingBall ? 0.05 : 0.08)) cat2.following = true;
         } else {
           cat2.startDelay = 0;
-          if (dist <= stopDist) cat2.following = false;
+          if (dist <= stopDist) {
+            cat2.following = false;
+            if (cat2.returning) {
+              cat2.returning = false;
+              cat2.restTime = 0;
+              cat2.nextIdleAct = mix(personality.idleMin, personality.idleMax, random());
+            }
+          }
         }
       } else {
         cat2.following = false;
@@ -3452,9 +3605,22 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const isQuirk = cat2.clip === "wash" || cat2.clip === "knead";
       let isSwiping = cat2.clip === "pawLeft" || cat2.clip === "pawRight" || cat2.clip === "pawBoth";
       let isPouncing = cat2.clip === "pounce";
+      if (playingBall && dragId === null) {
+        cat2.ballInterest = max14(0, cat2.ballInterest - dt * personality.ballDecay);
+        if (cat2.autoPlay && cat2.ballInterest <= personality.ballThreshold && !isPouncing && !isSwiping) {
+          cat2.autoPlay = false;
+          cat2.returning = true;
+          cat2.pendingHit = null;
+          cat2.pounceArmed = false;
+          cat2.following = true;
+        }
+      } else if (!playingBall) {
+        const recoverRate = 0.018 + personality.ballDrive * 0.032;
+        cat2.ballInterest = min14(1, cat2.ballInterest + dt * recoverRate);
+      }
       if (cat2.following && isSleeping) transitionTo("wake", 0.16);
       if (cat2.following && isQuirk) transitionTo("walk", 0.16);
-      if (cat2.mode === "tennis" && dragId === null && dist < 24 * scale && dist > 0.5) {
+      if (playingBall && dragId === null && dist < 24 * scale && dist > 0.5) {
         const push = (24 * scale - dist) * 6.5;
         toy2.vx += dx / dist * push * dt * 12;
         toy2.vy += dy / dist * push * dt * 12;
@@ -3466,8 +3632,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         if (cat2.pounce) {
           const remLand = max14(0, (0.72 - qP) * curDef.duration);
           const dampInt = ballTravel(remLand);
-          const aimX = cat2.mode === "tennis" ? clamp(toy2.x + toy2.vx * dampInt, 96 * scale, width - 96 * scale) : target ? target.x : cat2.x;
-          const aimY = cat2.mode === "tennis" ? clamp(ballGroundY + toy2.vy * dampInt, topY, bottomY) : target ? target.y : cat2.y;
+          const aimX = playingBall ? clamp(toy2.x + toy2.vx * dampInt, 96 * scale, width - 96 * scale) : target ? target.x : cat2.x;
+          const aimY = playingBall ? clamp(ballGroundY + toy2.vy * dampInt, topY, bottomY) : target ? target.y : cat2.y;
           const adx = aimX - cat2.x, ady = aimY - cat2.y;
           const aDist = hypot8(adx, ady);
           const aHead = aDist > 4 ? atan23(adx, ady) : cat2.yaw;
@@ -3493,8 +3659,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           }
           if (!cat2.pounce.hitDone && qP >= 0.71) {
             cat2.pounce.hitDone = true;
-            if (cat2.mode === "tennis" && dragId === null && hypot8(toy2.x - cat2.x, ballGroundY - cat2.y) < stopDist + 68 * scale) {
+            if (playingBall && dragId === null && hypot8(toy2.x - cat2.x, ballGroundY - cat2.y) < stopDist + 68 * scale) {
               launchBallAway(2.8 + random() * 1.1);
+              cat2.ballInterest = max14(0, cat2.ballInterest - (0.07 + personality.lazy * 0.06));
               cat2.pounceArmed = true;
             }
           }
@@ -3510,7 +3677,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           cat2.pounceArmed = false;
           if (dist <= 320 * scale && abs13(yawToBall) < 55 * DEG && simTime >= cat2.pounceCooldown) {
             cat2.pounceCooldown = simTime + 2.6 + random() * 2.8;
-            if (random() < 0.48) {
+            if (random() < 0.3 + personality.playful * 0.34) {
               cat2.pounce = { dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false };
               cat2.following = false;
               cat2.speed = 0;
@@ -3521,7 +3688,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         }
       }
       if (cat2.pendingHit) {
-        if (!isSwiping || cat2.mode !== "tennis" || dragId !== null) {
+        if (!isSwiping || !playingBall || dragId !== null) {
           cat2.pendingHit = null;
         } else {
           const qHit = curDef.duration > 0 ? cat2.clipTime / curDef.duration : 1;
@@ -3530,11 +3697,14 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           }
           if (!cat2.pendingHit.fired && qHit >= cat2.pendingHit.hitQ) {
             cat2.pendingHit.fired = true;
-            if (dist < stopDist + 48 * scale) launchBallAway(cat2.pendingHit.power);
+            if (dist < stopDist + 48 * scale) {
+              launchBallAway(cat2.pendingHit.power);
+              cat2.ballInterest = max14(0, cat2.ballInterest - (0.04 + personality.lazy * 0.05));
+            }
           }
         }
       }
-      if (cat2.mode === "tennis" && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing && dist < stopDist + 24 * scale && abs13(yawToBall) < 55 * DEG && simTime >= cat2.nextBallHit) {
+      if (playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing && dist < stopDist + 24 * scale && abs13(yawToBall) < 55 * DEG && simTime >= cat2.nextBallHit) {
         cat2.nextBallHit = simTime + 0.58 + random() * 0.47;
         const relX = toy2.x - cat2.x;
         const sideZone = 22 * scale;
@@ -3553,7 +3723,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         transitionTo(hitClip, 0.08);
       }
       const canMove = chasing && !isSleeping && !isWaking && !isSwiping && !isPouncing;
-      const ballAim = cat2.mode === "tennis" && dist > 16 * scale && dist < stopDist + 48 * scale;
+      const ballAim = playingBall && dist > 16 * scale && dist < stopDist + 48 * scale;
       const movement = steer(cat2, dt, motion, {
         heading,
         canMove,
@@ -3587,19 +3757,48 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           if (cat2.clip !== targetGait) transitionTo(targetGait, 0.14);
         } else {
           if (cat2.clip === "walk" || cat2.clip === "run") transitionTo("idle", 0.18);
-          if (cat2.mode === "follow" && !isQuirk) {
+          if (cat2.mode === "follow" && !cat2.autoPlay && !cat2.returning && !isQuirk) {
             cat2.restTime += dt;
-            if (cat2.clip === "sit" && cat2.restTime > cat2.nextSitQuirk && cat2.quirkCooldown <= 0) {
+            const sleepAt = mix(34, 24, personality.lazy);
+            const kneadAt = sleepAt - 6;
+            if (cat2.clip === "loading" && cat2.clipTime > animal.clips.loading.duration) {
+              transitionTo("sit", 0.24);
+            } else if (cat2.restTime > kneadAt && cat2.clip === "sit" && !cat2.quirkTried) {
+              cat2.quirkTried = true;
+              transitionTo("knead", 0.22);
+            } else if (cat2.restTime > sleepAt && cat2.clip === "sit") {
+              transitionTo("lieDown", 0.25);
+            } else if ((cat2.clip === "idle" || cat2.clip === "sit") && cat2.restTime < kneadAt && cat2.restTime >= cat2.nextIdleAct && cat2.quirkCooldown <= 0) {
+              cat2.nextIdleAct = cat2.restTime + mix(personality.idleMin, personality.idleMax, random());
+              const canBall = dragId === null && cat2.ballInterest >= personality.ballThreshold + 0.18;
+              const wMeow = personality.talkative;
+              const wStretch = (0.3 + personality.lazy * 0.65) + (cat2.justWoke ? 3.2 : 0);
+              const wBall = canBall ? personality.playful * personality.ballDrive * 1.15 : 0;
+              cat2.justWoke = false;
+              const totalW = wMeow + wStretch + wBall;
+              const pick = random() * totalW;
+              if (pick < wMeow) {
+                cat2.quirkCooldown = 4.5 + random() * 3.5;
+                cat2.meowTime = 0;
+              } else if (pick < wMeow + wStretch) {
+                cat2.quirkCooldown = 5.5 + random() * 4;
+                cat2.autoStretch = true;
+                cat2.autoStretchTimer = animal.clips.stretch.duration;
+                cat2.autoReturnClip = cat2.clip;
+                transitionTo("stretch", 0.22);
+              } else if (canBall) {
+                cat2.autoPlay = true;
+                cat2.homeX = cat2.x;
+                cat2.homeY = cat2.y;
+                cat2.nextBallHit = simTime;
+                cat2.restTime = 0;
+                cat2.quirkCooldown = 3;
+                if (abs13(toy2.vx) < 20) toy2.vx = toy2.x > cat2.x ? -75 : 75;
+              }
+            } else if (cat2.clip === "sit" && cat2.restTime > cat2.nextSitQuirk && cat2.quirkCooldown <= 0) {
               cat2.quirkCooldown = 6 + random() * 4;
               cat2.nextSitQuirk = cat2.restTime + 4 + random() * 4;
               transitionTo(random() < 0.55 ? "loading" : "wash", 0.24);
-            } else if (cat2.clip === "loading" && cat2.clipTime > animal.clips.loading.duration) {
-              transitionTo("sit", 0.24);
-            } else if (cat2.restTime > 28 && cat2.clip === "sit" && !cat2.quirkTried) {
-              cat2.quirkTried = true;
-              transitionTo("knead", 0.22);
-            } else if (cat2.restTime > 34 && cat2.clip === "sit") {
-              transitionTo("lieDown", 0.25);
             } else if (cat2.restTime > 5 && cat2.clip === "idle") {
               cat2.nextSitQuirk = cat2.restTime + 2.5 + random() * 2.5;
               transitionTo("sit", 0.28);
@@ -3613,6 +3812,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         cat2.mode = "follow";
       }
       if (cat2.mode === "follow") {
+        cat2.autoPlay = false;
+        cat2.returning = false;
+        cat2.autoStretch = false;
+        cat2.autoReturnClip = null;
         world2.pointer = world2.bounds(x, y + 14 * world2.scale);
         if (cat2.clip !== "pet") cat2.restTime = 0;
       }
@@ -3620,7 +3823,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function evaluate(dt) {
       return applyDynamics(cat2, player.current(), footwork, world2.scale, dt);
     }
-    return { actor: cat2, selectMode: selectMode2, update, evaluate, point, resetFeet: () => footwork.reset() };
+    return { actor: cat2, selectMode: selectMode2, setPersonality, update, evaluate, point, resetFeet: () => footwork.reset() };
   }
 
   // src/animals/duckling/skin.js
@@ -4321,6 +4524,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         behavior = entry.createBehavior(entry, world2, random);
         actor = Object.assign(behavior.actor, { x, y, yaw });
         pose = behavior.evaluate(0);
+      } else {
+        behavior.setPersonality?.(entry.personality);
       }
       animal = entry;
     }
@@ -5070,9 +5275,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function tick(now) {
     const dt = lastTs ? min16((now - lastTs) / 1e3, 0.04) : 0.016;
     lastTs = now;
-    if (studioOpen || !paused) {
-      if (studioOpen) preview.advance(dt);
-      else scene.advance(dt);
+    if (studioOpen) {
+      if (studio.playing) {
+        preview.advance(dt);
+        renderScene();
+      }
+    } else if (!paused) {
+      scene.advance(dt);
       renderScene();
     }
     requestAnimationFrame(tick);

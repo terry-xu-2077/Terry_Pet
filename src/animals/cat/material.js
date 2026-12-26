@@ -64,6 +64,30 @@ function prepare(rig, aa, coat) {
   const bodySide = xfAxes(rig.bodyAxes, rig.across);
   const invSpan = 1 / max(10, rig.spanLen);
 
+  // Precompute frame-constant head/face geometry so the per-pixel skull loop stays allocation-free.
+  const sideView = 1 - smoothstep(0.08, 0.72, abs(face.nose.z));
+  const sv2 = sideView * sideView;
+  const invRxMask = 1 / mix(17.2, 90.0, sv2);
+  const invRxSnout = 1 / mix(10.5, 45.0, sv2);
+  const maxMouthX = mix(5.2, 9.2, sideView);
+  const wScale = mix(1.0, 1.55, sideView);
+  const cxW = 1.48 * wScale, cyW = -2.05, rW = 1.48 * wScale;
+  const invNoseX = 1 / (1.22 * wScale);
+  const eyeXBase = mix(8.1, 17.6, sideView);
+  const ey0 = 1.25 + lookY;
+  const makeEye = sign => {
+    const ex0 = sign * eyeXBase + lookX;
+    const ez0 = 19.7 * sqrt(max(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
+    const tx0 = ez0, tz0 = -ex0 * (19.7 / 23.4);
+    const inv = 1 / sqrt(tx0 * tx0 + tz0 * tz0);
+    return {ex0, ez0, tanX: tx0 * inv, tanZ: tz0 * inv};
+  };
+  const eyeL = makeEye(1), eyeR = makeEye(-1);
+  const cheekAmt = 0.16 + blush * 0.56;
+  const rEye = 2.58, invREye = 1 / rEye, aaN = aa * invREye;
+  const openK = clamp(open, 0.35, 1.08), invRyEye = 1 / (rEye * openK);
+  const eyePhase = (p.eyes.phase || 0) * TAU;
+
   return (id, qx, qy, qz, shade, rim) => {
     let col = COL_FUR;
     let skipVelvet = false;
@@ -112,22 +136,19 @@ function prepare(rig, aa, coat) {
       const ty = dx * face.up.x   + dy * face.up.y   + dz * face.up.z;
       const tz = dx * face.nose.x + dy * face.nose.y + dz * face.nose.z;
 
-      const sideView = 1 - smoothstep(0.08, 0.72, abs(face.nose.z));
-
       // 1. Two-stage airbrushed Siamese face mask (soft milk-tea outer feather -> warm cocoa -> deep seal muzzle core)
       if (coat) {
         col = coat.head(tx, ty, tz);
       } else if (tz > 0.6) {
-        const tym = ty + 0.9;
-        const rxMask = mix(17.2, 90.0, sideView * sideView);
-        const tzm = max(0, 14.2 - tz);
-        const rMask = hypot(tx / rxMask, tym / 12.2, tzm / 11.6);
+        const mx = tx * invRxMask, my = (ty + 0.9) * (1 / 12.2), mz = max(0, 14.2 - tz) * (1 / 11.6);
+        const rMask = sqrt(mx * mx + my * my + mz * mz);
         const fHalo = smoothstep(1.26, 0.84, rMask) * smoothstep(0.6, 3.2, tz);
         if (fHalo > 0.005) {
           col = blend32(COL_FUR, COL_AIRBRUSH, fHalo * 0.82);
           const fCore = smoothstep(1.06, 0.76, rMask);
           col = blend32(col, COL_MASK, fCore);
-          const rSnout = hypot(tx / mix(10.5, 45.0, sideView * sideView), (ty + 1.8) / 7.6, max(0, 15.6 - tz) / 8.5);
+          const sx = tx * invRxSnout, sy = (ty + 1.8) * (1 / 7.6), sz = max(0, 15.6 - tz) * (1 / 8.5);
+          const rSnout = sqrt(sx * sx + sy * sy + sz * sz);
           const fDeep = smoothstep(1.15, 0.32, rSnout) * fCore;
           if (fDeep > 0.01) col = blend32(col, COL_MASK_DEEP, fDeep * 0.52);
         }
@@ -141,11 +162,11 @@ function prepare(rig, aa, coat) {
         const ax = abs(tx);
 
         // 2. Subtle airbrushed rosy cheek warmth (gently visible normally, brighter when petted/happy!)
-        const cheekAmt = 0.16 + blush * 0.56;
         if (ty < -0.6 && ty > -7.6 && ax > 8.0 && ax < 19.2) {
-          const dB = hypot((ax - 12.8) / 3.2, (ty + 3.7) / 1.9);
-          if (dB < 1) {
-            const fB = (1 - dB * dB);
+          const bx = (ax - 12.8) * (1 / 3.2), by = (ty + 3.7) * (1 / 1.9);
+          const dB2 = bx * bx + by * by;
+          if (dB2 < 1) {
+            const fB = 1 - dB2;
             col = blend32(col, COL_BLUSH, cheekAmt * fB * fB);
           }
         }
@@ -153,19 +174,15 @@ function prepare(rig, aa, coat) {
         // 3. Matte Frosted Black Plastic Bean Eyes (黑色磨砂塑料小豆眼):
         // No gemstone blue iris, no wet glass white catchlight — pure matte black bead with soft diffused 3D dome sheen!
         const eyeSide = tx >= 0 ? 1 : -1;
-        const rEye = 2.58;
-        const ex0 = eyeSide * mix(8.1, 17.6, sideView) + lookX;
-        const ey0 = 1.25 + lookY;
-        const ez0 = 19.7 * sqrt(max(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
-        const eTanX = nrm3(V3(ez0, 0, -ex0 * (19.7 / 23.4)));
-        const dtx = tx - ex0, dty = ty - ey0, dtz = tz - ez0;
-        const u = dtx * eTanX.x + dtz * eTanX.z;
-        const v = dty;
+        const eye = tx >= 0 ? eyeL : eyeR;
+        const u = (tx - eye.ex0) * eye.tanX + (tz - eye.ez0) * eye.tanZ;
+        const v = ty - ey0;
         if (abs(u) < 4.6 && abs(v) < 4.6) {
           if (dizzy > 0.25) {
-            const d = hypot(u, v);
-            if (d < 3.2) {
-              const wave = cos(atan2(v, u) * eyeSide - d * 2.8 + (p.eyes.phase || 0) * TAU);
+            const d2 = u * u + v * v;
+            if (d2 < 10.24) {
+              const d = sqrt(d2);
+              const wave = cos(atan2(v, u) * eyeSide - d * 2.8 + eyePhase);
               const fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, d);
               if (fE > 0.02) col = blend32(col, coat?.iris ?? COL_EYE, fE);
             }
@@ -175,16 +192,15 @@ function prepare(rig, aa, coat) {
             if (abs(u) < spanW + aa) {
               const un = clamp(u / spanW, -1, 1);
               const arcY = dirSign * (0.80 - 1.42 * un * un);
-              const dArc = hypot(max(0, abs(u) - spanW), v - arcY);
+              const du = max(0, abs(u) - spanW), dv = v - arcY;
+              const dArc = sqrt(du * du + dv * dv);
               const fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
               if (fE > 0.02) col = blend32(col, coat?.iris ?? COL_EYE, fE);
             }
           } else {
-            const openK = clamp(open, 0.35, 1.08);
-            const ry = rEye * openK;
-            const nu = u / rEye, nv = v / ry;
-            const rNorm = hypot(nu, nv);
-            const aaN = aa / rEye;
+            const nu = u * invREye, nv = v * invRyEye;
+            const rNorm2 = nu * nu + nv * nv;
+            const rNorm = sqrt(rNorm2);
             // A narrow iris keeps the pupil readable on nearly black fur.
             if (coat?.iris) {
               const iris = smoothstep(1.36 + aaN, 1.36 - aaN, rNorm);
@@ -192,13 +208,14 @@ function prepare(rig, aa, coat) {
             }
             if (rNorm < 1.0 + aaN * 1.3) {
               const fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
-              const nzEye = sqrt(max(0, 1 - min(1, rNorm * rNorm)));
+              const nzEye = sqrt(max(0, 1 - min(1, rNorm2)));
               // Broad top-left-front studio light across matte spherical plastic dome
               const ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0, 1);
               const rimDark = smoothstep(0.72, 0.98, rNorm);
               let eCol = blend32(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1 - rimDark * 0.7));
               // Soft diffused frosted-plastic broad lobe (no sharp specular dot!)
-              const matteSheen = pow(ndotl, 4.0) * smoothstep(0.95, 0.48, rNorm);
+              const nd2 = ndotl * ndotl;
+              const matteSheen = nd2 * nd2 * smoothstep(0.95, 0.48, rNorm);
               if (matteSheen > 0.01) {
                 eCol = blend32(eCol, COL_EYE_MATTE, matteSheen * 0.86);
               }
@@ -211,12 +228,11 @@ function prepare(rig, aa, coat) {
         }
 
         // 4. High-set tiny oval nose & compact ':3' ('w') mouth
-        const maxMouthX = mix(5.2, 9.2, sideView);
         if (ax < maxMouthX && ty < 0.2 && ty > -8.0 && tz > 12.0) {
           if (mOpen > 0.12) {
             const my = (ty + 4.1) / (1.8 * mOpen + 0.3);
-            const mx = tx / 2.1;
-            const dM = hypot(mx, my);
+            const mx = tx * (1 / 2.1);
+            const dM = sqrt(mx * mx + my * my);
             if (dM < 1.0 + aa * 0.4) {
               const fM = smoothstep(1.0 + aa * 0.35, 1.0 - aa * 0.35, dM);
               col = blend32(col, COL_PINK, fM);
@@ -225,18 +241,18 @@ function prepare(rig, aa, coat) {
               col = blend32(col, COL_EYE, fR);
             }
           }
-          const wScale = mix(1.0, 1.55, sideView);
-          const cxW = 1.48 * wScale, cyW = -2.05, rW = 1.48 * wScale;
           const dxW = ax - cxW, dyW = ty - cyW;
           if (dyW <= 0.35 && ax < cxW + rW + 0.8) {
-            const radW = hypot(dxW, min(0, dyW));
+            const mdy = min(0, dyW);
+            const radW = sqrt(dxW * dxW + mdy * mdy);
             const dStroke = abs(radW - rW);
-            const capEnd = dyW > 0 ? hypot(dxW - rW, dyW) : 99;
-            const dMouth = dyW <= 0 ? dStroke : min(capEnd, ax < 0.55 ? hypot(ax, dyW) : 99);
+            const capEnd = dyW > 0 ? sqrt((dxW - rW) * (dxW - rW) + dyW * dyW) : 99;
+            const dMouth = dyW <= 0 ? dStroke : min(capEnd, ax < 0.55 ? sqrt(ax * ax + dyW * dyW) : 99);
             const fW = smoothstep(0.58 + aa, 0.58 - aa, dMouth);
             if (fW > 0.02) col = blend32(col, COL_EYE, fW);
           }
-          const dNose = hypot(tx / (1.22 * wScale), (ty + 1.55) / 0.85);
+          const nx = tx * invNoseX, ny = (ty + 1.55) * (1 / 0.85);
+          const dNose = sqrt(nx * nx + ny * ny);
           const fN = smoothstep(1.0 + aa * 0.7, 1.0 - aa * 0.7, dNose);
           if (fN > 0.02) col = blend32(col, coat?.nose ?? COL_EYE, fN);
         }
