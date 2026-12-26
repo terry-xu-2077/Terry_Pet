@@ -72,6 +72,28 @@ export function clipPawBoth(q) {
   return p;
 }
 
+// EAT & DRINK: unified natural bowl crouch matching real cat posture (low crouched body, front paws braced, muzzle dipped into bowl)
+export function clipEat(q) {
+  const munch = sin(q * TAU * 3);
+  const dip = 0.5 - 0.5 * cos(q * TAU);
+  return Pose.over(IDLE_0, {
+    pelvis: {y: 16.5, z: -13.5},
+    chest:  {y: 15.2 - dip * 0.5, z: 12.5},
+    head:   {y: 18.2 - dip * 1.4 + munch * 0.6, z: 27.2 + dip * 0.8, pitch: (38 + dip * 4 - munch * 2.5) * DEG, roll: sin(q * TAU) * 1.5 * DEG},
+    earL:   {pitch: 12 * DEG, splay: 4 * DEG},
+    earR:   {pitch: 12 * DEG, splay: 4 * DEG},
+    legFL:  {x: 8.6, y: 0, z: 16.5},
+    legFR:  {x: -8.6, y: 0, z: 16.5},
+    legBL:  {x: 8.8, y: 0, z: -14.5},
+    legBR:  {x: -8.8, y: 0, z: -14.5},
+    tail:   {lift: 22 * DEG, side: sin(q * TAU) * 8 * DEG, curlSide: sin(q * TAU) * 10 * DEG},
+    mouth:  {open: max(0, munch) * 0.24},
+    eyes:   {open: 0.78}
+  });
+}
+
+export function clipDrink(q) { return clipEat(q); }
+
 // 12. STRETCH (Pose 4 & Pose 9): low puppy-bow stretch with big cute face between extended dark front paws & high rump!
 const stretchSeq = (() => {
   const bow = Pose.over(IDLE_0, {

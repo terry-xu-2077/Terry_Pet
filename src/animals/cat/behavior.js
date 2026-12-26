@@ -50,7 +50,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     personality,
     ballInterest: clamp(personality.ballDrive * 0.78, 0.25, 0.95),
     autoPlay: false, returning: false, homeX: 0, homeY: 0,
-    autoStretch: false, autoStretchTimer: 0, autoReturnClip: null, justWoke: false,
+    autoStretch: false, autoStretchTimer: 0, autoRoll: false, autoRollTimer: 0, autoReturnClip: null, justWoke: false,
     meowTime: -1,
     grabbed: false, lift: 0, liftVel: 0, liftTarget: 0, grabOffX: 0, grabOffY: 0, grabMeowTimer: 0,
     throwVx: 0, throwVz: 0,
@@ -86,6 +86,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     cat.autoPlay = false;
     cat.returning = false;
     cat.autoStretch = false;
+    cat.autoRoll = false;
     cat.autoReturnClip = null;
     cat.pounce = null;
     cat.pendingHit = null;
@@ -133,12 +134,15 @@ export function createCatBehavior(animal, world, random = Math.random) {
     cat.autoPlay = false;
     cat.returning = false;
     cat.autoStretch = false;
+    cat.autoRoll = false;
     cat.autoReturnClip = null;
     if (id === 'sit') transitionTo('sit', 0.22);
     else if (id === 'paw') transitionTo(sin(cat.yaw) >= 0 ? 'pawLeft' : 'pawRight', 0.10);
     else if (id === 'roll') transitionTo('roll', 0.18);
     else if (id === 'stretch') transitionTo('stretch', 0.22);
     else if (id === 'sleep') transitionTo('lieDown', 0.24);
+    else if (id === 'drink') transitionTo('drink', 0.22);
+    else if (id === 'eat') transitionTo('eat', 0.22);
     else if (id === 'tennis') {
       cat.ballInterest = 1;
       cat.nextBallHit = simTime;
@@ -245,9 +249,18 @@ export function createCatBehavior(animal, world, random = Math.random) {
         if (cat.clip === 'stretch') transitionTo(back, 0.24);
       }
     }
+    if (cat.autoRoll) {
+      cat.autoRollTimer -= dt;
+      if (cat.clip !== 'roll' || cat.autoRollTimer <= 0) {
+        const back = cat.autoReturnClip || 'idle';
+        cat.autoRoll = false;
+        cat.autoReturnClip = null;
+        if (cat.clip === 'roll') transitionTo(back, 0.24);
+      }
+    }
 
     const playingBall = cat.mode === 'tennis' || cat.autoPlay;
-    const chasing = (cat.mode === 'follow' || playingBall) && !isPetting && !cat.autoStretch;
+    const chasing = (cat.mode === 'follow' || playingBall) && !isPetting && !cat.autoStretch && !cat.autoRoll;
     const ballGroundX = toy.x;
     const ballGroundY = toy.y + 17 * scale;
     const target = playingBall
@@ -466,8 +479,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
             const wMeow = personality.talkative;
             const wStretch = (0.30 + personality.lazy * 0.65) + (cat.justWoke ? 3.2 : 0);
             const wBall = canBall ? personality.playful * personality.ballDrive * 1.15 : 0;
+            const wRoll = cat.justWoke ? 0 : (personality.rollChance ?? 0.04) * (0.65 + personality.playful * 0.7);
             cat.justWoke = false;
-            const totalW = wMeow + wStretch + wBall;
+            const totalW = wMeow + wStretch + wBall + wRoll;
             const pick = random() * totalW;
             if (pick < wMeow) {
               cat.quirkCooldown = 4.5 + random() * 3.5;
@@ -478,6 +492,12 @@ export function createCatBehavior(animal, world, random = Math.random) {
               cat.autoStretchTimer = animal.clips.stretch.duration;
               cat.autoReturnClip = cat.clip;
               transitionTo('stretch', 0.22);
+            } else if (pick < wMeow + wStretch + wRoll) {
+              cat.quirkCooldown = 8.0 + random() * 5.0;
+              cat.autoRoll = true;
+              cat.autoRollTimer = animal.clips.roll.duration * 2.3;
+              cat.autoReturnClip = cat.clip;
+              transitionTo('roll', 0.20);
             } else if (canBall) {
               cat.autoPlay = true;
               cat.homeX = cat.x;

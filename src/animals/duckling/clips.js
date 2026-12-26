@@ -117,6 +117,20 @@ function sit(q, sleeping = false) {
   return p;
 }
 
+function eat(q) {
+  const p = duckPose.rest();
+  const dip = 0.72 + 0.28 * sinC(q * 2);
+  p.head.pitch = 0.62 * dip;
+  p.head.z += 15.5 * dip;
+  p.head.y -= 13 * dip;
+  p.body.pitch = 0.28 * dip;
+  p.tail.pitch = 0.16 * dip + 0.05 * sinC(q * 2);
+  wings(p, -0.78 + 0.14 * dip);
+  return p;
+}
+
+const drink = eat;
+
 const loop = (label, duration, frames, pose) => ({label, duration, frames, loop: true, pose});
 const once = (label, duration, frames, pose) => ({label, duration, frames, loop: false, next: 'idle', pose});
 
@@ -136,5 +150,7 @@ export const duckClips = {
   peck: once('低头啄', 0.57, 20, peck),
   swim: loop('划水', 1.6, 36, swim),
   sit: loop('蹲坐', 2.7, 32, sit),
-  sleep: loop('打盹', 3.4, 36, q => sit(q, true))
+  sleep: loop('打盹', 3.4, 36, q => sit(q, true)),
+  drink: loop('喝水', 1.85, 32, drink),
+  eat: loop('吃粮', 1.15, 24, eat)
 };

@@ -130,6 +130,7 @@ export function createPlayground({random = Math.random} = {}) {
     world, get actor() { return actor; }, get cat() { return actor; },
     get animal() { return animal; }, get pose() { return pose; },
     resize, advance, move, press, release, switchAnimal, canGrabPet, inPetHover,
-    selectMode: id => behavior.selectMode(id)
+    selectMode: id => behavior.selectMode(id),
+    setPersonality: p => behavior.setPersonality?.(p)
   };
 }

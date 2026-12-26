@@ -15,9 +15,9 @@ export function drawTennisBall(c, x, y, scale, spin = 0) {
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
-  c.fillStyle = '#2e231d';
+  c.fillStyle = '#66755d';
   c.beginPath();
-  c.arc(0, 0, radius + OUTLINE_R_MODEL, 0, TAU);
+  c.arc(0, 0, radius + OUTLINE_R_MODEL * 0.72, 0, TAU);
   c.fill();
   c.beginPath();
   c.arc(0, 0, radius, 0, TAU);

@@ -15,7 +15,7 @@ function finite(joints) {
   }
 }
 
-for (const [animal, expected] of [...cats.map(a => [a, 4624]), ...ducks.map(a => [a, 4272])]) {
+for (const [animal, expected] of [...cats.map(a => [a, 5008]), ...ducks.map(a => [a, 4720])]) {
   test(animal.id + ' | every preview frame at eight headings', () => {
     let count = 0;
     for (const [name, clip] of Object.entries(animal.clips)) {
