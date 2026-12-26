@@ -38,12 +38,32 @@ export function buildNeck(s, rig, choice, colors) {
   const duck = Boolean(rig.joints.body);
   const chest = rig.joints.body ?? rig.joints.chest;
   const delta = invAxes(head.axes, sub3(chest, head.origin));
-  const radius = duck ? 17.2 : 19.2;
-  const front = duck ? clamp(delta.z + 23.5, 9, 20) : 14;
-  const collar = head.offset(delta.x * 0.26, duck ? -18.8 : -17.8, front - radius);
   const strap = choice === 'clover' ? colors[2] : colors[0];
-  oval(s, strap, collar, 0, 0, 0, radius, 2.85, radius);
-  const charm = collar.offset(0, -0.5, radius + 1.2, 0, -0.23);
+  let collar, charm;
+  if (duck) {
+    const radius = 17.2;
+    const front = clamp(delta.z + 23.5, 9, 20);
+    collar = head.offset(delta.x * 0.26, -18.8, front - radius);
+    oval(s, strap, collar, 0, 0, 0, radius, 2.85, radius);
+    charm = collar.offset(0, -0.5, radius + 1.2, 0, -0.23);
+  } else {
+    // Tilt the collar along the head-body contact seam (front under chin, back up at the nape).
+    const neckPitch = Math.atan2(-delta.z, Math.max(4, -delta.y));
+    const stand = rig.stand ?? 0;
+    const pitch = clamp(neckPitch + 0.11 * (1 - stand), 0.22, 0.72);
+    const rx = 23.0 - 3.8 * stand;
+    const rz = 20.8 - 2.0 * stand;
+    const frontY = -19.0;
+    const frontZ = 13.0;
+    collar = head.offset(
+      delta.x * 0.22,
+      frontY + rz * Math.sin(pitch),
+      frontZ - rz * Math.cos(pitch),
+      0, pitch, 0
+    );
+    oval(s, strap, collar, 0, 0, 0, rx, 3.25, rz);
+    charm = collar.offset(0, -0.4, rz + 1.1, 0, -pitch - 0.18);
+  }
   if (choice === 'bow') bow(s, charm, colors);
   if (choice === 'bell') bell(s, charm, colors);
   if (choice === 'clover') clover(s, charm, colors);
