@@ -11,6 +11,8 @@ button{border:0;background:none;display:flex;align-items:center;justify-content:
 button:focus-visible{outline:2px solid #d66140;outline-offset:2px}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9}
 #field{display:block;touch-action:none;background:radial-gradient(circle,#d9cbb86b 1px,transparent 1.3px) center/26px 26px}
+#field.orbit{cursor:grab}
+#field.orbit.dragging{cursor:grabbing}
 header{position:absolute;top:0;left:0;right:0;padding:20px 3vw;display:flex;align-items:center;pointer-events:none;z-index:4}
 h1{display:flex;align-items:center;gap:9px;margin:0;font:900 26px "Trebuchet MS",sans-serif;letter-spacing:-1px}
 h1 svg{width:34px;height:34px;fill:#ed8259;stroke:none;transform:rotate(-14deg)}
@@ -23,7 +25,7 @@ nav button:hover,nav button[aria-expanded=true],nav button[aria-pressed=true]{ba
 #settings label+label{margin-top:14px}
 #settings input[type=range]{accent-color:#dc734b;width:118px}
 #settings input[type=checkbox]{accent-color:#dc734b;width:16px;height:16px}
-#studio{position:absolute;left:3vw;top:72px;width:304px;max-height:calc(100vh - 180px);overflow:auto;padding:16px;background:#fffdf9f2;backdrop-filter:blur(8px);border:1px solid #ebe2d5;border-radius:20px;box-shadow:0 12px 32px #5c432b1c;z-index:5}
+#studio{position:absolute;left:3vw;top:72px;width:316px;max-height:calc(100vh - 180px);overflow:auto;padding:16px;background:#fffdf9f2;backdrop-filter:blur(8px);border:1px solid #ebe2d5;border-radius:20px;box-shadow:0 12px 32px #5c432b1c;z-index:5}
 #studio h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;justify-content:space-between}
 #studio .meta{font-size:12px;color:#847367;font-weight:500}
 #studio .sec{margin-top:12px;padding-top:12px;border-top:1px solid #efe7db}
@@ -36,7 +38,8 @@ nav button:hover,nav button[aria-expanded=true],nav button[aria-pressed=true]{ba
 .row{display:flex;align-items:center;gap:6px}
 .row button{padding:5px 9px;border-radius:10px;border:1px solid #ece3d7;background:#faf6ee;font-size:12px;font-weight:600}
 .row button[aria-pressed=true]{background:#ffe0cc;border-color:#e49d78;color:#9b3e1b}
-#scrub{width:100%;accent-color:#dc734b;margin-top:6px}
+#scrub,#yawSlider{width:100%;accent-color:#dc734b;margin-top:6px}
+#yawSlider{margin:2px 0 8px}
 footer{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:min(95vw,860px);pointer-events:none;z-index:4}
 #hint{display:flex;gap:8px;align-items:center;justify-content:center;font-size:13px;color:#89796b;margin:0 0 12px}
 #hint svg{width:16px;height:18px}
@@ -51,13 +54,13 @@ footer{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:min(
   footer{bottom:12px;width:min(96vw,430px)}
   #actions{grid-template-columns:repeat(4,1fr);padding:6px;border-radius:22px}
   #actions canvas{max-width:64px} #actions button{font-size:12px;padding:2px 0 6px}
-  #studio{width:min(92vw,304px);left:4vw;top:60px}
+  #studio{width:min(92vw,316px);left:4vw;top:60px}
 }
 </style>
 <canvas id="field" aria-label="暹罗猫游乐场"></canvas>
 <header>
   <h1><svg viewBox="0 0 40 40"><ellipse cx="6" cy="16" rx="4.2" ry="5.8" transform="rotate(-24 6 16)"/><ellipse cx="15" cy="8" rx="4.3" ry="6"/><ellipse cx="26" cy="8.5" rx="4.3" ry="6"/><ellipse cx="35" cy="17" rx="4.2" ry="5.8" transform="rotate(24 35 17)"/><path d="M8 27Q10 24 14 19C17 15 23 15 26 19L33 28C37 35 30 39 24 36Q20 34 16 36C8 39 4 33 8 27"/></svg>TerryPet</h1>
-  <span class="sub">暹罗猫游乐场 · 3D 骨骼动作版</span>
+  <span class="sub">暹罗猫游乐场 · 3D 隐式表面贴纸引擎</span>
   <nav>
     <button id="studioBtn" title="动作工坊 / 8朝向逐帧调试" aria-pressed="false">
       <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M10 9l5 3-5 3V9z"/></svg>
@@ -75,10 +78,11 @@ footer{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:min(
 </section>
 <aside id="studio" hidden>
   <h3>动作工坊 <span class="meta" id="frameInfo">0 / 32</span></h3>
-  <div class="lbl"><span>16 套统一骨骼动作</span><span id="clipMeta"></span></div>
+  <div class="lbl"><span>20 套统一 3D 骨骼动作</span><span id="clipMeta"></span></div>
   <div class="chips" id="clipList"></div>
   <div class="sec">
-    <div class="lbl"><span>8 个标准朝向</span><span id="dirMeta">0° 下</span></div>
+    <div class="lbl"><span>视角旋转（可拖拽画布）</span><span id="dirMeta">0° · 下</span></div>
+    <input id="yawSlider" type="range" min="0" max="360" step="1" value="0" aria-label="旋转视角">
     <div class="dir-grid chips" id="dirList"></div>
   </div>
   <div class="sec">
@@ -95,44 +99,94 @@ footer{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);width:min(
   </div>
 </aside>
 <footer>
-  <p id="hint"><svg viewBox="0 0 18 22"><rect x="2" y="1" width="14" height="20" rx="7"/><path d="M9 5v4"/></svg><span>移动鼠标引导小猫，点击地面拍爪，或拖动扔出毛线球</span></p>
+  <p id="hint"><svg viewBox="0 0 18 22"><rect x="2" y="1" width="14" height="20" rx="7"/><path d="M9 5v4"/></svg><span>移动鼠标引导小猫 · 轻抚猫头呼噜 · 点击地面拍爪 · 拖动扔出毛线球</span></p>
   <div id="actions" role="group" aria-label="猫咪动作"></div>
 </footer>
 <script>
 'use strict';
 
 /* ============================================================================
- * 1. MATH & UNIFIED 3D POSE SPACE
+ * 1. MATH, CAMERA AXES & UNIFIED 3D POSE SPACE
+ *    (Architecture inspired by PawCursor's 3D implicit surface + ART_STYLE.md)
  * ============================================================================ */
-const {sin, cos, sqrt, abs, min, max, PI, hypot, atan2, pow} = Math;
+const {sin, cos, sqrt, abs, min, max, PI, hypot, atan2, pow, floor, ceil, round} = Math;
 const TAU = PI * 2;
 const DEG = PI / 180;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
 const mix = (a, b, t) => a + (b - a) * t;
 const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0)); return t * t * (3 - 2 * t); };
-const frac = x => x - Math.floor(x);
+const ramp = (x, a, b) => smoothstep(0, 1, (x - a) / (b - a));
+const frac = x => x - floor(x);
 const wrapAngle = a => atan2(sin(a), cos(a));
+const follow = (rate, dt) => 1 - Math.exp(-rate * dt);
 const sinC = t => sin(t * TAU);
 const cosC = t => cos(t * TAU);
 const bump = (t, center, halfW) => { const d = abs(t - center) / halfW; return d >= 1 ? 0 : (1 + cos(d * PI)) * 0.5; };
 const win = (t, a, b, edge) => smoothstep(a, a + edge, t) * (1 - smoothstep(b - edge, b, t));
+const hold4 = (t, a, b, c, d) => ramp(t, a, b) * ramp(t, d, c);
 
-const V3 = (x, y, z) => ({x, y, z});
+const V3 = (x = 0, y = 0, z = 0) => ({x, y, z});
 const add3 = (a, b, s = 1) => V3(a.x + b.x * s, a.y + b.y * s, a.z + b.z * s);
 const sub3 = (a, b) => V3(a.x - b.x, a.y - b.y, a.z - b.z);
+const mul3 = (a, s) => V3(a.x * s, a.y * s, a.z * s);
 const dot3 = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+const lenSq3 = a => a.x * a.x + a.y * a.y + a.z * a.z;
 const len3 = a => hypot(a.x, a.y, a.z);
 const nrm3 = (a, fb = V3(0, 0, 1)) => { const l = len3(a); return l > 1e-6 ? V3(a.x / l, a.y / l, a.z / l) : fb; };
 const lerp3 = (a, b, t) => V3(mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t));
 const cross3 = (a, b) => V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+const reject3 = (a, n) => add3(a, n, -dot3(a, n));
 const bez3 = (a, b, c, t) => {
   const u = 1 - t, uu = u * u, uv = 2 * u * t, tt = t * t;
   return V3(a.x * uu + b.x * uv + c.x * tt, a.y * uu + b.y * uv + c.y * tt, a.z * uu + b.z * uv + c.z * tt);
 };
-const rotAxis = (v, axis, ang) => {
-  const c = cos(ang), s = sin(ang), d = dot3(v, axis) * (1 - c), cr = cross3(axis, v);
-  return V3(v.x * c + cr.x * s + axis.x * d, v.y * c + cr.y * s + axis.y * d, v.z * c + cr.z * s + axis.z * d);
+
+// Orthographic camera: model space X=left, Y=up, Z=nose(forward).
+// After camera transform: X=screen right, Y=screen down, Z=depth toward viewer.
+const CAM_ELEV = 22 * DEG;
+const SE = sin(CAM_ELEV); // 0.3746066 (Below)
+const CE = cos(CAM_ELEV); // 0.9271839 (Across)
+
+const CAM_AXES = {
+  side: V3(1, 0, 0),
+  up:   V3(0, -CE, SE),
+  nose: V3(0, SE, CE)
 };
+
+function makeAxes(side, up, nose) { return {side, up, nose}; }
+function xfAxes(ax, p) {
+  return V3(
+    ax.side.x * p.x + ax.up.x * p.y + ax.nose.x * p.z,
+    ax.side.y * p.x + ax.up.y * p.y + ax.nose.y * p.z,
+    ax.side.z * p.x + ax.up.z * p.y + ax.nose.z * p.z
+  );
+}
+function xfAxesXYZ(ax, x, y, z) {
+  return V3(
+    ax.side.x * x + ax.up.x * y + ax.nose.x * z,
+    ax.side.y * x + ax.up.y * y + ax.nose.y * z,
+    ax.side.z * x + ax.up.z * y + ax.nose.z * z
+  );
+}
+function invAxes(ax, p) {
+  return V3(dot3(p, ax.side), dot3(p, ax.up), dot3(p, ax.nose));
+}
+function turnAxes(ax, yaw, nod, tilt) {
+  const sy = sin(yaw), cy = cos(yaw);
+  const sn = sin(nod), cn = cos(nod);
+  const st = sin(tilt), ct = cos(tilt);
+  const dir = add3(mul3(ax.side, sy), ax.nose, cy);
+  const across = add3(mul3(ax.side, cy), ax.nose, -sy);
+  const normal = add3(mul3(ax.up, cn), dir, sn);
+  return makeAxes(
+    add3(mul3(across, ct), normal, st),
+    add3(mul3(normal, ct), across, -st),
+    add3(mul3(dir, cn), ax.up, -sn)
+  );
+}
+
+// Legacy helper kept for compatibility with external debug inspection
+function project(v) { return {x: v.x, y: v.y, depth: v.z}; }
 
 const ANGLE_KEYS = new Set(['root.yaw', 'root.pitch', 'root.roll', 'head.yaw', 'tail.phase']);
 
@@ -140,20 +194,20 @@ const Pose = {
   rest() {
     return {
       root:   {x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, pivotY: 0, squash: 1},
-      pelvis: {x: 0, y: 24, z: -15, roll: 0},
-      chest:  {x: 0, y: 26, z: 13, roll: 0},
-      head:   {x: 0, y: 49, z: 22, yaw: 0, pitch: 0, roll: 0},
+      pelvis: {x: 0, y: 23.0, z: -13.8, roll: 0},
+      chest:  {x: 0, y: 24.5, z: 12.2,  roll: 0},
+      head:   {x: 0, y: 45.5, z: 20.2,  yaw: 0, pitch: 0, roll: 0},
       earL:   {pitch: 0, splay: 0},
       earR:   {pitch: 0, splay: 0},
-      legFL:  {x: 10, y: 0, z: 16, curl: 0},
-      legFR:  {x: -10, y: 0, z: 16, curl: 0},
-      legBL:  {x: 10, y: 0, z: -16, curl: 0},
-      legBR:  {x: -10, y: 0, z: -16, curl: 0},
-      tail:   {lift: 38 * DEG, side: 0, curlUp: 45 * DEG, curlSide: 0, wave: 0, phase: 0, ground: 1},
+      legFL:  {x: 8.8,  y: 0, z: 15.5, curl: 0},
+      legFR:  {x: -8.8, y: 0, z: 15.5, curl: 0},
+      legBL:  {x: 9.2,  y: 0, z: -15.5, curl: 0},
+      legBR:  {x: -9.2, y: 0, z: -15.5, curl: 0},
+      tail:   {lift: 52 * DEG, side: 0, curlUp: 56 * DEG, curlSide: 0, tipUp: 0, sHook: 0, riseAt: 0.10, wave: 0, phase: 0, ground: 1},
       eyes:   {open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, phase: 0},
-      mouth:  {open: 0, tongue: 0},
+      mouth:  {open: 0, tongue: 0, blush: 0},
       shadow: {alpha: 1, scale: 1},
-      fx:     {zzz: 0, hearts: 0, stars: 0, impactL: 0, impactR: 0, meow: 0, phase: 0}
+      fx:     {zzz: 0, hearts: 0, stars: 0, impactL: 0, impactR: 0, meow: 0, spinner: 0, phase: 0}
     };
   },
   clone(p) {
@@ -166,19 +220,16 @@ const Pose = {
     for (const k in src) if (dst[k]) Object.assign(dst[k], src[k]);
     return dst;
   },
-  make(spec) {
-    return Pose.merge(Pose.rest(), spec);
-  },
-  over(base, spec) {
-    return Pose.merge(Pose.clone(base), spec);
-  },
-  lerp(a, b, t) {
+  make(spec) { return Pose.merge(Pose.rest(), spec); },
+  over(base, spec) { return Pose.merge(Pose.clone(base), spec); },
+  lerp(a, b, t, tailT = t) {
     const out = {};
     for (const k in a) {
+      const kt = k === 'tail' ? tailT : t;
       out[k] = {};
       for (const f in a[k]) {
         const va = a[k][f], vb = b[k][f];
-        out[k][f] = ANGLE_KEYS.has(k + '.' + f) ? va + wrapAngle(vb - va) * t : va + (vb - va) * t;
+        out[k][f] = ANGLE_KEYS.has(k + '.' + f) ? va + wrapAngle(vb - va) * kt : va + (vb - va) * kt;
       }
     }
     return out;
@@ -186,7 +237,7 @@ const Pose = {
 };
 
 /* ============================================================================
- * 2. HERMITE KEYFRAME SEQUENCER (with sharp "hit" landing & per-part lag)
+ * 2. HERMITE KEYFRAME SEQUENCER
  * ============================================================================ */
 function buildSeq(keys, lagMap = {}) {
   const n = keys.length;
@@ -243,595 +294,1550 @@ function buildSeq(keys, lagMap = {}) {
 }
 
 /* ============================================================================
- * 3. UNIFIED 3D SKELETON RIG, 2-BONE 3D IK & GROUNDED TAIL
+ * 3. UNIFIED 3D SKELETON SOLVER (Camera-Projected 3D Joint Space)
+ *    Calibrated directly to the 12-pose character sheet (Siamese-poses-minimal.png)
  * ============================================================================ */
-const CAM_ELEV = 22 * DEG;
-const SE = sin(CAM_ELEV);
-const CE = cos(CAM_ELEV);
+const TAIL_SEGS = 28;
+const TAIL_LEN  = 48.0;
 
-// Siamese cat proportions calibrated directly against Siamese-poses-minimal.png & ART_STYLE.md
-const SIAMESE = {
-  // Two-ellipsoid "daifuku" head (narrower crown + fuller lower cheeks), graceful elongated torso, tapered fine paws
-  skull:      [27.2, 20.5, 22.8], // upper cranium
-  cheeks:     [30.2, 16.5, 22.4], // wider lower cheeks (offset down by -4.5)
-  cheekDrop:  -4.2,
-  headScale:  0.88,
-  headPull:   0.82,
-  // Balanced limb lengths so standing/walking legs stay sleek & graceful without exaggerated knee bulge
-  upper: 9.4, fore: 9.2,
-  thigh: 9.8, shin: 9.6,
-  tailN: 12, tailLen: 52, tailR0: 3.7, tailR1: 2.9,
-  body: {
-    pelvis: [14.2, 19.8],
-    mid:    [14.0, 19.4],
-    chest:  [13.8, 16.4],
-    neck:   [11.2, 12.6],
-    // Smooth tapered limbs whose upper thigh/shoulder flow tangentially out of the pelvis & chest
-    front:  [8.4, 5.4],
-    back:   [[11.6, 12.6], [6.6, 8.0]],
-    paw:    4.3,
-    foot:   4.1
-  },
-  palette: {
-    ink:      '#332822',
-    seam:     '#A99686',
-    eye:      '#181411',
-    fur:      '#F6ECDC',
-    mask:     '#866B5A',
-    point:    '#664E40',
-    innerEar: '#9D8476',
-    pink:     '#E8A098',
-    shadow:   '51,40,34'
-  },
-  outline: 1.92
+// Plush 3D airbrushed Siamese palette (3D velvet lighting + airbrush gradients + sapphire-bean eyes)
+const PAL = {
+  inkHex:   '#2E231D',
+  furHex:   '#F7EFE1',
+  maskHex:  '#7A5E4D',
+  pointHex: '#523B2F',
+  earInHex: '#9C7C6F',
+  eyeHex:   '#161218',
+  pinkHex:  '#EA9D95'
 };
 
-function project(v) {
-  return {x: v.x, y: v.z * SE - v.y * CE, depth: v.z * CE + v.y * SE};
+const packRGBA = (r, g, b, a = 255) => ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+const COL_INK       = packRGBA(0x2E, 0x23, 0x1D);
+const COL_FUR       = packRGBA(0xF7, 0xEF, 0xE1);
+const COL_SADDLE    = packRGBA(0xDF, 0xC4, 0xA8);
+const COL_AIRBRUSH  = packRGBA(0xC2, 0xA2, 0x89);
+const COL_MASK      = packRGBA(0x7A, 0x5E, 0x4D);
+const COL_MASK_DEEP = packRGBA(0x5A, 0x42, 0x35);
+const COL_TAIL_ROOT = packRGBA(0x8C, 0x6D, 0x59);
+const COL_POINT     = packRGBA(0x52, 0x3B, 0x2F);
+const COL_EARIN     = packRGBA(0x9A, 0x7A, 0x6D);
+const COL_EARIN_WARM= packRGBA(0xC8, 0x95, 0x8A);
+const COL_EYE       = packRGBA(0x16, 0x12, 0x11);
+const COL_EYE_RIM   = packRGBA(0x0F, 0x0C, 0x0B);
+const COL_EYE_MID   = packRGBA(0x28, 0x22, 0x20);
+const COL_EYE_MATTE = packRGBA(0x4E, 0x44, 0x40);
+const COL_PINK      = packRGBA(0xEA, 0x9D, 0x95);
+const COL_BLUSH     = packRGBA(0xEE, 0x8C, 0x88);
+const COL_PAD       = packRGBA(0x84, 0x5C, 0x52);
+const COL_VELVET_HI = packRGBA(0xFF, 0xFC, 0xF4);
+
+function blend32(c0, c1, t) {
+  if (t <= 0) return c0;
+  if (t >= 1) return c1;
+  const w = (t * 256 + 0.5) | 0, iw = 256 - w;
+  const r = (((c0 & 255) * iw + (c1 & 255) * w + 128) >> 8);
+  const g = ((((c0 >> 8) & 255) * iw + ((c1 >> 8) & 255) * w + 128) >> 8);
+  const b = ((((c0 >> 16) & 255) * iw + ((c1 >> 16) & 255) * w + 128) >> 8);
+  return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
-function makeRootXform(root) {
-  const sq = clamp(root.squash == null ? 1 : root.squash, 0.45, 1.85);
-  const kx = 1 / sqrt(sq);
-  const piv = root.pivotY || 0;
-  const cy = cos(root.yaw), sy = sin(root.yaw);
-  const cp = cos(root.pitch), sp = sin(root.pitch);
-  const cr = cos(root.roll), sr = sin(root.roll);
-
-  function rot(x, y, z) {
-    const x1 = x * cr - y * sr, y1 = x * sr + y * cr;
-    const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp;
-    return V3(x1 * cy + z2 * sy, y2, -x1 * sy + z2 * cy);
+// Warm 3D plush velvet lighting: warm subsurface shadow shift + soft ivory top-light & velvety rim sheen
+function velvet32(col, shade, rim) {
+  let r = col & 255, g = (col >> 8) & 255, b = (col >> 16) & 255;
+  if (shade < 0) {
+    const s = clamp(-shade, 0, 0.92);
+    // Warm subsurface shadow: preserves rich warmth on both cream fur and dark chocolate points!
+    r = (r * (1 - 0.23 * s) + 0.5) | 0;
+    g = (g * (1 - 0.28 * s) + 0.5) | 0;
+    b = (b * (1 - 0.32 * s) + 0.5) | 0;
+  } else if (shade > 0) {
+    const h = clamp(shade * 0.46, 0, 0.26);
+    r = (r + (255 - r) * h + 0.5) | 0;
+    g = (g + (252 - g) * h + 0.5) | 0;
+    b = (b + (243 - b) * h + 0.5) | 0;
   }
-  const xf = {
-    lift: 0, kx, sq,
-    dir: v => rot(v.x, v.y, v.z),
-    vec: v => rot(v.x * kx, v.y * sq, v.z * kx),
-    pt: v => {
-      const r = rot(v.x * kx, v.y * sq - piv, v.z * kx);
-      return V3(r.x + root.x, r.y + piv + root.y + xf.lift, r.z + root.z);
-    }
-  };
-  return xf;
-}
-
-function solveLeg3D(hip, target, l1, l2, poleDir) {
-  let diff = sub3(target, hip);
-  let dist = len3(diff);
-  const maxReach = (l1 + l2) * 0.985;
-  let paw = target;
-  if (dist > maxReach) {
-    const stretch = min(dist / maxReach, 1.65);
-    l1 *= stretch; l2 *= stretch;
-    if (dist > maxReach * 1.65) {
-      paw = add3(hip, diff, (maxReach * 1.65) / dist);
-      diff = sub3(paw, hip);
-      dist = maxReach * 1.65;
-    }
+  if (rim > 0.01) {
+    const rm = clamp(rim, 0, 0.22);
+    r = min(255, (r + (255 - r * 0.55) * rm + 0.5) | 0);
+    g = min(255, (g + (248 - g * 0.55) * rm + 0.5) | 0);
+    b = min(255, (b + (238 - b * 0.55) * rm + 0.5) | 0);
   }
-  const axis = nrm3(diff, V3(0, -1, 0));
-  const c = max(dist, abs(l1 - l2) + 0.5);
-  let pole = add3(poleDir, axis, -dot3(poleDir, axis));
-  if (len3(pole) < 0.05) pole = add3(V3(0, 1, 0), axis, -axis.y);
-  pole = nrm3(pole, V3(0, 1, 0));
-  const along = clamp((l1 * l1 - l2 * l2 + c * c) / (2 * c), -l1, l1);
-  const bend = sqrt(max(0, l1 * l1 - along * along));
-  const knee = add3(add3(hip, axis, along), pole, bend);
-  return {knee, paw};
+  return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
 function solveRig(pose) {
-  const xf = makeRootXform(pose.root);
-  const pelL = V3(pose.pelvis.x, pose.pelvis.y, pose.pelvis.z);
-  const chL  = V3(pose.chest.x, pose.chest.y, pose.chest.z);
-  const spanV = sub3(chL, pelL);
-  const spanDir = nrm3(spanV);
-  const spanLen = len3(spanV);
-  const upright = smoothstep(0.05, 0.85, spanDir.y);
+  const rt = pose.root;
+  const squish = clamp(rt.squash == null ? 1 : rt.squash, 0.70, 1.32);
+  const wide = 1 / sqrt(squish);
+  const piv = rt.pivotY || 0;
 
-  const fwd = nrm3(V3(spanV.x, 0, max(spanV.z, -6) + 9 + 6 * upright));
-  const left = V3(fwd.z, 0, -fwd.x);
+  // Note: pose.root.yaw=0 faces +Z (viewer/down), yaw=+90deg faces right (+X).
+  // In CAM_AXES.Turn, positive yaw turns +nose toward +side (+X), matching our convention!
+  const bodyAxes = turnAxes(CAM_AXES, rt.yaw, -rt.pitch, -rt.roll);
+  const center0 = xfAxes(CAM_AXES, V3(rt.x, rt.y + piv, rt.z));
+  const place0 = q => add3(center0, xfAxesXYZ(bodyAxes, q.x * wide, (q.y - piv) * squish, q.z * wide));
 
-  const localOffset = (base, side, sx, down, fz, roll) => {
-    const cr = cos(roll), sr = sin(roll);
-    const lx = side * sx, ly = -down;
-    const rx = lx * cr - ly * sr, ry = lx * sr + ly * cr;
-    return add3(add3(V3(base.x, base.y + ry, base.z), left, rx), fwd, fz);
-  };
+  let hips = place0(pose.pelvis);
+  let chest = place0(pose.chest);
+  const rolled = ramp(abs(rt.roll), 0.45, 1.45);
+  const floorMin = 8.5 + 5.0 * rolled;
+  const minH = min(dot3(hips, CAM_AXES.up), dot3(chest, CAM_AXES.up));
+  const lift = max(0, floorMin + rt.y - minH);
+  const liftVec = mul3(CAM_AXES.up, lift);
+  const center = add3(center0, liftVec);
+  hips = add3(hips, liftVec);
+  chest = add3(chest, liftVec);
+  const place = q => add3(center, xfAxesXYZ(bodyAxes, q.x * wide, (q.y - piv) * squish, q.z * wide));
 
-  let upDir = V3(-fwd.x * upright, 1 - upright, -fwd.z * upright);
-  upDir = nrm3(add3(upDir, spanDir, -dot3(upDir, spanDir)), V3(0, 1, 0));
-  const archAmt = clamp(1.8 + (28 - spanLen) * 0.36, -2, 7.5);
-  const spineCtrl = add3(lerp3(pelL, chL, 0.5), upDir, archAmt);
+  const dSpan = sub3(pose.chest, pose.pelvis);
+  const spanLen = max(1, len3(dSpan));
+  const forward = nrm3(dSpan, V3(0, 0, 1));
+  const stand = ramp(forward.y, 0.08, 0.84);
+  const flat = nrm3(V3(dSpan.x, 0, max(dSpan.z, 9 + 5 * stand)), V3(0, 0, 1));
+  const across = cross3(V3(0, 1, 0), flat);
+  const back = nrm3(cross3(forward, across), V3(0, 1, 0));
 
-  // Prevent pelvis/chest from dipping below floor when curling/rolling
-  const minBodyY = min(xf.pt(pelL).y - pose.root.y, xf.pt(chL).y - pose.root.y);
-  xf.lift = max(0, 8.5 - minBodyY);
+  const arch = mix(clamp(1.5 + 0.16 * (27 - spanLen), -0.8, 3.8), -2.4, rolled);
+  const spineLocal = add3(lerp3(pose.pelvis, pose.chest, 0.5), back, arch);
+  const spine = place(spineLocal);
 
-  // Head 3D basis
+  // Head axes & big plush onigiri/mochi head placement
   const hd = pose.head;
-  const hcy = cos(hd.yaw), hsy = sin(hd.yaw);
-  const hcp = cos(hd.pitch), hsp = sin(hd.pitch);
-  const hcr = cos(hd.roll), hsr = sin(hd.roll);
-  const hRot = (x, y, z) => {
-    const x1 = x * hcr - y * hsr, y1 = x * hsr + y * hcr;
-    const y2 = y1 * hcp - z * hsp, z2 = y1 * hsp + z * hcp;
-    return V3(x1 * hcy + z2 * hsy, y2, -x1 * hsy + z2 * hcy);
-  };
-  const hs = SIAMESE.headScale;
-  const hAxes = {
-    x: xf.vec(hRot(hs, 0, 0)),
-    y: xf.vec(hRot(0, hs, 0)),
-    z: xf.vec(hRot(0, 0, hs))
-  };
-  const headPos = xf.pt(lerp3(chL, V3(hd.x, hd.y, hd.z), SIAMESE.headPull));
-  const sk = SIAMESE.skull;
-  const skullFloor = hypot(hAxes.x.y * sk[0], hAxes.y.y * sk[1], hAxes.z.y * sk[2]);
-  headPos.y += max(0, skullFloor - (headPos.y - pose.root.y));
+  const faceAxes = turnAxes(bodyAxes, hd.yaw, hd.pitch, -hd.roll);
+  const headSize = 1.06;
+  let head = place(lerp3(pose.chest, V3(hd.x, hd.y, hd.z), 0.86));
+  const headAlt = dot3(head, CAM_AXES.up) - rt.y;
+  const rSide = dot3(faceAxes.side, CAM_AXES.up) * 23.0;
+  const rNose = dot3(faceAxes.nose, CAM_AXES.up) * 18.6;
+  const rUp   = dot3(faceAxes.up,   CAM_AXES.up) * 17.6;
+  const headBottom = hypot(rSide, rNose, rUp) * headSize * 0.90;
+  if (headAlt < headBottom) {
+    head = add3(head, CAM_AXES.up, headBottom - headAlt);
+  }
 
-  const headPt = (x, y, z) => V3(
-    headPos.x + hAxes.x.x * x + hAxes.y.x * y + hAxes.z.x * z,
-    headPos.y + hAxes.x.y * x + hAxes.y.y * y + hAxes.z.y * z,
-    headPos.z + hAxes.x.z * x + hAxes.y.z * y + hAxes.z.z * z
-  );
-
-  // 4 Legs with 3D IK + curl
+  // 4 chubby limbs with 3D 2-bone analytical IK
+  const legDefs = [
+    ['legFL', 0, true,  1,  pose.legFL],
+    ['legFR', 1, true,  -1, pose.legFR],
+    ['legBL', 2, false, 1,  pose.legBL],
+    ['legBR', 3, false, -1, pose.legBR]
+  ];
   const legs = {};
-  function buildLeg(name, side, isFront, target) {
-    const hipL = isFront
-      ? localOffset(chL, side, 8.4, 4.5 + 1.0 * upright, 2.5 + 8.5 * upright, pose.chest.roll || 0)
-      : localOffset(pelL, side, 8.6 + 1.8 * upright, 4.0 - 3.5 * upright, -2.8 + 4.5 * upright, pose.pelvis.roll || 0);
-    const airLift = smoothstep(4, 15, target.y);
-    const curl = clamp(target.curl || 0, 0, 1);
-    const baseFwd = nrm3(add3(V3(0.1 * side, 0, 1), fwd, 0.6));
-    const ankleL = V3(target.x, target.y + 4.8, target.z);
-    const limbDir = nrm3(sub3(ankleL, hipL), V3(0, -1, 0));
-    const perp = cross3(limbDir, left);
-    const signPole = isFront ? -1 : 1;
-    const pole = add3(
-      add3(V3(perp.x * signPole, perp.y * signPole, perp.z * signPole),
-           isFront ? V3(0, 1, 0) : fwd,
-           0.65 * signPole * dot3(limbDir, left) ** 2),
-      left, 0.25 * side
+  const mounts = [], knees = [], paws = [], pawCenters = [], pawAxes = [], curls = [], footTargets = [];
+
+  for (const [name, idx, isFront, sign, targetFoot] of legDefs) {
+    const twist = isFront ? (pose.chest.roll || 0) : (pose.pelvis.roll || 0);
+    const widthL = sign * (isFront ? 8.2 : 8.8 + 1.8 * stand);
+    const dropL  = isFront ? 4.4 + 0.8 * stand : 4.2 - 3.4 * stand;
+    const baseJ  = isFront ? pose.chest : pose.pelvis;
+    const jointL = add3(
+      add3(
+        add3(baseJ, flat, isFront ? 1.5 + 8.5 * stand : -2.4 + 3.0 * stand),
+        across, widthL * cos(twist) + dropL * sin(twist)
+      ),
+      V3(0, 1, 0), widthL * sin(twist) - dropL * cos(twist)
     );
-    const ik = isFront
-      ? solveLeg3D(hipL, ankleL, SIAMESE.upper, SIAMESE.fore, pole)
-      : solveLeg3D(hipL, ankleL, SIAMESE.thigh, SIAMESE.shin, pole);
-    const shinDir = nrm3(add3(nrm3(sub3(ik.paw, ik.knee), V3(0, -1, 0)), fwd, isFront ? 0.85 : 0));
-    let footDir = nrm3(lerp3(baseFwd, shinDir, airLift * 0.85), baseFwd);
-    footDir = nrm3(lerp3(footDir, V3(0, -1, -0.2), curl * 0.78), baseFwd);
-    const footPos = add3(ik.paw, footDir, 0.9);
-    footPos.y -= 0.1;
-    legs[name] = {
-      name, side, isFront,
-      hip: xf.pt(hipL),
-      knee: xf.pt(ik.knee),
-      paw: xf.pt(ik.paw),
-      foot: xf.pt(footPos),
-      toe: xf.pt(add3(footPos, footDir, 5.2)),
-      floor: xf.pt(V3(target.x, target.y, target.z))
-    };
-  }
-  buildLeg('legFL',  1, true,  pose.legFL);
-  buildLeg('legFR', -1, true,  pose.legFR);
-  buildLeg('legBL',  1, false, pose.legBL);
-  buildLeg('legBR', -1, false, pose.legBR);
+    const ankleL = V3(targetFoot.x, targetFoot.y + 4.2, targetFoot.z);
+    const ray = sub3(ankleL, jointL);
+    const axis = nrm3(ray, V3(0, -1, 0));
+    const reach = len3(ray);
+    // Plush telescopic feline Soft-IK: zero square-root knee-pop singularity and natural backward hock/wrist bow!
+    const fullSpan = isFront ? 17.2 : 17.8;
+    const slack = clamp((fullSpan - reach) / fullSpan, 0, 1);
+    const horiz = dot3(axis, across);
+    let bend = add3(
+      add3(mul3(flat, isFront ? -1 : mix(-0.65, 0.35, rolled)), across, sign * (0.26 + 0.22 * rolled)),
+      V3(0, 1, 0), (isFront ? -1 : 1) * 0.65 * horiz * horiz
+    );
+    bend = nrm3(reject3(bend, axis), mul3(across, sign));
+    const flex = (isFront ? 2.5 : 1.7) * smoothstep(0, 0.85, slack);
+    const mountP = place(jointL);
+    const kneeP  = place(add3(lerp3(jointL, ankleL, 0.5), bend, flex));
+    const pawP   = place(ankleL);
 
-  // 12-segment 3D tail with ground collision
-  const tl = pose.tail;
-  const tN = SIAMESE.tailN;
-  const segLen = SIAMESE.tailLen / tN;
-  let tDir = V3(-fwd.x * cos(tl.lift), sin(tl.lift), -fwd.z * cos(tl.lift));
-  let tUp  = V3(fwd.x * sin(tl.lift),  cos(tl.lift),  fwd.z * sin(tl.lift));
-  tDir = rotAxis(tDir, V3(0, 1, 0), -tl.side);
-  tUp  = rotAxis(tUp,  V3(0, 1, 0), -tl.side);
-  const tBaseL = add3(add3(add3(pelL, spanDir, -9.2 - upright), fwd, -2.5 - 6.5 * upright), upDir, 3 * (1 - upright));
-  tDir = xf.dir(tDir);
-  tUp  = xf.dir(tUp);
-
-  const tailPts = [xf.pt(tBaseL)];
-  const floorY = pose.root.y;
-  const groundW = clamp(tl.ground == null ? 1 : tl.ground, 0, 1);
-  const tailRad = i => mix(SIAMESE.tailR0, SIAMESE.tailR1, pow(i / tN, 0.85));
-  if (groundW > 0) tailPts[0].y = max(tailPts[0].y, mix(tailPts[0].y, floorY + tailRad(0), groundW));
-
-  let prevWave = 0;
-  let horizRef = (() => {
-    const v = xf.dir(rotAxis(V3(-fwd.x, 0, -fwd.z), V3(0, 1, 0), -tl.side));
-    const l = hypot(v.x, v.z);
-    return l > 0.05 ? {x: v.x / l, z: v.z / l} : {x: 0, z: 1};
-  })();
-
-  for (let i = 1; i <= tN; i++) {
-    const t = i / tN;
-    const tSide = cross3(tUp, tDir);
-    const wv = (tl.wave || 0) * sin((tl.phase || 0) - 3.6 * t) * (0.15 + 0.85 * t);
-    const dSide = (tl.curlSide || 0) / tN + (wv - prevWave);
-    const dUp = (tl.curlUp || 0) / tN;
-    prevWave = wv;
-
-    const turned = nrm3(add3(tDir, tSide, -Math.tan(clamp(dSide, -1.2, 1.2))));
-    const pitched = add3(V3(turned.x * cos(dUp), turned.y * cos(dUp), turned.z * cos(dUp)), tUp, sin(dUp));
-    tUp = nrm3(add3(tUp, turned, -sin(dUp) / max(0.2, cos(dUp))));
-    tDir = nrm3(pitched);
-    tUp = nrm3(add3(tUp, tDir, -dot3(tUp, tDir)));
-
-    const prev = tailPts[i - 1];
-    let nxt = add3(prev, tDir, segLen);
-    const minY = floorY + tailRad(i);
-    if (groundW > 0 && nxt.y < minY) {
-      const orig = nxt, origUp = tUp;
-      const pen = min(1, (minY - nxt.y) / segLen);
-      const clampedY = mix(nxt.y, minY, groundW);
-      const dy = clamp(clampedY - prev.y, -segLen, segLen);
-      const horiz = sqrt(max(0.05, segLen * segLen - dy * dy));
-      const bias = max(0, 0.45 - (tDir.x * horizRef.x + tDir.z * horizRef.z));
-      let hx = tDir.x + horizRef.x * bias, hz = tDir.z + horizRef.z * bias;
-      const hl = hypot(hx, hz) || 1;
-      hx /= hl; hz /= hl;
-      nxt = V3(prev.x + hx * horiz, clampedY, prev.z + hz * horiz);
-      tDir = nrm3(sub3(nxt, prev));
-      tUp = nrm3(add3(tUp, V3(0, 1, 0), 3 * pen * groundW), V3(0, 1, 0));
-      tUp = nrm3(add3(tUp, tDir, -dot3(tUp, tDir)), V3(0, 1, 0));
-      if (groundW < 1) {
-        nxt = lerp3(orig, nxt, groundW);
-        tDir = nrm3(sub3(nxt, prev));
-        tUp = nrm3(lerp3(origUp, tUp, groundW));
-        tUp = nrm3(add3(tUp, tDir, -dot3(tUp, tDir)), origUp);
-      }
+    const curl = clamp(targetFoot.curl || 0, 0, 1);
+    const ahead = xfAxes(bodyAxes, cross3(across, V3(0, 1, 0)));
+    const swingAir = ramp(targetFoot.y, 2.0, 12.0);
+    const softDroop = nrm3(add3(ahead, bodyAxes.up, -0.56), ahead);
+    const deepTuck  = nrm3(add3(mul3(bodyAxes.up, -1), ahead, 0.24), ahead);
+    let dir = nrm3(lerp3(ahead, softDroop, clamp(curl * 1.10 + swingAir * 0.20, 0, 0.82)), ahead);
+    if (curl > 0.48) {
+      dir = nrm3(lerp3(dir, deepTuck, ramp(curl, 0.48, 0.95) * 0.76), dir);
     }
-    const hl = hypot(tDir.x, tDir.z);
-    const rx = horizRef.x * (1 - hl) + tDir.x, rz = horizRef.z * (1 - hl) + tDir.z;
-    const rl = hypot(rx, rz) || 1;
-    horizRef = {x: rx / rl, z: rz / rl};
-    tailPts.push(nxt);
-  }
+    const px = nrm3(cross3(bodyAxes.up, dir), bodyAxes.side);
+    const py = nrm3(cross3(dir, px), bodyAxes.up);
+    const pCenter = add3(add3(pawP, dir, 1.5), bodyAxes.up, -0.2);
+    const pFrame = makeAxes(px, py, dir);
 
-  const pelvisW = xf.pt(pelL);
-  const chestW  = xf.pt(chL);
-  const spineW  = xf.pt(lerp3(lerp3(pelL, chL, 0.5), spineCtrl, 0.5));
-  const neckW   = lerp3(xf.pt(add3(chL, spanDir, 6)), headPos, 0.45);
+    mounts[idx] = mountP;
+    knees[idx] = kneeP;
+    paws[idx] = pawP;
+    pawCenters[idx] = pCenter;
+    pawAxes[idx] = pFrame;
+    curls[idx] = curl;
+    footTargets[idx] = targetFoot;
 
-  // Ears attached to 3D skull as smooth 3D rounded cones (base -> mid -> rounded tip)
-  // Using 3D spheres eliminates all discrete-vertex popping and gives naturally rounded ear tips
-  // Wide-base rounded triangular cat ears with subtle warm inner-ear triangle matching reference sheet
-  function buildEar(side, earPose) {
-    const p = earPose.pitch || 0;
-    const sp = earPose.splay || 0;
-    const baseOutL = V3(side * 19.5, 14.5, -1.0);
-    const baseInL  = V3(side * 7.2,  19.8, -0.6);
-    const baseMidL = lerp3(baseOutL, baseInL, 0.48);
-    let axis = V3(side * 5.2, 13.8, -0.4);
-    const cs = cos(sp * side), ss = sin(sp * side);
-    axis = V3(axis.x * cs + axis.y * ss, -axis.x * ss + axis.y * cs, axis.z);
-    const cp = cos(p), sp2 = sin(p);
-    axis = V3(axis.x, axis.y * cp + axis.z * sp2, -axis.y * sp2 + axis.z * cp);
-    const tipL = add3(baseMidL, axis, 1.0);
-    const fwd = V3(0, -0.5 * sin(p), 1.8 * cos(p));
-    return {
-      side,
-      baseLocal: baseMidL,
-      baseOut: headPt(baseOutL.x, baseOutL.y, baseOutL.z),
-      baseIn:  headPt(baseInL.x,  baseInL.y,  baseInL.z),
-      base:    headPt(baseMidL.x, baseMidL.y, baseMidL.z),
-      tip:     headPt(tipL.x, tipL.y, tipL.z),
-      inOut:   headPt(lerp3(baseMidL, baseOutL, 0.56).x + fwd.x, lerp3(baseMidL, baseOutL, 0.56).y + 1.0 + fwd.y, lerp3(baseMidL, baseOutL, 0.56).z + fwd.z),
-      inIn:    headPt(lerp3(baseMidL, baseInL,  0.56).x + fwd.x, lerp3(baseMidL, baseInL,  0.56).y + 0.6 + fwd.y, lerp3(baseMidL, baseInL,  0.56).z + fwd.z),
-      inTip:   headPt(lerp3(baseMidL, tipL,     0.72).x + fwd.x, lerp3(baseMidL, tipL,     0.72).y + fwd.y,       lerp3(baseMidL, tipL,     0.72).z + fwd.z),
-      normal: nrm3(V3(
-        hAxes.z.x * cos(p) + hAxes.y.x * sin(p),
-        hAxes.z.y * cos(p) + hAxes.y.y * sin(p),
-        hAxes.z.z * cos(p) + hAxes.y.z * sin(p)
-      ))
+    legs[name] = {
+      name, idx, side: sign, isFront,
+      hip: mountP, knee: kneeP, paw: pawP, foot: pCenter,
+      floor: place(V3(targetFoot.x, targetFoot.y, targetFoot.z))
     };
   }
+
+  // Parallel-transported 22-segment 3D tail with smooth floor gliding (zero kinking!)
+  const tl = pose.tail;
+  const heading = -(tl.side || 0);
+  const rise = tl.lift || 0;
+  const course = add3(mul3(across, sin(heading)), flat, -cos(heading));
+  let right = add3(mul3(across, cos(heading)), flat, sin(heading));
+  let aim = add3(mul3(course, cos(rise)), V3(0, 1, 0), sin(rise));
+  let up = add3(mul3(V3(0, 1, 0), cos(rise)), course, -sin(rise));
+  const tailRootL = add3(
+    add3(add3(pose.pelvis, flat, -(2.5 + 6.5 * stand)), forward, -(8.5 + stand)),
+    back, 2.5 * (1 - stand)
+  );
+  let pt = place(tailRootL);
+  const groundW = clamp(tl.ground == null ? 1 : tl.ground, 0, 1);
+  const floor0 = 3.2 + rt.y;
+  const alt0 = dot3(pt, CAM_AXES.up);
+  if (groundW > 0 && alt0 < floor0) {
+    pt = add3(pt, CAM_AXES.up, groundW * (floor0 - alt0));
+  }
+  const tailPts = [pt];
+  const step = TAIL_LEN / TAIL_SEGS;
+  let flatMotion = nrm3(reject3(xfAxes(bodyAxes, aim), CAM_AXES.up), mul3(bodyAxes.nose, -1));
+
+  for (let j = 1; j <= TAIL_SEGS; j++) {
+    const u = (j - 0.5) / TAIL_SEGS;
+    // S-curve support: lower half bends upward (+tipUp), upper tip inflects outward (-sHook) to form a true S-silhouette!
+    const riseAt   = tl.riseAt == null ? 0.10 : tl.riseAt;
+    const riseBell = sin(PI * clamp((u - riseAt) / max(0.2, 0.86 - riseAt), 0, 1));
+    const hookOut  = smoothstep(mix(0.56, 0.80, riseAt), 0.98, u);
+    const sPitch   = (tl.tipUp || 0) * riseBell * 1.65 - (tl.sHook || 0) * hookOut * 2.15;
+    const upRate   = ((tl.curlUp || 0) + sPitch) / TAIL_SEGS;
+    const waveTurn = (-(tl.curlSide || 0) + 3.4 * (tl.wave || 0) * cos((tl.phase || 0) - u * 3.6)) / TAIL_SEGS;
+    let next = nrm3(add3(add3(aim, up, upRate), right, waveTurn), aim);
+    let move = xfAxes(bodyAxes, nrm3(lerp3(aim, next, 1.45), aim));
+    const vUp = dot3(move, CAM_AXES.up);
+    const curH = dot3(pt, CAM_AXES.up);
+    const minY = rt.y + mix(3.1, 3.5, u);
+    let hitFloor = false;
+    if (groundW > 0 && curH + vUp * step < minY) {
+      hitFloor = true;
+      const dy = clamp((minY - curH) / step, -1, 1);
+      let plane = nrm3(reject3(move, CAM_AXES.up), flatMotion);
+      if (dot3(plane, flatMotion) < 0) plane = flatMotion;
+      const glided = add3(mul3(plane, sqrt(max(0, 1 - dy * dy))), CAM_AXES.up, dy);
+      move = nrm3(lerp3(move, glided, groundW), move);
+      next = nrm3(invAxes(bodyAxes, move), aim);
+    }
+    flatMotion = nrm3(reject3(move, CAM_AXES.up), flatMotion);
+    pt = add3(pt, move, step);
+    tailPts.push(pt);
+    if (hitFloor) {
+      // Eliminate spherical holonomy roll on floor-resting tails so they curl flat along the ground without hooking up!
+      const flatRight = nrm3(cross3(next, V3(0, 1, 0)), right);
+      right = nrm3(lerp3(nrm3(reject3(right, next), right), flatRight, groundW), right);
+    } else {
+      right = nrm3(reject3(right, next), right);
+    }
+    up = nrm3(cross3(right, next), up);
+    aim = next;
+  }
+
+  // Ear tip positions for optional skeleton debug overlay
+  const earTip = sign => {
+    const ep = sign > 0 ? pose.earL : pose.earR;
+    const fold = ep.pitch || 0, sp = ep.splay || 0;
+    const eAx = turnAxes(faceAxes, 0, fold, -sp * sign);
+    return add3(head, xfAxesXYZ(eAx, sign * 13.8 * headSize, 27.5 * headSize, -0.8 * headSize));
+  };
 
   return {
-    root: V3(pose.root.x, pose.root.y, pose.root.z),
-    pelvis: pelvisW,
-    spine: spineW,
-    chest: chestW,
-    neck: neckW,
-    head: headPos,
-    headAxes: hAxes,
-    headPt,
-    earL: buildEar(1, pose.earL),
-    earR: buildEar(-1, pose.earR),
-    legs,
-    tail: tailPts,
-    upright,
-    pose
+    pose, center, hips, chest, spine, head,
+    pelvis: hips, neck: lerp3(chest, head, 0.45),
+    bodyAxes, faceAxes, forward, across, back,
+    spanLen, stand, rolled, headSize,
+    mounts, knees, paws, pawCenters, pawAxes, curls, footTargets,
+    legs, tail: tailPts,
+    earL: {tip: earTip(1)}, earR: {tip: earTip(-1)}
   };
 }
 
 /* ============================================================================
- * 4. FULL 16 SIAMESE CLIPS (Unified 3D Skeleton, Follow-through & Dynamics)
+ * 4. 3D IMPLICIT Z-BUFFER + SMOOTH-MAX + KAWAII FLAT-STICKER RENDERER
+ *    - Analytical ray-ellipsoid / sphere scanline intersection
+ *    - Polynomial Smooth-Max shoulder/hip fusion + seated pear haunch spread
+ *    - Integral-image Soften() morphological corner rounding
+ *    - Depth-jump selective dark ink creases (dz > threshold -> #2E231D)
+ *    - Sub-pixel anti-aliased outer circular outline + 3D surface flat pigment
+ * ============================================================================ */
+const PART_TRUNK = 1;
+const PART_SKULL = 2;
+const PART_EAR_L = 3;
+const PART_EAR_R = 4;
+const PART_LEG   = 8;  // 8..11
+const PART_TIP   = 12; // 12..15
+const PART_TAIL  = 16; // 16..38
+
+const MODEL_W = 216, MODEL_H = 200;
+const MODEL_X0 = 108, MODEL_Y0 = 142;
+const OUTLINE_R_MODEL = 2.65; // Crisp kawaii sticker outline (~3.8% of head width)
+const CREASE_R_MODEL  = 1.85; // Outward-cast interior overlap crease (aligns colinearly with outer outline!)
+const SOFTEN_R_MODEL  = 1.75; // Plush morphological inner-corner rounding
+
+classImplicitSurfaceCache: {
+  // Pre-created supersampled surface buffers (density 1 for tiny icons, 2 for normal, 3 for zoom/HiDPI)
+}
+const surfacePool = new Map();
+
+function getSurface(samples) {
+  let s = surfacePool.get(samples);
+  if (s) return s;
+  const w = MODEL_W * samples;
+  const h = MODEL_H * samples;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx2d = canvas.getContext('2d');
+  const imgData = ctx2d.createImageData(w, h);
+  const pix32 = new Uint32Array(imgData.data.buffer);
+  const depth = new Float32Array(w * h);
+  const parts = new Uint8Array(w * h);
+  const integral = new Int32Array(w * h);
+  const outAlpha = new Uint8Array(w * h);
+  const creaseAlpha = new Uint8Array(w * h);
+
+  const outR = OUTLINE_R_MODEL * samples;
+  const kRad = ceil(outR + 0.75);
+  const kSide = 2 * kRad + 1;
+  const kernel = new Uint8Array(kSide * kSide);
+  const kOffsets = [];
+  for (let dy = -kRad; dy <= kRad; dy++) {
+    for (let dx = -kRad; dx <= kRad; dx++) {
+      const dist = hypot(dx, dy);
+      const a = clamp(outR + 0.5 - dist, 0, 1);
+      const av = (a * 255 + 0.5) | 0;
+      kernel[(dy + kRad) * kSide + (dx + kRad)] = av;
+      if (av > 0) kOffsets.push(dy * w + dx, av);
+    }
+  }
+
+  // Precomputed outward Euclidean disk kernel up to OUTLINE_R_MODEL so Y-junctions fillet smoothly from 2.65 -> 1.85!
+  const cRad = ceil(OUTLINE_R_MODEL * samples + 0.75);
+  const cOffsets = [];
+  for (let dy = -cRad; dy <= cRad; dy++) {
+    for (let dx = -cRad; dx <= cRad; dx++) {
+      const distModel = hypot(dx, dy) / samples;
+      if (distModel <= OUTLINE_R_MODEL + 0.6 / samples) {
+        cOffsets.push(dy * w + dx, (distModel * 256 + 0.5) | 0);
+      }
+    }
+  }
+
+  const softD = max(1, round(SOFTEN_R_MODEL * samples));
+  s = {
+    samples, w, h, canvas, ctx2d, imgData, pix32, depth, parts, integral, outAlpha, creaseAlpha,
+    kRad, kOffsets: new Int32Array(kOffsets), cOffsets: new Int32Array(cOffsets), softD,
+    dirtyX0: 0, dirtyX1: -1, dirtyY0: 0, dirtyY1: -1,
+    xMin: w, xMax: 0, yMin: h, yMax: 0
+  };
+  surfacePool.set(samples, s);
+  return s;
+}
+
+function clearSurface(s) {
+  const {w, h, parts, pix32, outAlpha, creaseAlpha} = s;
+  if (s.dirtyX1 >= s.dirtyX0 && s.dirtyY1 >= s.dirtyY0) {
+    const x0 = max(0, s.dirtyX0), x1 = min(w - 1, s.dirtyX1);
+    const y0 = max(0, s.dirtyY0), y1 = min(h - 1, s.dirtyY1);
+    for (let y = y0; y <= y1; y++) {
+      const a = y * w + x0, b = y * w + x1 + 1;
+      parts.fill(0, a, b);
+      pix32.fill(0, a, b);
+      outAlpha.fill(0, a, b);
+      creaseAlpha.fill(0, a, b);
+    }
+  }
+  s.xMin = w; s.yMin = h; s.xMax = 0; s.yMax = 0;
+}
+
+function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fuseMode) {
+  const {samples, w, h, kRad, softD, parts, depth} = s;
+  const margin = kRad + softD + 3;
+  const cx = (center.x + MODEL_X0) * samples - 0.5;
+  const cy = (center.y + MODEL_Y0) * samples - 0.5;
+  const radPx = r * samples;
+  const x0 = max(margin, (cx - radPx) | 0);
+  const x1 = min(w - margin - 1, (cx + radPx + 1) | 0);
+  const y0 = max(margin, (cy - radPx) | 0);
+  const y1 = min(h - margin - 1, (cy + radPx + 1) | 0);
+  if (x0 > x1 || y0 > y1) return;
+  if (x0 < s.xMin) s.xMin = x0;
+  if (x1 > s.xMax) s.xMax = x1;
+  if (y0 < s.yMin) s.yMin = y0;
+  if (y1 > s.yMax) s.yMax = y1;
+
+  const k = 1 / samples;
+  const rZ = sqrt(zz);
+  const cz = center.z;
+  const inv2xx = 0.5 / xx;
+  const fourXX = 4 * xx;
+
+  if (fuseMode === 0) {
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y - cy) * k;
+      const line = 1 - yy * dy * dy;
+      const skew = dy * xy;
+      const disc = skew * skew + fourXX * line;
+      if (disc <= 0) continue;
+      const half = sqrt(disc) * inv2xx;
+      const mid = -skew * inv2xx;
+      let rx0 = ceil(cx + (mid - half) * samples);
+      let rx1 = floor(cx + (mid + half) * samples);
+      if (rx0 < x0) rx0 = x0;
+      if (rx1 > x1) rx1 = x1;
+      if (rx0 > rx1) continue;
+
+      const z0 = cz + dy * zy;
+      let idx = y * w + rx0;
+      let dx = (rx0 - cx) * k;
+      for (let x = rx0; x <= rx1; x++, dx += k, idx++) {
+        const inside = line - dx * (xx * dx + skew);
+        if (inside <= 0) continue;
+        const zBase = z0 + dx * zx;
+        const old = parts[idx];
+        if (old !== 0 && zBase + rZ <= depth[idx]) continue;
+        const z = zBase + sqrt(inside * zz);
+        if (old !== 0 && z <= depth[idx]) continue;
+        parts[idx] = part;
+        depth[idx] = z;
+      }
+    }
+  } else {
+    // fuseMode 1: Trunk <-> Leg Smooth-Max socket fusion (fuseK = 6.8)
+    // fuseMode 2: Skull <-> Skull Smooth-Max daifuku cheek-crown fusion (fuseK = 5.4)
+    const fuseK = fuseMode === 2 ? 8.2 : 6.8;
+    const invFuseK = 1 / fuseK;
+    const isTrunk = part === PART_TRUNK;
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y - cy) * k;
+      const line = 1 - yy * dy * dy;
+      const skew = dy * xy;
+      const disc = skew * skew + fourXX * line;
+      if (disc <= 0) continue;
+      const half = sqrt(disc) * inv2xx;
+      const mid = -skew * inv2xx;
+      let rx0 = ceil(cx + (mid - half) * samples);
+      let rx1 = floor(cx + (mid + half) * samples);
+      if (rx0 < x0) rx0 = x0;
+      if (rx1 > x1) rx1 = x1;
+      if (rx0 > rx1) continue;
+
+      const z0 = cz + dy * zy;
+      let idx = y * w + rx0;
+      let dx = (rx0 - cx) * k;
+      for (let x = rx0; x <= rx1; x++, dx += k, idx++) {
+        const inside = line - dx * (xx * dx + skew);
+        if (inside <= 0) continue;
+        const zBase = z0 + dx * zx;
+        const old = parts[idx];
+        if (old !== 0) {
+          const zOld = depth[idx];
+          const canFuse = fuseMode === 2
+            ? (old === PART_SKULL)
+            : (isTrunk ? (old >= PART_LEG && old < PART_TIP) : (old === PART_TRUNK));
+          if (zBase + rZ <= (canFuse ? zOld - fuseK : zOld)) continue;
+          const z = zBase + sqrt(inside * zz);
+          if (canFuse) {
+            const diff = z - zOld;
+            const adiff = diff < 0 ? -diff : diff;
+            if (adiff < fuseK) {
+              const f = (fuseK - adiff) * invFuseK;
+              depth[idx] = (diff > 0 ? z : zOld) + f * f * (fuseK * 0.25);
+              if (diff > 0) parts[idx] = part;
+              continue;
+            }
+          }
+          if (z <= zOld) continue;
+          parts[idx] = part;
+          depth[idx] = z;
+        } else {
+          parts[idx] = part;
+          depth[idx] = zBase + sqrt(inside * zz);
+        }
+      }
+    }
+  }
+}
+
+function addBall(s, center, r, part, fuseMode = 0) {
+  const k = r * r;
+  rasterSpan(s, center, r, part, 1 / k, 1 / k, 0, 0, 0, k, fuseMode);
+}
+
+function addOval(s, center, axes, a, b, c, part, fuseMode = 0) {
+  const ia = 1 / a, ib = 1 / b, ic = 1 / c;
+  const ux = axes.side.x * ia, uy = axes.side.y * ia, uz = axes.side.z * ia;
+  const vx = axes.up.x   * ib, vy = axes.up.y   * ib, vz = axes.up.z   * ib;
+  const qx = axes.nose.x * ic, qy = axes.nose.y * ic, qz = axes.nose.z * ic;
+  const xx = ux * ux + vx * vx + qx * qx;
+  const yy = uy * uy + vy * vy + qy * qy;
+  const zz = uz * uz + vz * vz + qz * qz;
+  const izz = 1 / zz;
+  const xy = ux * uy + vx * vy + qx * qy;
+  const xz = ux * uz + vx * vz + qx * qz;
+  const yz = uy * uz + vy * vz + qy * qz;
+  rasterSpan(
+    s, center, max(a, b, c), part,
+    xx - xz * xz * izz,
+    yy - yz * yz * izz,
+    2 * (xy - xz * yz * izz),
+    -xz * izz, -yz * izz, izz,
+    fuseMode
+  );
+}
+
+// Floor-flattening plush sphere ("mochi resting on table" effect for sit/loaf/sleep!)
+function addPlushRound(s, rig, center, r, part) {
+  const y = dot3(center, CAM_AXES.up) - rig.pose.root.y;
+  if (y < r - 0.3 && part < PART_TAIL) {
+    const f = clamp(y / r, 0.28, 1);
+    const rw = r * pow(f, 0.24);
+    addOval(s, center, CAM_AXES, rw, r * f, rw, part, 0);
+  } else {
+    addBall(s, center, r, part, 0);
+  }
+}
+
+function buildCatSurface(s, rig) {
+  const p = rig.pose;
+  const stand = rig.stand;
+
+  // 1. Tail (slender at base 2.85 -> softly plump rounded tip 3.45, matching character sheet)
+  for (let i = 0; i <= TAIL_SEGS; i++) {
+    const u = i / TAIL_SEGS;
+    const r = mix(2.85, 3.45, pow(u, 0.65));
+    addBall(s, rig.tail[i], r, PART_TAIL + i, 0);
+  }
+
+  // 2. Plump mochi torso & smooth neck bridge
+  const wScale = clamp(pow(26.5 / rig.spanLen, 0.24), 0.94, 1.14);
+  const ha = (15.2 + 4.4 * stand) * wScale;
+  const waist = (15.0 + 4.4 * stand + 1.8 * rig.rolled) * wScale;
+  const shoulder = (14.4 + 1.4 * stand) * wScale;
+  const ctrl = add3(mul3(rig.spine, 2), lerp3(rig.hips, rig.chest, 0.5), -1);
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    const r = mix(mix(ha, waist, t), mix(waist, shoulder, t), t);
+    addPlushRound(s, rig, bez3(rig.hips, ctrl, rig.chest, t), r, PART_TRUNK);
+  }
+  const neckCtrl = add3(lerp3(rig.chest, rig.head, 0.44), xfAxes(rig.bodyAxes, rig.forward), 2.5);
+  for (let i = 1; i < 14; i++) {
+    const t = i / 14;
+    addPlushRound(s, rig, bez3(rig.chest, neckCtrl, rig.head, t), mix(shoulder, 11.8 + 1.2 * stand, sqrt(t)), PART_TRUNK);
+  }
+
+  // 3. Four short chubby limbs + rounded pill paws (slenderer in front when seated so cream pear hips frame them!)
+  const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
+  for (let i = 0; i < 4; i++) {
+    const isFront = i < 2;
+    const slim = isFront ? sitSlim : 1;
+    const anchor = isFront ? rig.chest : rig.hips;
+    const a = lerp3(rig.mounts[i], anchor, 0.24);
+    const b = rig.paws[i];
+    const hinge = rig.knees[i];
+    const rThigh = (isFront ? 9.8 + 0.6 * stand : 11.2 + 1.4 * stand) * slim;
+    const rElbow = (isFront ? 6.3 : 7.1 + 0.8 * stand) * slim;
+    const steps = max(14, (len3(sub3(b, a)) * 0.85) | 0);
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps;
+      const r = mix(mix(rThigh, rElbow, t), mix(rElbow, 4.9 * slim, t), t);
+      addPlushRound(s, rig, bez3(a, hinge, b, t), r, PART_LEG + i);
+    }
+    addOval(s, rig.pawCenters[i], rig.pawAxes[i], 5.1 * slim, 4.5 * slim, 6.5 * slim, PART_TIP + i, 0);
+  }
+
+  // 4. Seated / Loaf haunch spread (wide cream flat-bottomed pear haunches framing the neat central front paws!)
+  const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
+  if (sitAmt > 0.02) {
+    for (const side of [1, -1]) {
+      const hMid = add3(add3(add3(rig.hips, rig.bodyAxes.side, side * 11.4 * sitAmt), CAM_AXES.up, -3.5 * sitAmt), rig.bodyAxes.nose, 3.5 * sitAmt);
+      addPlushRound(s, rig, hMid, 12.2 * sitAmt, PART_TRUNK);
+      const hLow = add3(add3(add3(rig.hips, rig.bodyAxes.side, side * 13.2 * sitAmt), CAM_AXES.up, -7.8 * sitAmt), rig.bodyAxes.nose, 5.5 * sitAmt);
+      addPlushRound(s, rig, hLow, 9.8 * sitAmt, PART_TRUNK);
+    }
+  }
+
+  // 5. Smooth, plump horizontal mochi head (eliminates temple pinch!)
+  const hs = rig.headSize;
+  const crownC = add3(rig.head, rig.faceAxes.up, 0.9 * hs);
+  const cheekC = add3(add3(rig.head, rig.faceAxes.up, -1.8 * hs), rig.faceAxes.nose, 0.5 * hs);
+  addOval(s, crownC, rig.faceAxes, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, 2);
+  addOval(s, cheekC, rig.faceAxes, 23.6 * hs, 15.4 * hs, 19.8 * hs, PART_SKULL, 2);
+
+  // 6. Plump 3D rounded-triangle ears angled 34° outward so inner-ear triangle reads cleanly in BOTH 0° front and 90° profile!
+  const earFrames = [null, null];
+  const earBases  = [null, null];
+  for (const [sign, partId, idx] of [[1, PART_EAR_L, 0], [-1, PART_EAR_R, 1]]) {
+    const ep = sign > 0 ? p.earL : p.earR;
+    const fold = ep.pitch || 0;
+    const splay = (ep.splay || 0) + 0.18;
+    const es = hs * 0.96;
+    const eAxes = turnAxes(rig.faceAxes, sign * 34 * DEG, fold, -splay * sign);
+    earFrames[idx] = eAxes;
+    earBases[idx] = add3(rig.head, mul3(xfAxesXYZ(rig.faceAxes, 12.2 * sign, 13.4, -0.6), es));
+    for (let n = 0; n <= 16; n++) {
+      const u = n / 16;
+      const height = 15.2 * (1 - u);
+      const fan = 1 - pow(1 - u, 1.55);
+      const radW = es * (2.2 + 7.0 * pow(fan, 0.85));
+      const lx = 13.4 - fan * 1.3 + height * sin(splay);
+      const ly = 13.4 + height * cos(splay) * cos(fold);
+      const lz = -0.6 - height * sin(fold);
+      const origin = add3(rig.head, mul3(xfAxesXYZ(rig.faceAxes, lx * sign, ly, lz), es));
+      addOval(s, origin, eAxes, radW, (2.2 + fan * 2.3) * es, (2.5 + 4.3 * fan) * es, partId, 0);
+    }
+  }
+  rig.earFrames = earFrames;
+  rig.earBases  = earBases;
+}
+
+// Integral-image morphological corner rounding (rounds ear roots, cheeks & tucked paws at model scale)
+function softenSurface(s) {
+  const {w, softD: d, parts, depth, integral} = s;
+  const left = s.xMin - d - 1, right = s.xMax + d;
+  const top = s.yMin - d - 1, bottom = s.yMax + d;
+  const fullArea = (2 * d + 1) * (2 * d + 1);
+  const low = (0.468 * fullArea) | 0;
+  const up = w * (d + 1), down = w * d;
+
+  const topOff = top * w;
+  for (let x = left; x <= right; x++) integral[topOff + x] = 0;
+  for (let y = top + 1; y <= bottom; y++) {
+    let sum = 0;
+    const rowOff = y * w;
+    const prevOff = rowOff - w;
+    integral[rowOff + left] = 0;
+    for (let x = left + 1; x <= right; x++) {
+      if (parts[rowOff + x] !== 0) sum++;
+      integral[rowOff + x] = sum + integral[prevOff + x];
+    }
+  }
+
+  for (let y = s.yMin; y <= s.yMax; y++) {
+    const row = y * w;
+    for (let x = s.xMin, i = row + s.xMin; x <= s.xMax; x++, i++) {
+      const score = integral[i + down + d] - integral[i + down - d - 1] - integral[i - up + d] + integral[i - up - d - 1];
+      if (score === fullArea && parts[i] !== 0) continue;
+      if (score < low) { parts[i] = 0; continue; }
+      if (parts[i] !== 0) continue;
+      for (let n = 1; n <= d; n++) {
+        const j = parts[i + n] !== 0 ? i + n
+                : parts[i + w * n] !== 0 ? i + w * n
+                : parts[i - n] !== 0 ? i - n
+                : i - w * n;
+        if (parts[j] === 0) continue;
+        parts[i] = parts[j];
+        depth[i] = depth[j];
+        break;
+      }
+    }
+  }
+}
+
+// Selective 3D depth-jump interior crease weight:
+// Reproduces the exact hand-drawn line law of the 12-pose character sheet!
+// - Smooth shoulder/hip/neck transitions (small dz) -> ZERO line!
+// - Head overlapping torso in sit/loaf/sleep, front legs in front of haunches, wrapped tail -> crisp #2E231D line!
+function creaseWeight(id, nb, dz) {
+  if (nb === 0 || id === nb) return 0;
+  if (id === PART_EAR_L || id === PART_EAR_R || nb === PART_EAR_L || nb === PART_EAR_R) return 0;
+  if (id >= PART_TAIL && nb >= PART_TAIL) return 0;
+  const idIsLeg = id >= PART_LEG && id < PART_TAIL;
+  const nbIsLeg = nb >= PART_LEG && nb < PART_TAIL;
+  if (idIsLeg && nbIsLeg && ((id - PART_LEG) & 3) === ((nb - PART_LEG) & 3)) return 0;
+  if (id === PART_SKULL) return ramp(dz, 5.8, 9.2);
+  if (id >= PART_LEG && id < PART_TIP && nb === PART_TRUNK) return ramp(dz, 11.8, 15.8);
+  if (id >= PART_TIP && id < PART_TAIL && nb === PART_TRUNK) return ramp(dz, 8.2, 11.8);
+  return ramp(dz, 5.0, 8.4);
+}
+
+function samePlushGroup(a, b) {
+  if (a === b) return true;
+  if (a >= PART_TAIL && b >= PART_TAIL) return true;
+  const aBody = a === PART_TRUNK || (a >= PART_LEG && a < PART_TAIL);
+  const bBody = b === PART_TRUNK || (b >= PART_LEG && b < PART_TAIL);
+  return aBody && bBody;
+}
+
+// 3D plush surface shader + outward-cast interior creases + matte black plastic bean eyes
+function shadeSurfaceAndOutline(s, rig) {
+  const {samples, w, h, parts, depth, outAlpha, creaseAlpha, pix32, kOffsets, cOffsets, kRad, softD} = s;
+  const k = 1 / samples;
+  const p = rig.pose;
+  const face = rig.faceAxes;
+  const invHS = 1 / rig.headSize;
+  const head = rig.head;
+
+  // Eye & facial expression parameters
+  const lookX = clamp(p.eyes.lookX || 0, -1, 1) * 1.1;
+  const lookY = clamp(p.eyes.lookY || 0, -1, 1) * 0.9;
+  const open = clamp(p.eyes.open == null ? 1 : p.eyes.open, 0, 1.15);
+  const happy = clamp(p.eyes.happy || 0, 0, 1);
+  const dizzy = clamp(p.eyes.dizzy || 0, 0, 1);
+  const mOpen = clamp(p.mouth.open || 0, 0, 1);
+  const blush = clamp(p.mouth.blush || 0, 0, 1);
+
+  const legSole = [0, 1, 2, 3].map(i => -rig.pawAxes[i].up.z);
+  // Upward limb axis per leg (from pawCenter -> hip/shoulder mount) so sock gradient never clips front toe tips!
+  const legUp = [0, 1, 2, 3].map(i => nrm3(sub3(rig.mounts[i], rig.pawCenters[i]), CAM_AXES.up));
+  const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
+  // Precomputed airbrushed tail segment gradient (warm cocoa root -> deep seal-chocolate tip)
+  const tailCols = new Uint32Array(TAIL_SEGS + 1);
+  for (let i = 0; i <= TAIL_SEGS; i++) {
+    tailCols[i] = blend32(COL_TAIL_ROOT, COL_POINT, smoothstep(0.0, 0.52, i / TAIL_SEGS));
+  }
+  const bodyFwd = xfAxes(rig.bodyAxes, rig.forward);
+  const bodyBack = xfAxes(rig.bodyAxes, rig.back);
+  const invSpan = 1 / max(10, rig.spanLen);
+
+  const gap = max(1, round(1.35 * samples));
+  const gapW = gap * w;
+  const nStep = max(2, round(2.2 * samples));
+  const nStepW = nStep * w;
+  const invStepModel = samples / nStep;
+  const aa = 0.65 * k; // 1-subpixel analytical anti-alias width in model units
+
+  // Pass A1: Stamp exact Euclidean anti-aliased outer outline first (also records silhouette proximity in outAlpha!)
+  const y0 = s.yMin, y1 = s.yMax, x0 = s.xMin, x1 = s.xMax;
+  const kLen = kOffsets.length;
+  const cLen = cOffsets.length;
+  const inv256 = 1 / 256;
+  for (let y = y0; y <= y1; y++) {
+    const row = y * w;
+    for (let x = x0, idx = row + x0; x <= x1; x++, idx++) {
+      if (parts[idx] === 0) continue;
+      if (parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0) {
+        for (let m = 0; m < kLen; m += 2) {
+          const dst = idx + kOffsets[m];
+          const av = kOffsets[m + 1];
+          if (av > outAlpha[dst]) outAlpha[dst] = av;
+        }
+      }
+    }
+  }
+
+  // Pass A2: Stamp outward-cast foreground->background interior creases onto occluded background pixels!
+  // Uses outAlpha[dst] to fillet stroke width smoothly from OUTLINE_R_MODEL (2.65) at Y-junctions into CREASE_R_MODEL (1.80)!
+  for (let y = y0; y <= y1; y++) {
+    const row = y * w;
+    for (let x = x0, idx = row + x0; x <= x1; x++, idx++) {
+      const id = parts[idx];
+      if (id === 0 || id === PART_TRUNK || id === PART_EAR_L || id === PART_EAR_R) continue;
+      const pL = parts[idx - 1], pR = parts[idx + 1], pU = parts[idx - w], pD = parts[idx + w];
+      if (pL === id && pR === id && pU === id && pD === id) continue;
+      const qz = depth[idx];
+      let cw = 0, t;
+      if (pL !== 0 && pL !== id) { t = creaseWeight(id, pL, qz - depth[idx - 1]); if (t > cw) cw = t; }
+      if (pR !== 0 && pR !== id) { t = creaseWeight(id, pR, qz - depth[idx + 1]); if (t > cw) cw = t; }
+      if (pU !== 0 && pU !== id) { t = creaseWeight(id, pU, qz - depth[idx - w]); if (t > cw) cw = t; }
+      if (pD !== 0 && pD !== id) { t = creaseWeight(id, pD, qz - depth[idx + w]); if (t > cw) cw = t; }
+      if (cw <= 0.02) continue;
+      const baseR = 1.80 * (0.48 + 0.52 * cw);
+      for (let m = 0; m < cLen; m += 2) {
+        const dst = idx + cOffsets[m];
+        const dp = parts[dst];
+        if (dp === 0 || dp === id) continue;
+        const zDiff = qz - depth[dst];
+        if (zDiff <= 1.0) continue;
+        const bgFade = smoothstep(1.0, 3.0, zDiff);
+        const edgeProx = outAlpha[dst] * (1 / 255);
+        const rLocal = mix(baseR, OUTLINE_R_MODEL, edgeProx * cw);
+        const distM = cOffsets[m + 1] * inv256;
+        const a = clamp((rLocal - distM) * samples + 0.5, 0, 1) * mix(cw, 1, edgeProx * cw) * bgFade;
+        if (a > 0.01) {
+          const av = (a * 255 + 0.5) | 0;
+          if (av > creaseAlpha[dst]) creaseAlpha[dst] = av;
+        }
+      }
+    }
+  }
+
+  // Write outer outline pixels into bounding box expanded by kRad
+  const ox0 = max(1, x0 - kRad - 1), ox1 = min(w - 2, x1 + kRad + 1);
+  const oy0 = max(1, y0 - kRad - 1), oy1 = min(h - 2, y1 + kRad + 1);
+  const inkRGB = COL_INK & 0x00FFFFFF;
+  for (let y = oy0; y <= oy1; y++) {
+    const row = y * w;
+    for (let x = ox0, idx = row + ox0; x <= ox1; x++, idx++) {
+      const a = outAlpha[idx];
+      if (a > 0) pix32[idx] = ((a << 24) | inkRGB) >>> 0;
+    }
+  }
+
+  // Pass B: 3D plush velvet lighting + airbrushed Siamese gradient points + 3D sapphire-bean eyes + selective creases
+  for (let y = y0; y <= y1; y++) {
+    const qy = (y + 0.5) * k - MODEL_Y0;
+    const row = y * w;
+    let qx = (x0 + 0.5) * k - MODEL_X0;
+    for (let x = x0, idx = row + x0; x <= x1; x++, qx += k, idx++) {
+      const id = parts[idx];
+      if (id === 0) continue;
+      const qz = depth[idx];
+
+      // Reconstruct silky-smooth 3D plush surface normal within same plush group (prevents cross-part ghost shadow rings!)
+      const lOk = samePlushGroup(id, parts[idx - nStep])  && abs(depth[idx - nStep] - qz) < 6.5;
+      const rOk = samePlushGroup(id, parts[idx + nStep])  && abs(depth[idx + nStep] - qz) < 6.5;
+      const uOk = samePlushGroup(id, parts[idx - nStepW]) && abs(depth[idx - nStepW] - qz) < 6.5;
+      const dOk = samePlushGroup(id, parts[idx + nStepW]) && abs(depth[idx + nStepW] - qz) < 6.5;
+      const dzx = invStepModel * ((rOk ? depth[idx + nStep] - qz : 0) + (lOk ? qz - depth[idx - nStep] : 0)) / max(1, (rOk ? 1 : 0) + (lOk ? 1 : 0));
+      const dzy = invStepModel * ((dOk ? depth[idx + nStepW] - qz : 0) + (uOk ? qz - depth[idx - nStepW] : 0)) / max(1, (dOk ? 1 : 0) + (uOk ? 1 : 0));
+      const invN = 1 / hypot(dzx, dzy, 1.0);
+      // Warm top-left-front studio key light + subtle plush velvet rim backlight
+      const dotNL = (0.26 * dzx + 0.63 * dzy + 0.73) * invN;
+      const shade = dotNL - 0.56;
+      const rim = pow(clamp(1 - invN, 0, 1), 2.1) * clamp(0.25 + 0.85 * dotNL, 0, 1) * 0.22;
+
+      let col = COL_FUR;
+      let skipVelvet = false;
+
+      if (id === PART_TRUNK) {
+        // Soft airbrushed toasted-cream Siamese saddle across the upper mid-back
+        const rx = qx - rig.hips.x, ry = qy - rig.hips.y, rz = qz - rig.hips.z;
+        const uAlong = (rx * bodyFwd.x + ry * bodyFwd.y + rz * bodyFwd.z) * invSpan;
+        const hBack  = rx * bodyBack.x + ry * bodyBack.y + rz * bodyBack.z;
+        const saddle = smoothstep(-4.0, 13.5, hBack) * smoothstep(1.12, 0.28, uAlong) * smoothstep(-0.22, 0.22, uAlong);
+        col = saddle > 0.01 ? blend32(COL_FUR, COL_SADDLE, saddle * 0.42) : COL_FUR;
+      } else if (id >= PART_TAIL) {
+        col = tailCols[min(TAIL_SEGS, id - PART_TAIL)];
+      } else if (id === PART_EAR_L || id === PART_EAR_R) {
+        // Airbrushed chocolate ear (warming softly near skull root) + soft rose-taupe airbrushed inner ear
+        const eIdx = id === PART_EAR_L ? 0 : 1;
+        const eAxes = rig.earFrames[eIdx];
+        const eBase = rig.earBases[eIdx];
+        const sign = id === PART_EAR_L ? 1 : -1;
+        const dx = (qx - eBase.x) * invHS, dy = (qy - eBase.y) * invHS, dz = (qz - eBase.z) * invHS;
+        const ex = (dx * eAxes.side.x + dy * eAxes.side.y + dz * eAxes.side.z) * sign;
+        const ey = (dx * eAxes.up.x   + dy * eAxes.up.y   + dz * eAxes.up.z);
+        const ez = (dx * eAxes.nose.x + dy * eAxes.nose.y + dz * eAxes.nose.z);
+        col = blend32(COL_TAIL_ROOT, COL_POINT, smoothstep(-1.2, 5.2, ey));
+        if (ez > 0.20 && ey > 0.6 && ey < 13.0) {
+          const v = (12.6 - ey) / 11.2;
+          if (v > 0 && v < 1.05) {
+            const centerEx = 0.3 - 0.5 * v;
+            const halfW = 4.0 * pow(clamp(v, 0, 1), 0.78);
+            const dEdge = min(halfW - abs(ex - centerEx), (1.0 - v) * 6.2, v * 7.2);
+            const fIn = smoothstep(-0.35, 0.55, dEdge) * smoothstep(0.15, 1.05, ez);
+            if (fIn > 0.01) {
+              const innerWarm = smoothstep(0.4, 2.3, dEdge) * smoothstep(0.15, 0.85, v);
+              const inCol = blend32(COL_EARIN, COL_EARIN_WARM, innerWarm * 0.58);
+              col = blend32(col, inCol, fIn);
+            }
+          }
+        }
+      } else if (id === PART_SKULL) {
+        // Transform surface point into 3D head-local space (tx, ty, tz)
+        const dx = (qx - head.x) * invHS, dy = (qy - head.y) * invHS, dz = (qz - head.z) * invHS;
+        const tx = dx * face.side.x + dy * face.side.y + dz * face.side.z;
+        const ty = dx * face.up.x   + dy * face.up.y   + dz * face.up.z;
+        const tz = dx * face.nose.x + dy * face.nose.y + dz * face.nose.z;
+
+        const sideView = 1 - smoothstep(0.08, 0.72, abs(face.nose.z));
+
+        // 1. Two-stage airbrushed Siamese face mask (soft milk-tea outer feather -> warm cocoa -> deep seal muzzle core)
+        if (tz > 0.6) {
+          const tym = ty + 0.9;
+          const rxMask = mix(17.2, 90.0, sideView * sideView);
+          const tzm = max(0, 14.2 - tz);
+          const rMask = hypot(tx / rxMask, tym / 12.2, tzm / 11.6);
+          const fHalo = smoothstep(1.26, 0.84, rMask) * smoothstep(0.6, 3.2, tz);
+          if (fHalo > 0.005) {
+            col = blend32(COL_FUR, COL_AIRBRUSH, fHalo * 0.82);
+            const fCore = smoothstep(1.06, 0.76, rMask);
+            col = blend32(col, COL_MASK, fCore);
+            const rSnout = hypot(tx / mix(10.5, 45.0, sideView * sideView), (ty + 1.8) / 7.6, max(0, 15.6 - tz) / 8.5);
+            const fDeep = smoothstep(1.15, 0.32, rSnout) * fCore;
+            if (fDeep > 0.01) col = blend32(col, COL_MASK_DEEP, fDeep * 0.52);
+          }
+        }
+
+        // Apply 3D plush velvet lighting to skull & mask BEFORE painting glossy 3D eyes & crisp mouth!
+        col = velvet32(col, shade, rim);
+        skipVelvet = true;
+
+        if (tz > 2.8) {
+          const ax = abs(tx);
+
+          // 2. Subtle airbrushed rosy cheek warmth (gently visible normally, brighter when petted/happy!)
+          const cheekAmt = 0.16 + blush * 0.56;
+          if (ty < -0.6 && ty > -7.6 && ax > 8.0 && ax < 19.2) {
+            const dB = hypot((ax - 12.8) / 3.2, (ty + 3.7) / 1.9);
+            if (dB < 1) {
+              const fB = (1 - dB * dB);
+              col = blend32(col, COL_BLUSH, cheekAmt * fB * fB);
+            }
+          }
+
+          // 3. Matte Frosted Black Plastic Bean Eyes (黑色磨砂塑料小豆眼):
+          // No gemstone blue iris, no wet glass white catchlight — pure matte black bead with soft diffused 3D dome sheen!
+          const eyeSide = tx >= 0 ? 1 : -1;
+          const ex0 = eyeSide * mix(8.8, 17.6, sideView) + lookX;
+          const ey0 = -0.4 + lookY;
+          const ez0 = 19.7 * sqrt(max(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
+          const eTanX = nrm3(V3(ez0, 0, -ex0 * (19.7 / 23.4)));
+          const dtx = tx - ex0, dty = ty - ey0, dtz = tz - ez0;
+          const u = dtx * eTanX.x + dtz * eTanX.z;
+          const v = dty;
+          if (abs(u) < 4.6 && abs(v) < 4.6) {
+            if (dizzy > 0.25) {
+              const d = hypot(u, v);
+              if (d < 3.2) {
+                const wave = cos(atan2(v, u) * eyeSide - d * 2.8 + (p.eyes.phase || 0) * TAU);
+                const fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, d);
+                if (fE > 0.02) col = blend32(col, COL_EYE, fE);
+              }
+            } else if (open < 0.30 || happy > 0.72) {
+              const dirSign = happy > 0.45 ? 1 : -1;
+              const spanW = 2.75;
+              if (abs(u) < spanW + aa) {
+                const un = clamp(u / spanW, -1, 1);
+                const arcY = dirSign * (0.80 - 1.42 * un * un);
+                const dArc = hypot(max(0, abs(u) - spanW), v - arcY);
+                const fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
+                if (fE > 0.02) col = blend32(col, COL_EYE, fE);
+              }
+            } else {
+              const rEye = 2.45;
+              const openK = clamp(open, 0.35, 1.08);
+              const ry = rEye * openK;
+              const nu = u / rEye, nv = v / ry;
+              const rNorm = hypot(nu, nv);
+              const aaN = aa / rEye;
+              if (rNorm < 1.0 + aaN * 1.3) {
+                const fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
+                const nzEye = sqrt(max(0, 1 - min(1, rNorm * rNorm)));
+                // Broad top-left-front studio light across matte spherical plastic dome
+                const ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0, 1);
+                const rimDark = smoothstep(0.72, 0.98, rNorm);
+                let eCol = blend32(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1 - rimDark * 0.7));
+                // Soft diffused frosted-plastic broad lobe (no sharp specular dot!)
+                const matteSheen = pow(ndotl, 4.0) * smoothstep(0.95, 0.48, rNorm);
+                if (matteSheen > 0.01) {
+                  eCol = blend32(eCol, COL_EYE_MATTE, matteSheen * 0.86);
+                }
+                if (rimDark > 0.02) {
+                  eCol = blend32(eCol, COL_EYE_RIM, rimDark * 0.65);
+                }
+                if (fE > 0.01) col = blend32(col, eCol, fE);
+              }
+            }
+          }
+
+          // 4. High-set tiny oval nose & compact ':3' ('w') mouth
+          const maxMouthX = mix(5.2, 9.2, sideView);
+          if (ax < maxMouthX && ty < 0.2 && ty > -8.0 && tz > 12.0) {
+            if (mOpen > 0.12) {
+              const my = (ty + 4.1) / (1.8 * mOpen + 0.3);
+              const mx = tx / 2.1;
+              const dM = hypot(mx, my);
+              if (dM < 1.0 + aa * 0.4) {
+                const fM = smoothstep(1.0 + aa * 0.35, 1.0 - aa * 0.35, dM);
+                col = blend32(col, COL_PINK, fM);
+                const dRim = abs(dM - 1.0);
+                const fR = smoothstep(0.32 + aa * 0.2, 0.32 - aa * 0.2, dRim);
+                col = blend32(col, COL_EYE, fR);
+              }
+            }
+            const wScale = mix(1.0, 1.55, sideView);
+            const cxW = 1.48 * wScale, cyW = -2.05, rW = 1.48 * wScale;
+            const dxW = ax - cxW, dyW = ty - cyW;
+            if (dyW <= 0.35 && ax < cxW + rW + 0.8) {
+              const radW = hypot(dxW, min(0, dyW));
+              const dStroke = abs(radW - rW);
+              const capEnd = dyW > 0 ? hypot(dxW - rW, dyW) : 99;
+              const dMouth = dyW <= 0 ? dStroke : min(capEnd, ax < 0.55 ? hypot(ax, dyW) : 99);
+              const fW = smoothstep(0.58 + aa, 0.58 - aa, dMouth);
+              if (fW > 0.02) col = blend32(col, COL_EYE, fW);
+            }
+            const dNose = hypot(tx / (1.22 * wScale), (ty + 1.55) / 0.85);
+            const fN = smoothstep(1.0 + aa * 0.7, 1.0 - aa * 0.7, dNose);
+            if (fN > 0.02) col = blend32(col, COL_EYE, fN);
+          }
+        }
+      } else {
+        // Leg or Paw Tip: measure sock height UPWARD along the limb axis from pawCenter -> mount!
+        // Eliminates the spherical ankle-distance bug that previously left a bright cream spot on front toe tips!
+        const legIdx = (id - PART_LEG) & 3;
+        const pc = rig.pawCenters[legIdx];
+        const lu = legUp[legIdx];
+        const upDist = id >= PART_TIP
+          ? 0
+          : max(0, (qx - pc.x) * lu.x + (qy - pc.y) * lu.y + (qz - pc.z) * lu.z);
+        const sockCore = legIdx < 2 ? mix(4.6, 5.0, sitS) : mix(4.8, 3.2, sitS);
+        const sockFade = legIdx < 2 ? mix(10.8, 10.6, sitS) : mix(11.2, 7.6, sitS);
+        const fMid  = smoothstep(sockFade, sockCore, upDist);
+        const fDeep = smoothstep(sockCore + 2.4, sockCore - 0.8, upDist);
+        col = blend32(COL_FUR, COL_AIRBRUSH, fMid * 0.85);
+        col = blend32(col, COL_POINT, fDeep);
+
+        // Cute subtle paw pad + 3 toe beans when paw sole faces viewer (e.g. belly-up roll / paw raise)
+        if (id >= PART_TIP && legSole[legIdx] > 0.20) {
+          const pa = rig.pawAxes[legIdx];
+          const px = qx - pc.x, py = qy - pc.y, pz = qz - pc.z;
+          const ly = px * pa.up.x + py * pa.up.y + pz * pa.up.z;
+          if (ly < -0.75) {
+            const lx = px * pa.side.x + py * pa.side.y + pz * pa.side.z;
+            const lz = px * pa.nose.x + py * pa.nose.y + pz * pa.nose.z;
+            const mainP = (lx * lx) / 4.4 + ((lz + 0.5) * (lz + 0.5)) / 3.6;
+            const toeC  = (lx * lx) / 1.2 + ((lz - 2.9) * (lz - 2.9)) / 1.3;
+            const toeL  = ((lx - 2.1) * (lx - 2.1)) / 1.1 + ((lz - 1.9) * (lz - 1.9)) / 1.2;
+            const toeR  = ((lx + 2.1) * (lx + 2.1)) / 1.1 + ((lz - 1.9) * (lz - 1.9)) / 1.2;
+            const dPad  = min(mainP, toeC, toeL, toeR);
+            if (dPad < 1.08) {
+              const fPad = smoothstep(1.08, 0.82, dPad) * ramp(legSole[legIdx], 0.20, 0.52) * 0.88;
+              col = blend32(col, COL_PAD, fPad);
+            }
+          }
+        }
+      }
+
+      if (!skipVelvet) {
+        col = velvet32(col, shade, rim);
+      }
+
+      // Apply outward-cast 3D depth-jump interior crease onto occluded background pixels (#2E231D)
+      const ca = creaseAlpha[idx];
+      if (ca > 0) {
+        col = blend32(col, COL_INK, ca * (1 / 255));
+      }
+
+      // Smooth 1px inner-edge anti-aliasing against the dark outline ring behind the silhouette
+      const isEdge = parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0;
+      pix32[idx] = isEdge ? blend32(COL_INK, col, 0.65) : col;
+    }
+  }
+
+  const pad = kRad + softD + 3;
+  s.dirtyX0 = x0 - pad; s.dirtyX1 = x1 + pad;
+  s.dirtyY0 = y0 - pad; s.dirtyY1 = y1 + pad;
+}
+
+function drawGroundShadow(c, rig, pose) {
+  const sh = pose.shadow || {alpha: 1, scale: 1};
+  if (sh.alpha <= 0.02) return;
+  const a = rig.hips, b = rig.chest;
+  const la = dot3(a, CAM_AXES.up), lb = dot3(b, CAM_AXES.up);
+  const x1 = a.x + la * 0.14, y1 = SE * (dot3(a, CAM_AXES.nose) + la * 0.06);
+  const x2 = b.x + lb * 0.14, y2 = SE * (dot3(b, CAM_AXES.nose) + lb * 0.06);
+  const alt = max(0, min(la, lb) - 20);
+  const shrink = (sh.scale || 1) / (1 + alt * 0.012);
+  const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5 + 1.4;
+  const rx = (abs(x1 - x2) * 0.5 + 20.5 * shrink);
+  const ry = (abs(y1 - y2) * 0.5 + 7.4 * shrink);
+  const baseA = 0.105 * (sh.alpha || 1) * shrink;
+  c.save();
+  c.fillStyle = `rgba(48, 36, 30, ${baseA.toFixed(3)})`;
+  c.beginPath();
+  c.ellipse(cx, cy, max(4, rx), max(2, ry), 0, 0, TAU);
+  c.fill();
+  // Soft per-paw ground contact shadows for planted paws
+  c.fillStyle = `rgba(48, 36, 30, ${(baseA * 0.78).toFixed(3)})`;
+  for (let k = 0; k < 4; k++) {
+    const ft = rig.pawCenters[k];
+    const fh = dot3(ft, CAM_AXES.up) - pose.root.y;
+    if (fh > 12) continue;
+    const kw = 1 - clamp((fh - 3) / 9, 0, 1);
+    const fx = ft.x, fy = SE * dot3(ft, CAM_AXES.nose) + 0.8;
+    c.beginPath();
+    c.ellipse(fx, fy, 6.8 * kw, 2.7 * kw, 0, 0, TAU);
+    c.fill();
+  }
+  c.restore();
+}
+
+function drawFX(c, rig, pose) {
+  const fx = pose.fx;
+  const hx = rig.head.x, hy = rig.head.y;
+  if (fx.zzz > 0.04) {
+    c.save();
+    c.fillStyle = PAL.maskHex;
+    for (let i = 0; i < 3; i++) {
+      const t = frac((fx.phase || 0) + i / 3);
+      c.globalAlpha = fx.zzz * sin(PI * t);
+      c.font = `700 ${round(10 + 8 * t)}px "Trebuchet MS",sans-serif`;
+      c.fillText('Z', hx + 18 + 15 * t + sin(t * TAU) * 2.5, hy - 18 - 32 * t);
+    }
+    c.restore();
+  }
+  if (fx.meow > 0.04) {
+    c.save();
+    const pop = 0.88 + 0.12 * smoothstep(0, 0.35, fx.meow);
+    c.globalAlpha = clamp(fx.meow * 1.15);
+    c.translate(clamp(hx + 26, -65, 65), hy - 38);
+    c.scale(pop, pop);
+    c.fillStyle = '#FFFDF9';
+    c.strokeStyle = PAL.inkHex;
+    c.lineWidth = 2.0;
+    c.beginPath();
+    c.roundRect(-24, -12, 48, 24, 12);
+    c.fill(); c.stroke();
+    c.fillStyle = PAL.inkHex;
+    c.font = '700 12px "Microsoft YaHei",sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('喵～', 0, 0);
+    c.restore();
+  }
+  if (fx.hearts > 0.04) {
+    c.save();
+    for (let i = 0; i < 3; i++) {
+      const t = frac((fx.phase || 0) * 1.2 + i / 3);
+      const side = i === 0 ? -20 : i === 1 ? 22 : 12;
+      c.globalAlpha = fx.hearts * sin(PI * t);
+      c.fillStyle = i === 1 ? '#F0B85A' : '#F28B94';
+      c.font = `700 ${round(11 + 6 * sin(PI * t))}px sans-serif`;
+      c.fillText('♥', hx + side + sin(t * TAU + i) * 4, hy - 22 - 24 * t);
+    }
+    c.restore();
+  }
+  if (fx.stars > 0.04) {
+    c.save();
+    c.globalAlpha = fx.stars;
+    c.fillStyle = '#E8A442';
+    for (let i = 0; i < 4; i++) {
+      const a = (fx.phase || 0) * TAU * 2.4 + i * PI * 0.5;
+      c.font = '700 12px sans-serif';
+      c.fillText('✦', hx + cos(a) * 24 - 5, hy - 24 + sin(a) * 7.5);
+    }
+    c.restore();
+  }
+  for (const [val, leg] of [[fx.impactL, rig.legs.legFL], [fx.impactR, rig.legs.legFR]]) {
+    if (val > 0.04) {
+      const fp = leg.floor;
+      const spread = 1 - val;
+      c.save();
+      c.globalAlpha = clamp(val * 1.1) * 0.82;
+      c.strokeStyle = PAL.inkHex;
+      c.lineWidth = 2.0;
+      c.lineCap = 'round';
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 4 - 0.5) * 2.2 + PI * 0.5;
+        const r0 = 7 + spread * 6, r1 = r0 + 4.5 + 1.5 * val;
+        c.beginPath();
+        c.moveTo(fp.x + cos(ang) * r0, fp.y + sin(ang) * r0 * 0.45);
+        c.lineTo(fp.x + cos(ang) * r1, fp.y + sin(ang) * r1 * 0.45);
+        c.stroke();
+      }
+      c.restore();
+    }
+  }
+}
+
+function drawSkeletonOverlay(c, rig) {
+  const bone = (a, b, col = '#148aa3') => {
+    c.strokeStyle = col; c.lineWidth = 1.6;
+    c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+    c.fillStyle = '#ffe56e'; c.strokeStyle = col; c.lineWidth = 1.3;
+    c.beginPath(); c.arc(b.x, b.y, 2.6, 0, TAU); c.fill(); c.stroke();
+  };
+  bone(rig.pelvis, rig.spine);
+  bone(rig.spine, rig.chest);
+  bone(rig.chest, rig.neck);
+  bone(rig.neck, rig.head);
+  bone(rig.head, rig.earL.tip, '#d96b38');
+  bone(rig.head, rig.earR.tip, '#d96b38');
+  for (const name of ['legFL', 'legFR', 'legBL', 'legBR']) {
+    const l = rig.legs[name];
+    bone(l.hip, l.knee, '#148aa3');
+    bone(l.knee, l.paw, '#148aa3');
+    bone(l.paw, l.foot, '#148aa3');
+    c.fillStyle = (rig.footTargets[l.idx].y < 1.5) ? '#2ea86f' : '#e07b42';
+    c.beginPath(); c.arc(l.floor.x, l.floor.y, 2.4, 0, TAU); c.fill();
+  }
+  for (let i = 1; i < rig.tail.length; i++) bone(rig.tail[i - 1], rig.tail[i], '#9b59b6');
+}
+
+function renderCat(c, x, y, scale, pose, debug = false) {
+  const rig = solveRig(pose);
+  const dpr = min(window.devicePixelRatio || 1, 2);
+  const eff = scale * dpr;
+  const samples = eff < 1.05 ? 1 : (eff > 2.25 ? 3 : 2);
+  const s = getSurface(samples);
+
+  clearSurface(s);
+  buildCatSurface(s, rig);
+
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  drawGroundShadow(c, rig, pose);
+  c.restore();
+
+  if (s.xMin <= s.xMax && s.yMin <= s.yMax) {
+    softenSurface(s);
+    shadeSurfaceAndOutline(s, rig);
+
+    const pad = s.kRad + 2;
+    const left = max(0, floor((s.xMin - pad) / samples));
+    const top  = max(0, floor((s.yMin - pad) / samples));
+    const right  = min(MODEL_W, ceil((s.xMax + pad + 1) / samples));
+    const bottom = min(MODEL_H, ceil((s.yMax + pad + 1) / samples));
+    const sx = left * samples, sy = top * samples;
+    const sw = (right - left) * samples, sh = (bottom - top) * samples;
+
+    if (sw > 0 && sh > 0) {
+      // Expand dirty clear region to match exact blit rect + bilinear border (eliminates 1px border hairlines!)
+      s.dirtyX0 = max(0, sx - 2); s.dirtyX1 = min(s.w - 1, sx + sw + 2);
+      s.dirtyY0 = max(0, sy - 2); s.dirtyY1 = min(s.h - 1, sy + sh + 2);
+      s.ctx2d.clearRect(s.dirtyX0, s.dirtyY0, s.dirtyX1 - s.dirtyX0 + 1, s.dirtyY1 - s.dirtyY0 + 1);
+      s.ctx2d.putImageData(s.imgData, 0, 0, sx, sy, sw, sh);
+      const prevSmooth = c.imageSmoothingEnabled;
+      c.imageSmoothingEnabled = true;
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(
+        s.canvas, sx, sy, sw, sh,
+        x + (left - MODEL_X0) * scale,
+        y + (top  - MODEL_Y0) * scale,
+        (right - left) * scale,
+        (bottom - top) * scale
+      );
+      c.imageSmoothingEnabled = prevSmooth;
+    }
+  }
+
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  drawFX(c, rig, pose);
+  if (debug) drawSkeletonOverlay(c, rig);
+  c.restore();
+  return rig;
+}
+
+/* ============================================================================
+ * 5. CHARACTER-SHEET-CALIBRATED 20 SIAMESE CLIPS + CONTINUOUS LOCOMOTION
+ *    Every pose calibrated directly to Siamese-poses-minimal.png (12-pose sheet)
  * ============================================================================ */
 const STAND = spec => Pose.merge(Pose.make({
-  pelvis: {y: 25.5, z: -17.0},
-  chest:  {y: 27.0, z: 16.0},
-  head:   {y: 48.5, z: 24.5},
-  legFL:  {x: 8.4, y: 0, z: 19.5},
-  legFR:  {x: -8.4, y: 0, z: 19.5},
-  legBL:  {x: 8.6, y: 0, z: -22.5},
-  legBR:  {x: -8.6, y: 0, z: -22.5},
-  tail:   {lift: 48 * DEG, curlUp: 58 * DEG, side: 0, curlSide: 0}
+  pelvis: {y: 23.2, z: -13.8},
+  chest:  {y: 24.6, z: 12.2},
+  head:   {y: 44.2, z: 20.4},
+  legFL:  {x: 8.4,  y: 0, z: 15.2},
+  legFR:  {x: -8.4, y: 0, z: 15.2},
+  legBL:  {x: 8.8,  y: 0, z: -16.8},
+  legBR:  {x: -8.8, y: 0, z: -16.8},
+  tail:   {lift: 56 * DEG, curlUp: 58 * DEG, side: 0, curlSide: 0, ground: 1}
 }), spec);
 
 const IDLE_BASE = STAND();
 
-// 1. IDLE: subtle breathing, weight sway, curious head tilt, blink, single-ear twitch
+// 1. IDLE: cozy compact standing with gentle breathing, curious glance, ear flick & swaying S-tail
 function clipIdle(q) {
   const p = Pose.clone(IDLE_BASE);
   const br = 0.5 - 0.5 * cosC(2 * q);
-  p.chest.y += 1.0 * br;
-  p.pelvis.y += 0.55 * br;
-  p.head.y += 1.45 * (0.5 - 0.5 * cosC(2 * q - 0.08));
-  p.head.x += 0.9 * sinC(q);
-  p.head.yaw += 7 * DEG * bump(q, 0.62, 0.20);
-  p.head.roll += 5.5 * DEG * bump(q, 0.62, 0.22);
-  p.pelvis.x += 0.7 * sinC(q);
-  p.chest.x += 0.7 * sinC(q);
-  p.tail.side += 15 * DEG * sinC(q);
-  p.tail.curlSide += 32 * DEG * sinC(q - 0.14);
-  p.tail.curlUp += 9 * DEG * sinC(2 * q - 0.20);
-  p.eyes.open = 1 - bump(q, 0.30, 0.035);
-  const twitch = bump(q, 0.54, 0.022) + 0.72 * bump(q, 0.60, 0.022);
-  p.earL.splay += 26 * DEG * twitch;
-  p.earL.pitch += 15 * DEG * twitch;
+  p.chest.y += 0.9 * br;
+  p.pelvis.y += 0.5 * br;
+  p.root.squash = 1 + 0.015 * br;
+  p.head.y += 1.2 * (0.5 - 0.5 * cosC(2 * q - 0.08));
+  p.head.x += 0.8 * sinC(q);
+  const glance = hold4(q, 0.40, 0.56, 0.66, 0.82);
+  p.head.yaw += 8 * DEG * glance;
+  p.head.roll += 6 * DEG * glance;
+  p.pelvis.x = p.chest.x = 0.65 * sinC(q);
+  p.tail.side += 14 * DEG * sinC(q);
+  p.tail.curlSide += 30 * DEG * sinC(q - 0.15);
+  p.tail.curlUp += 10 * DEG * sinC(2 * q - 0.20);
+  p.tail.wave = 0.08; p.tail.phase = TAU * q;
+  p.eyes.open = 1 - bump(q, 0.30, 0.032);
+  const tw = bump(q, 0.58, 0.024) + 0.65 * bump(q, 0.64, 0.022);
+  p.earL.splay += 20 * DEG * tw;
+  p.earL.pitch += 12 * DEG * tw;
   return p;
 }
 const IDLE_0 = clipIdle(0);
 
-// 4-beat stride curve with velocity-matched stance & paw curl during swing
-function gaitFoot(q, stride, duty, liftH) {
+// C1 velocity-matched feline walk foot trajectory:
+// Stance (0..duty): constant ground-speed glide from +half to -half (zero slip on screen!)
+// Swing  (duty..1): Hermite-continuous peel-off -> smooth low skim -> gentle forward reach & velocity-matched set-down
+function walkFoot(q, stride, duty, liftH) {
   q = frac(q);
   const half = stride * duty * 0.5;
   if (q < duty) {
     return {z: half - stride * q, y: 0, curl: 0, swing: 0};
   }
   const w = (q - duty) / (1 - duty);
-  const rem = 1 - duty;
-  const tanSlope = -stride * rem;
-  const w2 = w * w, w3 = w2 * w;
-  const z = (2 * w3 - 3 * w2 + 1) * (-half) + (w3 - 2 * w2 + w) * tanSlope + (3 * w2 - 2 * w3) * half + (w3 - w2) * tanSlope;
-  const y = liftH * pow(sin(PI * pow(w, 0.85)), 1.25);
-  const curl = pow(sin(PI * pow(w, 0.70)), 2);
+  const s = stride * (1 - duty) * 0.30;
+  const z = half * (6 * w * w - 4 * w * w * w - 1) - s * w * (1 - w) * (1 - 2 * w);
+  const y = liftH * pow(sin(PI * pow(w, 0.82)), 1.22);
+  const curl = pow(sin(PI * smoothstep(0.0, 0.82, w)), 1.4);
   return {z, y, curl, swing: sin(PI * w)};
 }
 
-// 2. WALK: 4-beat feline walk with pelvic/chest counter-roll, head bob & tail S-sway
-const WALK_CFG = {stride: 42, duty: 0.62};
-const WALK_OFF = {legBL: 0, legFL: 0.25, legBR: 0.50, legFR: 0.75};
+// Dynamic rotary gallop foot trajectory for feline run:
+// High-contrast hind push-off -> extended airborne kick/reach -> front-paw strike -> clean separated gather
+function runFoot(q, zFront, zBack, duty, liftH, isFront) {
+  q = frac(q);
+  if (q < duty) {
+    const u = q / duty;
+    return {z: mix(zFront, zBack, u), y: 0, curl: 0, stance: 1};
+  }
+  const w = (q - duty) / (1 - duty);
+  let z, y, curl;
+  if (isFront) {
+    const kick = -sin(PI * smoothstep(0, 0.38, w)) * 3.8;
+    const reach = sin(PI * smoothstep(0.55, 1.0, w)) * 3.4;
+    z = mix(zBack, zFront, smoothstep(0.06, 0.94, w)) + kick + reach;
+    y = liftH * pow(sin(PI * pow(w, 0.82)), 1.15);
+    curl = pow(sin(PI * smoothstep(0.0, 0.72, w)), 1.4);
+  } else {
+    const kick = -sin(PI * smoothstep(0, 0.45, w)) * 6.8;
+    z = mix(zBack, zFront, smoothstep(0.14, 0.95, w)) + kick;
+    y = liftH * pow(sin(PI * pow(w, 0.78)), 1.15);
+    curl = pow(sin(PI * smoothstep(0.18, 0.82, w)), 1.5);
+  }
+  return {z, y, curl, stance: 0};
+}
+
+// 2. WALK: graceful 4-beat feline stroll with unfolded natural leg extension, crisp belly gap, spine wave & fluid S-tail
+const WALK_CFG = {stride: 33, duty: 0.60};
+const WALK_OFF = {legBL: 0.00, legFL: 0.25, legBR: 0.50, legFR: 0.75};
+const LEG_NAMES = ['legFL', 'legFR', 'legBL', 'legBR'];
+
 function clipWalk(q) {
   const p = STAND();
   for (const name in WALK_OFF) {
     const isF = name[3] === 'F';
     const side = name[4] === 'L' ? 1 : -1;
-    const g = gaitFoot(q - WALK_OFF[name], WALK_CFG.stride, WALK_CFG.duty, isF ? 11.2 : 9.5);
-    p[name].z += g.z;
+    const g = walkFoot(q - WALK_OFF[name], WALK_CFG.stride, WALK_CFG.duty, isF ? 4.2 : 3.4);
+    p[name].z = (isF ? 18.0 : -19.0) + g.z;
     p[name].y = g.y;
-    p[name].curl = 0.85 * g.curl;
-    p[name].x = side * (8.8 - 1.5 * g.swing);
+    p[name].curl = (isF ? 0.32 : 0.20) * g.curl;
+    p[name].x = side * (5.8 - 0.8 * g.swing);
   }
-  p.pelvis.y = 26.0 + 1.45 * cosC(2 * q - 0.62);
-  p.chest.y  = 27.6 + 1.45 * cosC(2 * q - 1.12);
-  p.pelvis.x = 1.7 * cosC(q - 0.31);
-  p.chest.x  = 1.5 * cosC(q - 0.56);
-  p.pelvis.roll = 6.5 * DEG * cosC(q - 0.31);
-  p.chest.roll  = 5.5 * DEG * cosC(q - 0.56);
-  p.head.y = 49.5 + 1.3 * cosC(2 * q - 1.28);
-  p.head.z = 23.5 + 0.9 * cosC(2 * q - 0.30);
-  p.head.x = 1.1 * cosC(q - 0.62);
-  p.head.pitch = 3.5 * DEG + 2.5 * DEG * cosC(2 * q - 0.20);
-  p.head.roll  = -2.5 * DEG * cosC(q - 0.60);
-  p.earL.pitch = p.earR.pitch = 6 * DEG + 3.5 * DEG * cosC(2 * q - 0.45);
+  p.pelvis.y = 25.6 + 1.05 * cosC(2 * q - 0.62);
+  p.chest.y  = 26.8 + 1.05 * cosC(2 * q - 1.12);
+  p.pelvis.z = -15.0 + 0.60 * cosC(2 * q - 0.50);
+  p.chest.z  =  13.8 + 0.60 * cosC(2 * q - 0.95);
+  p.pelvis.x = 1.25 * cosC(q - 0.31);
+  p.chest.x  = 1.05 * cosC(q - 0.56);
+  p.pelvis.roll = 4.2 * DEG * cosC(q - 0.31);
+  p.chest.roll  = 3.8 * DEG * cosC(q - 0.56);
+  p.head.y = 46.0 + 0.95 * cosC(2 * q - 1.28);
+  p.head.z = 22.2 + 0.75 * cosC(2 * q - 0.32);
+  p.head.x = 0.85 * cosC(q - 0.62);
+  p.head.pitch = 1.5 * DEG + 2.0 * DEG * cosC(2 * q - 0.22);
+  p.head.roll  = -2.0 * DEG * cosC(q - 0.58);
+  p.root.squash = 1 + 0.012 * cosC(2 * q - 0.15);
+  p.earL.pitch = p.earR.pitch = 3 * DEG + 2.5 * DEG * cosC(2 * q - 0.45);
   Object.assign(p.tail, {
-    lift: 48 * DEG + 5 * DEG * cosC(2 * q - 0.80),
-    curlUp: 62 * DEG + 10 * DEG * cosC(2 * q - 1.05),
-    side: 13 * DEG * cosC(q - 0.45),
-    curlSide: 32 * DEG * cosC(q - 0.68)
+    lift: 55 * DEG + 6 * DEG * cosC(2 * q - 0.80),
+    curlUp: 58 * DEG + 12 * DEG * cosC(2 * q - 1.06),
+    side: 14 * DEG * cosC(q - 0.45),
+    curlSide: 32 * DEG * cosC(q - 0.68),
+    wave: 0.14, phase: -TAU * q
   });
   return p;
 }
 
-// 3. RUN: rotary bounding gallop with spine stretch/compression, airborne flight & airplane ears
-const RUN_CFG = {stride: 98, duty: 0.27};
-const RUN_OFF = {legBL: 0, legBR: 0.08, legFR: 0.43, legFL: 0.51};
+// 3. RUN: feline rotary gallop with full airborne stretch (q~0.37), front pull & clean separated arched gather (q~0.85)
+const RUN_CFG = {stride: 108, duty: 0.25};
+const RUN_OFF = {legBL: 0.92, legBR: 0.02, legFR: 0.44, legFL: 0.54};
+
 function clipRun(q) {
   const p = STAND();
-  const stretch = cosC(q - 0.36);
-  const flight  = 0.5 + 0.5 * cosC(2 * q - 0.74);
+  const stretch = cosC(q - 0.37);
+  const extAir  = pow(max(0, cosC(q - 0.36)), 1.5);
+  const gathAir = pow(max(0, cosC(q - 0.85)), 1.9);
+  const flight  = clamp(extAir * 1.0 + gathAir * 0.45, 0, 1);
+
   for (const name in RUN_OFF) {
     const isF = name[3] === 'F';
     const side = name[4] === 'L' ? 1 : -1;
-    const g = gaitFoot(q - RUN_OFF[name], RUN_CFG.stride, RUN_CFG.duty, isF ? 13.5 : 12.2);
-    p[name].z = (isF ? 21 : -15) + g.z;
-    p[name].y = g.y;
-    p[name].curl = 0.92 * g.curl;
-    p[name].x = side * (isF ? 7.6 : 9.2);
+    // Keep front & hind paws cleanly separated in gather (+7.2 vs -7.2) so they never merge into one lump!
+    const g = isF
+      ? runFoot(q - RUN_OFF[name], 34.2,  7.2, RUN_CFG.duty, 6.8, true)
+      : runFoot(q - RUN_OFF[name], -7.2, -34.2, RUN_CFG.duty, 6.2, false);
+    p[name].z = g.z;
+    p[name].y = g.y + extAir * (isF ? 4.8 : 5.5) + gathAir * 0.8;
+    p[name].curl = (isF ? 0.68 : 0.56) * g.curl;
+    p[name].x = side * (isF ? 7.4 : 8.8);
   }
-  p.pelvis.y = 24.5 + 4.4 * flight + 4.6 * cosC(q - 0.86);
-  p.chest.y  = 25.5 + 4.4 * flight + 4.2 * cosC(q - 0.30);
-  p.pelvis.z = -15.5 - 5.0 * stretch;
-  p.chest.z  = 13.5 + 5.4 * stretch;
-  p.head.y   = 45.0 + 4.4 * flight + 2.8 * cosC(q - 0.36);
-  p.head.z   = 26.0 + 5.2 * stretch;
-  p.head.pitch = 8 * DEG - 6.5 * DEG * cosC(q - 0.42);
-  p.earL.pitch = p.earR.pitch = 20 * DEG + 8 * DEG * cosC(q - 0.62);
+
+  p.pelvis.y = 26.0 + 4.4 * extAir + 3.2 * gathAir + 2.6 * cosC(q - 0.68);
+  p.chest.y  = 26.6 + 4.8 * extAir + 2.2 * gathAir + 3.0 * cosC(q - 0.22);
+  p.pelvis.z = -15.4 - 4.2 * stretch;
+  p.chest.z  =  14.4 + 4.2 * stretch;
+  p.head.y   = 45.0 + 3.8 * extAir + 1.4 * gathAir + 1.6 * cosC(q - 0.30);
+  p.head.z   = 24.4 + 4.4 * stretch;
+  p.head.pitch = 6.5 * DEG - 5.0 * DEG * cosC(q - 0.38);
+  p.root.squash = 1 + 0.036 * stretch;
+  p.earL.pitch = p.earR.pitch = 18 * DEG + 6 * DEG * cosC(q - 0.62);
   p.earL.splay = p.earR.splay = 7 * DEG;
+
   Object.assign(p.tail, {
-    lift: 18 * DEG + 14 * DEG * cosC(q - 0.16),
-    curlUp: 14 * DEG + 28 * DEG * cosC(q - 0.42),
-    side: 6 * DEG * sinC(q),
-    curlSide: 12 * DEG * sinC(q - 0.15),
-    wave: 0.12, phase: -TAU * q
+    lift: 28 * DEG - 14 * DEG * cosC(q - 0.42),
+    curlUp: 38 * DEG - 22 * DEG * cosC(q - 0.52),
+    side: 8 * DEG * sinC(q),
+    curlSide: 16 * DEG * sinC(q - 0.16),
+    wave: 0.28, phase: -TAU * q
   });
-  p.shadow.scale = 1 - 0.12 * flight;
-  p.shadow.alpha = 1 - 0.18 * flight;
+  p.shadow.scale = 1 - 0.16 * flight;
+  p.shadow.alpha = 1 - 0.24 * flight;
   return p;
 }
 
-// 4. SIT: compact pear silhouette, hind legs tucked cleanly inside body sides, neat front paws together
+function evalLocomotion(gallop, q) {
+  const g = smoothstep(0, 1, clamp(gallop));
+  if (g <= 0.001) return clipWalk(q);
+  if (g >= 0.999) return clipRun(q);
+  return Pose.lerp(clipWalk(q), clipRun(q), g);
+}
+
+// 4. SIT (Pose 1 & Pose 11): plump flat-bottomed cream pear, big head (~50% total height),
+// two neat central front legs with dark socks, cream haunches on sides, graceful S-curved upright tail on viewer's right!
 const SIT_BASE = Pose.make({
-  pelvis: {y: 14.0, z: -5.5},
-  chest:  {y: 32.5, z: 3.5},
-  head:   {y: 58.0, z: 10.5, yaw: 0.08, roll: 0.04, pitch: -0.04},
-  legFL:  {x: 5.4, y: 0, z: 16.5},
-  legFR:  {x: -5.4, y: 0, z: 16.5},
-  legBL:  {x: 11.2, y: 0, z: -4.5},
-  legBR:  {x: -11.2, y: 0, z: -4.5},
-  tail:   {lift: 2 * DEG, side: 2.25, curlUp: 8 * DEG, curlSide: -1.95, ground: 1}
+  pelvis: {y: 13.0, z: -5.5},
+  chest:  {y: 28.5, z: 3.2},
+  head:   {y: 52.0, z: 10.5, yaw: 0, roll: 0, pitch: -1 * DEG},
+  legFL:  {x: 4.5,  y: 0, z: 16.8},
+  legFR:  {x: -4.5, y: 0, z: 16.8},
+  legBL:  {x: 6.5,  y: 2.0, z: -8.5, curl: 0.9},
+  legBR:  {x: -6.5, y: 2.0, z: -8.5, curl: 0.9},
+  // Emerges low at the bottom-right pear haunch, curves up-inward at mid-height, then hooks outward into a crisp S-shape (Fig 2 & Fig 3)!
+  tail:   {lift: -18 * DEG, side: -108 * DEG, curlUp: 8 * DEG, tipUp: 118 * DEG, sHook: 96 * DEG, curlSide: 10 * DEG, ground: 1}
 });
 
 function clipSit(q) {
   const p = Pose.clone(SIT_BASE);
   const br = 0.5 - 0.5 * cosC(2 * q);
-  p.chest.y += 1.0 * br;
-  p.head.y += 1.35 * (0.5 - 0.5 * cosC(2 * q - 0.08));
-  p.head.x += 0.6 * sinC(q);
-  p.head.roll += 4 * DEG * sinC(q);
-  p.tail.curlSide += 16 * DEG * sinC(q - 0.10);
-  p.tail.side += 5 * DEG * sinC(q);
-  p.tail.curlUp += 16 * DEG * bump(q, 0.55, 0.13);
-  p.eyes.open = 1 - bump(q, 0.40, 0.035);
-  const tw = bump(q, 0.70, 0.025);
-  p.earR.splay += 24 * DEG * tw;
-  p.earR.pitch += 13 * DEG * tw;
+  p.chest.y += 0.85 * br;
+  p.root.squash = 1 + 0.012 * br;
+  p.head.y += 1.1 * (0.5 - 0.5 * cosC(2 * q - 0.08));
+  p.head.x += 0.45 * sinC(q);
+  p.head.roll += 2.5 * DEG * sinC(q);
+  p.tail.curlSide += 14 * DEG * sinC(q - 0.12);
+  p.tail.curlUp += 10 * DEG * sinC(2 * q - 0.20);
+  p.eyes.open = 1 - bump(q, 0.40, 0.032);
+  const tw = bump(q, 0.72, 0.025);
+  p.earR.splay += 20 * DEG * tw;
+  p.earR.pitch += 11 * DEG * tw;
   return p;
 }
 
-// 5. LOADING: curious alternating head tilts while seated
+// 5. LOADING (Pose 5): adorable big curious head-tilt while seated!
 function clipLoading(q) {
   const p = Pose.clone(SIT_BASE);
   const br = 0.5 - 0.5 * cosC(2 * q);
-  p.chest.y += 0.85 * br;
-  p.head.y += 1.2 * (0.5 - 0.5 * cosC(2 * q - 0.08));
-  const leftTilt  = win(q, 0.10, 0.46, 0.09);
-  const rightTilt = win(q, 0.56, 0.92, 0.09);
-  p.head.roll += 16 * DEG * leftTilt - 15 * DEG * rightTilt;
-  p.head.x += 2.2 * leftTilt - 2.0 * rightTilt;
-  p.earL.splay += 10 * DEG * leftTilt;
-  p.earR.splay += 10 * DEG * rightTilt;
+  p.chest.y += 0.8 * br;
+  p.head.y += 1.0 * (0.5 - 0.5 * cosC(2 * q - 0.08));
+  const leftTilt  = win(q, 0.08, 0.48, 0.10);
+  const rightTilt = win(q, 0.56, 0.94, 0.10);
+  p.head.roll += 20 * DEG * leftTilt - 18 * DEG * rightTilt;
+  p.head.x += 3.2 * leftTilt - 3.0 * rightTilt;
+  p.earL.splay += 8 * DEG * leftTilt;
+  p.earR.splay += 8 * DEG * rightTilt;
   p.eyes.open = 1 - bump(q, 0.52, 0.03);
-  p.tail.curlSide += 18 * DEG * sinC(q - 0.10);
+  p.tail.curlSide += 16 * DEG * sinC(q - 0.10);
   return p;
 }
 
-// 6 & 7. LIE DOWN & SLEEP: compact curled mochi loaf with tail wrapped snugly around the body to the front paws
+// 6 & 7. LIE DOWN (Pose 7 Loaf) & SLEEP (Pose 8 Curled Mochi Ball):
+// - Pose 7 (LOAF_BASE): plump horizontal cream loaf extending to the right, open-eyed face above two neat dark front paw-buns, tail hugging bottom-right floor!
+// - Pose 8 (SLEEP_BASE): plump high-arched round cream back curving behind/above low tucked head, closed ︶ ︶ eyes, two neat paw-buns under chin, tail wrapping bottom-right outer edge!
+const LOAF_BASE = Pose.make({
+  pelvis: {x: 18.5, y: 16.0, z: -5.5,  roll: 0},
+  chest:  {x: -1.5, y: 15.0, z: 6.5,   roll: 0},
+  head:   {x: -6.5, y: 23.8, z: 17.8,  yaw: 6 * DEG, pitch: 2 * DEG, roll: 0},
+  earL:   {pitch: 4 * DEG, splay: 4 * DEG},
+  earR:   {pitch: 4 * DEG, splay: 4 * DEG},
+  legFL:  {x: -1.2, y: 0, z: 24.5, curl: 0.2},
+  legFR:  {x: -10.5, y: 0, z: 24.2, curl: 0.2},
+  legBL:  {x: 16.0, y: 2.5, z: -3.5, curl: 0.95},
+  legBR:  {x: 9.0,  y: 2.5, z: -4.5, curl: 0.95},
+  tail:   {lift: -45 * DEG, side: -35 * DEG, curlUp: 0, curlSide: -118 * DEG, ground: 1},
+  eyes:   {open: 1, happy: 0},
+  fx:     {zzz: 0}
+});
+
 const SLEEP_BASE = Pose.make({
-  pelvis: {x: 10, y: 15.5, z: -10, roll: -12 * DEG},
-  chest:  {x: -4, y: 14.5, z: 9, roll: -5 * DEG},
-  head:   {x: -9, y: 18.0, z: 20, yaw: 14 * DEG, pitch: 8 * DEG, roll: -6 * DEG},
-  earL:   {pitch: 10 * DEG, splay: 5 * DEG},
-  earR:   {pitch: 10 * DEG, splay: 5 * DEG},
-  legFL:  {x: 1, y: 0, z: 22, curl: 0.85},
-  legFR:  {x: -10, y: 0, z: 21, curl: 0.85},
-  legBL:  {x: 10, y: 0, z: -6, curl: 0.9},
-  legBR:  {x: -4, y: 0, z: -11, curl: 0.9},
-  tail:   {lift: -18 * DEG, side: 1.75, curlUp: -10 * DEG, curlSide: 1.85, ground: 1},
-  eyes:   {open: 0, happy: 0.25},
+  pelvis: {x: 9.6,  y: 20.8, z: -7.6,  roll: -5 * DEG},
+  chest:  {x: -1.2, y: 17.0, z: 6.5,   roll: 0},
+  head:   {x: -3.6, y: 20.8, z: 17.8,  yaw: 6 * DEG, pitch: 8 * DEG, roll: 3 * DEG},
+  earL:   {pitch: 6 * DEG, splay: 5 * DEG},
+  earR:   {pitch: 6 * DEG, splay: 5 * DEG},
+  legFL:  {x: 1.2,  y: 0, z: 24.0, curl: 0.25},
+  legFR:  {x: -7.4, y: 0, z: 23.6, curl: 0.25},
+  legBL:  {x: 8.4,  y: 2.5, z: -4.5, curl: 0.95},
+  legBR:  {x: 1.2,  y: 2.5, z: -5.0, curl: 0.95},
+  // Pressed gently onto the floor (curlUp < 0) around the outer (+X) bottom perimeter so it hugs the base cleanly at all 8 angles!
+  tail:   {lift: -48 * DEG, side: -44 * DEG, curlUp: -22 * DEG, curlSide: -126 * DEG, ground: 1},
+  eyes:   {open: 0, happy: 0.1},
   fx:     {zzz: 1}
 });
 
 const lieDownSeq = (() => {
-  const k1 = Pose.over(IDLE_0, {
-    pelvis: {y: 22, z: -14}, chest: {y: 19, z: 14}, head: {y: 38, z: 23, pitch: 8 * DEG},
-    legFL: {x: 10, z: 21}, legFR: {x: -10, z: 21}, tail: {lift: 22 * DEG, side: 0.6}
+  const k1 = Pose.over(SIT_BASE, {
+    pelvis: {y: 14.5, z: -9.5}, chest: {y: 18.5, z: 9.5}, head: {y: 35.5, z: 17.5, pitch: 4 * DEG},
+    legFL: {x: 6.5, z: 21.5}, legFR: {x: -4.5, z: 21.5}
   });
-  const k2 = Pose.over(SLEEP_BASE, {
-    pelvis: {x: 3, y: 13, z: -13, roll: -8 * DEG},
-    chest:  {x: -1, y: 14.5, z: 11, roll: -4 * DEG},
-    head:   {x: -3, y: 24, z: 22, yaw: -12 * DEG, pitch: 10 * DEG, roll: -8 * DEG},
-    eyes:   {open: 0.45, happy: 0.1},
-    fx:     {zzz: 0}
-  });
-  const kEnd = Pose.over(SLEEP_BASE, {fx: {zzz: 0}});
-  return buildSeq([[0, IDLE_0], [0.28, k1], [0.64, k2], [1, kEnd]], {tail: 0.06, earL: 0.03, earR: 0.03});
+  return buildSeq([[0, IDLE_0], [0.26, k1], [0.66, LOAF_BASE], [1, Pose.over(SLEEP_BASE, {fx: {zzz: 0}})]], {tail: 0.06, earL: 0.03, earR: 0.03});
 })();
 
 function clipLieDown(q) {
   const p = lieDownSeq(q);
-  p.fx.zzz = smoothstep(0.84, 1.0, q);
+  p.fx.zzz = smoothstep(0.86, 1.0, q);
   return p;
 }
 
 function clipSleep(q) {
   const p = Pose.clone(SLEEP_BASE);
   const br = 0.5 - 0.5 * cosC(q);
-  p.chest.y += 1.45 * br;
-  p.pelvis.y += 1.15 * br;
-  p.head.y += 0.65 * (0.5 - 0.5 * cosC(q - 0.12));
-  p.earL.pitch += 4 * DEG * br;
-  p.earR.pitch += 4 * DEG * br;
-  p.tail.curlSide += 6 * DEG * sinC(q - 0.20);
+  p.pelvis.y += 1.2 * br;
+  p.chest.y  += 1.0 * br;
+  p.root.squash = 1 + 0.025 * br;
+  p.head.y   += 0.5 * (0.5 - 0.5 * cosC(q - 0.12));
+  const dream = bump(q, 0.72, 0.035);
+  p.earL.pitch += (3 * br + 10 * dream) * DEG;
+  p.earR.pitch += 3 * DEG * br;
+  p.tail.curlSide -= 5 * DEG * sinC(q - 0.20);
   p.fx.zzz = 1;
   p.fx.phase = q;
   return p;
 }
 
-// Head-shake helper used at end of wake & spinFall
 function addHeadShake(p, q, a, b, cycles) {
   if (q <= a || q >= b) return;
   const w = (q - a) / (b - a);
   const env = pow(sin(PI * w), 1.2);
   const s0 = sinC(cycles * w), s1 = sinC(cycles * w - 0.16);
-  p.head.roll += 17 * DEG * env * s0;
-  p.head.yaw  += 14 * DEG * env * s0;
-  p.earL.splay += 22 * DEG * env * (0.6 - s1);
-  p.earR.splay += 22 * DEG * env * (0.6 + s1);
-  p.chest.roll += 4.5 * DEG * env * sinC(cycles * w - 0.10);
-  p.tail.curlSide -= 15 * DEG * env * sinC(cycles * w - 0.30);
+  p.head.roll += 16 * DEG * env * s0;
+  p.head.yaw  += 13 * DEG * env * s0;
+  p.earL.splay += 20 * DEG * env * (0.6 - s1);
+  p.earR.splay += 20 * DEG * env * (0.6 + s1);
+  p.chest.roll += 4 * DEG * env * sinC(cycles * w - 0.10);
   p.eyes.open *= 1 - 0.92 * smoothstep(0, 0.2, w) * (1 - smoothstep(0.8, 1, w));
 }
 
-// 8. WAKE: lift head -> stretch -> stand up -> energetic head-shake
+// 8. WAKE: peek -> big yawn bow stretch -> stand -> head shake
 const wakeSeq = (() => {
-  const k1 = Pose.over(SLEEP_BASE, {
-    chest: {y: 17, z: 11, roll: -2 * DEG},
-    head:  {x: -2, y: 31, z: 22, yaw: -4 * DEG, pitch: 4 * DEG, roll: -4 * DEG},
-    eyes:  {open: 0.75, happy: 0}, fx: {zzz: 0}
-  });
+  const k1 = Pose.over(LOAF_BASE, {head: {y: 29, z: 19, yaw: -4 * DEG}, eyes: {open: 0.65}});
   const k2 = Pose.over(IDLE_0, {
-    pelvis: {y: 31, z: -15}, chest: {y: 16, z: 16},
-    head:   {y: 31, z: 27, pitch: -8 * DEG},
-    legFL:  {x: 9, y: 0, z: 27}, legFR: {x: -9, y: 0, z: 27},
-    tail:   {lift: 72 * DEG, curlUp: 35 * DEG},
-    eyes:   {open: 0.2, happy: 0.8}, mouth: {open: 0.45, tongue: 0.4}
+    pelvis: {y: 29.5, z: -14}, chest: {y: 14.5, z: 14},
+    head:   {y: 27.5, z: 24.5, pitch: -6 * DEG},
+    legFL:  {x: 8.2, y: 0, z: 26}, legFR: {x: -8.2, y: 0, z: 26},
+    tail:   {lift: 74 * DEG, curlUp: 38 * DEG},
+    eyes:   {open: 0.15, happy: 0.85}, mouth: {open: 0.65, blush: 0.4}
   });
   return buildSeq([[0, Pose.over(SLEEP_BASE, {fx: {zzz: 0}})], [0.22, k1], [0.50, k2], [0.74, IDLE_0], [1, IDLE_0]], {tail: 0.04, earL: 0.025, earR: 0.025});
 })();
 
 function clipWake(q) {
   const p = wakeSeq(q);
-  p.fx.zzz = 1 - smoothstep(0, 0.09, q);
-  p.legFL.y += 4 * bump(q, 0.28, 0.05) + 4.5 * bump(q, 0.66, 0.05);
-  p.legFR.y += 4 * bump(q, 0.32, 0.05) + 4.5 * bump(q, 0.70, 0.05);
-  addHeadShake(p, q, 0.75, 0.94, 3.2);
+  p.fx.zzz = 1 - smoothstep(0, 0.08, q);
+  addHeadShake(p, q, 0.76, 0.95, 3.0);
   return p;
 }
 
-// Mirror helper for left/right paw swipes
 function mirrorPose(p) {
   const m = Pose.clone(p);
   m.earL = Object.assign({}, p.earR); m.earR = Object.assign({}, p.earL);
@@ -846,114 +1852,106 @@ function mirrorPose(p) {
   return m;
 }
 
-// 9 & 10. PAW LEFT / PAW RIGHT: wind-up rear back -> sharp "hit" slam -> recoil
+// 9, 10, 11. PAW LEFT / PAW RIGHT / PAW BOTH
 const PAW_HIT = 0.40;
 const pawLeftSeq = (() => {
   const wind = Pose.over(IDLE_0, {
-    root:   {yaw: 16 * DEG},
-    pelvis: {x: 0, y: 21, z: -14},
-    chest:  {x: -4, y: 35, z: 4, roll: 11 * DEG},
-    head:   {x: -8, y: 56, z: 9, yaw: 4 * DEG, pitch: -4 * DEG, roll: -15 * DEG},
-    legFL:  {x: 30, y: 48, z: 22, curl: 0.2},
-    earL:   {pitch: 12 * DEG}, earR: {pitch: 12 * DEG},
-    tail:   {lift: 35 * DEG, side: -14 * DEG, curlSide: -28 * DEG}
+    root:   {yaw: 14 * DEG},
+    pelvis: {x: 0, y: 20, z: -12.5},
+    chest:  {x: -3.5, y: 31, z: 4, roll: 10 * DEG},
+    head:   {x: -6.5, y: 50, z: 10, yaw: 4 * DEG, pitch: -4 * DEG, roll: -13 * DEG},
+    legFL:  {x: 24, y: 40, z: 19, curl: 0.25},
+    earL:   {pitch: 10 * DEG}, earR: {pitch: 10 * DEG},
+    tail:   {lift: 38 * DEG, side: -14 * DEG, curlSide: -26 * DEG}
   });
   const hit = Pose.over(IDLE_0, {
-    pelvis: {x: 0, y: 25.5, z: -12},
-    chest:  {x: 2, y: 19.5, z: 18, roll: 8 * DEG},
-    head:   {x: 0, y: 37.5, z: 25, yaw: 6 * DEG, pitch: 15 * DEG, roll: 6 * DEG},
-    legFL:  {x: 5, y: 0, z: 38, curl: 0},
-    earL:   {pitch: 24 * DEG, splay: 8 * DEG}, earR: {pitch: 24 * DEG, splay: 8 * DEG},
-    tail:   {lift: 64 * DEG, side: 6 * DEG, curlSide: 8 * DEG}
+    pelvis: {x: 0, y: 23.5, z: -11},
+    chest:  {x: 1.5, y: 18.2, z: 16, roll: 7 * DEG},
+    head:   {x: 0, y: 34.5, z: 23, yaw: 5 * DEG, pitch: 13 * DEG, roll: 5 * DEG},
+    legFL:  {x: 5, y: 0, z: 34, curl: 0},
+    earL:   {pitch: 20 * DEG, splay: 8 * DEG}, earR: {pitch: 20 * DEG, splay: 8 * DEG},
+    tail:   {lift: 64 * DEG, side: 6 * DEG, curlSide: 10 * DEG}
   });
-  const hold = Pose.over(hit, {chest: {y: 18.8}, head: {y: 36.5}, legFL: {z: 38.8}});
-  const back = Pose.over(IDLE_0, {chest: {y: 27.5, z: 14}, head: {y: 49, z: 23, pitch: 4 * DEG}, legFL: {x: 9, y: 8, z: 24, curl: 0.5}});
-  return buildSeq([[0, IDLE_0], [0.24, wind], [PAW_HIT, hit, 'hit'], [0.55, hold], [0.76, back], [1, IDLE_0]], {tail: 0.07, earL: 0.03, earR: 0.03});
+  const hold = Pose.over(hit, {chest: {y: 17.6}, head: {y: 33.8}, legFL: {z: 34.6}});
+  const back = Pose.over(IDLE_0, {chest: {y: 25, z: 12.5}, head: {y: 44.5, z: 20.5}, legFL: {x: 8.5, y: 6, z: 21, curl: 0.45}});
+  return buildSeq([[0, IDLE_0], [0.24, wind], [PAW_HIT, hit, 'hit'], [0.55, hold], [0.76, back], [1, IDLE_0]], {tail: 0.06, earL: 0.03, earR: 0.03});
 })();
 
 function clipPawLeft(q) {
   const p = pawLeftSeq(q);
-  // Keep planted legs stationary in world while root twists slightly
   const cy = cos(p.root.yaw), sy = sin(p.root.yaw);
   for (const name of ['legFR', 'legBL', 'legBR']) {
     const l = p[name], ox = l.x, oz = l.z;
     l.x = ox * cy - oz * sy; l.z = oz * cy + ox * sy;
   }
-  p.fx.impactL = q < PAW_HIT ? 0 : pow(clamp(1 - (q - PAW_HIT) / 0.36), 1.4);
-  if (q >= PAW_HIT) p.fx.phase = clamp((q - PAW_HIT) / 0.36);
+  p.fx.impactL = q < PAW_HIT ? 0 : pow(clamp(1 - (q - PAW_HIT) / 0.34), 1.4);
   return p;
 }
 function clipPawRight(q) { return mirrorPose(clipPawLeft(q)); }
 
-// 11. PAW BOTH: crouch anticipation -> rear up -> double slam
 const pawBothSeq = (() => {
   const both = (spec, paw) => Pose.over(IDLE_0, Object.assign(spec, {legFL: paw, legFR: Object.assign({}, paw, {x: -paw.x})}));
-  const k1 = both({pelvis: {y: 21, z: -15}, chest: {y: 24, z: 9}, head: {y: 45, z: 19, pitch: 6 * DEG}}, {x: 11, y: 4, z: 18, curl: 0.45});
-  const k2 = both({pelvis: {y: 20, z: -13}, chest: {y: 41, z: 0}, head: {y: 62, z: 6, pitch: -6 * DEG}, earL: {pitch: 10 * DEG, splay: 8 * DEG}, earR: {pitch: 10 * DEG, splay: 8 * DEG}, tail: {lift: 25 * DEG, curlUp: 50 * DEG}, eyes: {open: 1.1}}, {x: 34, y: 54, z: 10, curl: 0.15});
-  const k3 = both({pelvis: {y: 27, z: -11}, chest: {y: 18.5, z: 18}, head: {y: 35.5, z: 26, pitch: 16 * DEG}, earL: {pitch: 28 * DEG, splay: 10 * DEG}, earR: {pitch: 28 * DEG, splay: 10 * DEG}, tail: {lift: 74 * DEG}}, {x: 7.5, y: 0, z: 38, curl: 0});
-  const k4 = Pose.over(k3, {chest: {y: 17.8}, head: {y: 34.5}});
-  const k5 = both({chest: {y: 27, z: 14}, head: {y: 49, z: 23, pitch: 4 * DEG}}, {x: 9.5, y: 7, z: 24, curl: 0.5});
-  return buildSeq([[0, IDLE_0], [0.08, k1], [0.27, k2], [PAW_HIT, k3, 'hit'], [0.56, k4], [0.78, k5], [1, IDLE_0]], {tail: 0.07, earL: 0.03, earR: 0.03});
+  const k1 = both({pelvis: {y: 19.5, z: -13.5}, chest: {y: 22, z: 8.5}, head: {y: 41, z: 17.5}}, {x: 10, y: 3, z: 16, curl: 0.4});
+  const k2 = both({pelvis: {y: 18.5, z: -11.5}, chest: {y: 36, z: 1}, head: {y: 55, z: 7, pitch: -6 * DEG}, tail: {lift: 28 * DEG, curlUp: 48 * DEG}, eyes: {open: 1.06}}, {x: 28, y: 45, z: 10, curl: 0.2});
+  const k3 = both({pelvis: {y: 24.5, z: -10}, chest: {y: 17.2, z: 16}, head: {y: 33, z: 24, pitch: 14 * DEG}, earL: {pitch: 22 * DEG, splay: 9 * DEG}, earR: {pitch: 22 * DEG, splay: 9 * DEG}, tail: {lift: 72 * DEG}}, {x: 7, y: 0, z: 34, curl: 0});
+  const k4 = Pose.over(k3, {chest: {y: 16.6}, head: {y: 32.2}});
+  const k5 = both({chest: {y: 24.8, z: 12.5}, head: {y: 44.5, z: 20.5}}, {x: 8.8, y: 6, z: 20, curl: 0.45});
+  return buildSeq([[0, IDLE_0], [0.08, k1], [0.27, k2], [PAW_HIT, k3, 'hit'], [0.56, k4], [0.78, k5], [1, IDLE_0]], {tail: 0.06, earL: 0.03, earR: 0.03});
 })();
 
 function clipPawBoth(q) {
   const p = pawBothSeq(q);
-  p.fx.impactL = p.fx.impactR = q < PAW_HIT ? 0 : pow(clamp(1 - (q - PAW_HIT) / 0.36), 1.4);
-  if (q >= PAW_HIT) p.fx.phase = clamp((q - PAW_HIT) / 0.36);
+  p.fx.impactL = p.fx.impactR = q < PAW_HIT ? 0 : pow(clamp(1 - (q - PAW_HIT) / 0.34), 1.4);
   return p;
 }
 
-// 12. STRETCH: graceful cat bow matching reference sheet (long extended forelegs, head turned slightly forward, high rump)
+// 12. STRETCH (Pose 4 & Pose 9): low puppy-bow stretch with big cute face between extended dark front paws & high rump!
 const stretchSeq = (() => {
   const bow = Pose.over(IDLE_0, {
-    pelvis: {y: 34.0, z: -19.5},
-    chest:  {y: 13.0, z: 16.0},
-    head:   {y: 25.5, z: 25.5, yaw: 34 * DEG, pitch: -8 * DEG, roll: -6 * DEG},
-    earL:   {pitch: 10 * DEG, splay: 5 * DEG},
-    earR:   {pitch: 10 * DEG, splay: 5 * DEG},
-    legFL:  {x: 7.5, y: 0, z: 43.0, curl: 0},
-    legFR:  {x: -7.5, y: 0, z: 43.0, curl: 0},
-    legBL:  {x: 9.0, y: 0, z: -21.0},
-    legBR:  {x: -9.0, y: 0, z: -21.0},
-    tail:   {lift: 76 * DEG, curlUp: 52 * DEG, side: 0, curlSide: 0},
-    eyes:   {open: 0.95, happy: 0.2}
+    pelvis: {y: 29.5, z: -16.5},
+    chest:  {y: 12.8, z: 13.5},
+    head:   {y: 22.8, z: 22.5, yaw: 26 * DEG, pitch: -10 * DEG, roll: -5 * DEG},
+    earL:   {pitch: 6 * DEG, splay: 4 * DEG},
+    earR:   {pitch: 6 * DEG, splay: 4 * DEG},
+    legFL:  {x: 8.2,  y: 0, z: 34.5, curl: 0},
+    legFR:  {x: -8.2, y: 0, z: 34.5, curl: 0},
+    legBL:  {x: 8.8,  y: 0, z: -18.5},
+    legBR:  {x: -8.8, y: 0, z: -18.5},
+    tail:   {lift: 74 * DEG, curlUp: 54 * DEG, side: 0, curlSide: 0}
   });
-  const deeper = Pose.over(bow, {chest: {y: 11.8, z: 17.5}, head: {y: 24.5, z: 26.5}, pelvis: {y: 35.5}, legFL: {z: 45.0}, legFR: {z: 45.0}});
+  const deeper = Pose.over(bow, {chest: {y: 11.8, z: 14.5}, head: {y: 21.8, z: 23.5}, pelvis: {y: 31.0}, legFL: {z: 36.2}, legFR: {z: 36.2}});
   return buildSeq([[0, IDLE_0], [0.22, bow], [0.52, deeper], [0.76, bow], [1, IDLE_0]], {tail: 0.06, earL: 0.03, earR: 0.03});
 })();
 
 function clipStretch(q) {
   const p = stretchSeq(q);
   const w = win(q, 0.20, 0.78, 0.10);
-  p.tail.curlSide += 10 * DEG * w * sin(q * 28);
+  p.tail.curlSide += 12 * DEG * w * sin(q * 22);
   return p;
 }
 
-// 13. MEOW: inhale crouch -> lift head & open mouth with pink tongue -> settle
+// 13. MEOW: lift chin, happy crescent eyes & cute pink open mouth + speech bubble
 const meowSeq = (() => {
-  const inhale = Pose.over(IDLE_0, {
-    chest: {y: 26.2, z: 13}, head: {y: 48.0, z: 21.5, pitch: 6 * DEG},
-    tail: {lift: 42 * DEG}
-  });
+  const inhale = Pose.over(IDLE_0, {chest: {y: 23.8}, head: {y: 43.2, pitch: 5 * DEG}});
   const call = Pose.over(IDLE_0, {
-    chest: {y: 30.2, z: 14.5}, head: {y: 54.5, z: 23.5, pitch: -16 * DEG, roll: 5 * DEG},
-    earL: {splay: 14 * DEG, pitch: -4 * DEG}, earR: {splay: 14 * DEG, pitch: -4 * DEG},
+    chest: {y: 27.5, z: 13}, head: {y: 49.5, z: 21.5, pitch: -14 * DEG, roll: 4 * DEG},
+    earL: {splay: 10 * DEG}, earR: {splay: 10 * DEG},
     tail: {lift: 72 * DEG, curlUp: 42 * DEG},
-    eyes: {open: 0.25, happy: 0.85},
-    mouth: {open: 0.95, tongue: 0.9}
+    eyes: {open: 0.2, happy: 0.9},
+    mouth: {open: 0.9, blush: 0.5}
   });
-  const mid = Pose.over(call, {head: {y: 55.2, pitch: -19 * DEG}, mouth: {open: 1.0, tongue: 1.0}});
-  return buildSeq([[0, IDLE_0], [0.14, inhale], [0.30, call], [0.58, mid], [0.80, IDLE_0], [1, IDLE_0]], {tail: 0.05, earL: 0.025, earR: 0.025});
+  return buildSeq([[0, IDLE_0], [0.14, inhale], [0.30, call], [0.62, call], [0.82, IDLE_0], [1, IDLE_0]], {tail: 0.05});
 })();
 
 function clipMeow(q) {
   const p = meowSeq(q);
-  p.fx.meow = win(q, 0.24, 0.78, 0.10);
+  p.fx.meow = win(q, 0.22, 0.78, 0.10);
   p.fx.phase = q;
   return p;
 }
 
-// Stepping helper for in-place 360 turns
+// 14. PURR 360: happy prancing circle with hearts
+const TURN_OFF = {legFL: 0, legBR: 0.04, legFR: 0.50, legBL: 0.54};
 function applyTurnStep(p, yawAngle, stepArc, duty, liftH, weight, offsets) {
   for (const name in offsets) {
     const ph = frac(yawAngle / stepArc - offsets[name]);
@@ -972,101 +1970,92 @@ function applyTurnStep(p, yawAngle, stepArc, duty, liftH, weight, offsets) {
     l.x = ox * cos(ang) + oz * sin(ang);
     l.z = oz * cos(ang) - ox * sin(ang);
     l.y += liftH * weight * lift;
-    l.curl = max(l.curl, 0.85 * weight * curl);
+    l.curl = max(l.curl, 0.8 * weight * curl);
   }
 }
 
-// 14. PURR 360: happy prancing full circle with hearts & stepping paws
-const TURN_OFF = {legFL: 0, legBR: 0.04, legFR: 0.50, legBL: 0.54};
-const purrBaseSeq = (() => {
-  const k1 = Pose.over(IDLE_0, {chest: {y: 25.5}, head: {y: 47.5, pitch: 6 * DEG}, pelvis: {y: 25}, tail: {lift: 60 * DEG}});
-  const k2 = Pose.over(IDLE_0, {chest: {y: 30.5, z: 14}, pelvis: {y: 28.5}, head: {y: 55.0, z: 22, pitch: -8 * DEG}, tail: {lift: 88 * DEG, curlUp: 12 * DEG}, eyes: {open: 0.15, happy: 1}});
-  return buildSeq([[0, IDLE_0], [0.08, k1], [0.18, k2], [0.84, k2], [0.93, Pose.over(IDLE_0, {chest: {y: 27}, head: {y: 49.5}})], [1, IDLE_0]], {tail: 0.03, earL: 0.02, earR: 0.02});
-})();
-
 function clipPurr360(q) {
-  const p = purrBaseSeq(q);
-  const env = win(q, 0.07, 0.95, 0.10);
+  const p = Pose.clone(IDLE_0);
+  const env = win(q, 0.07, 0.94, 0.10);
   const u = clamp((q - 0.09) / 0.80);
   const a = 0.16;
   const yaw = TAU * (u < a ? u * u / (2 * a) : u > 1 - a ? 1 - a - (1 - u) * (1 - u) / (2 * a) : u - a * 0.5) / (1 - a);
   p.root.yaw = q >= 0.89 ? TAU : yaw;
-  const steps = 6;
-  const sp = (p.root.yaw / TAU) * steps;
-  applyTurnStep(p, p.root.yaw, TAU / steps, 0.56, 11.5, win(q, 0.08, 0.92, 0.07), TURN_OFF);
-  const bounce = 0.5 - 0.5 * cosC(2 * sp - 0.05);
-  p.chest.y  += 1.9 * env * bounce;
-  p.pelvis.y += 1.6 * env * (0.5 - 0.5 * cosC(2 * sp - 0.12));
-  p.head.y   += 2.0 * env * (0.5 - 0.5 * cosC(2 * sp - 0.16));
-  p.head.roll += 8 * DEG * env * sinC(sp - 0.1);
-  p.head.yaw  += 14 * DEG * env;
-  p.chest.roll += 4.5 * DEG * env * sinC(sp);
-  p.fx.hearts = win(q, 0.18, 0.86, 0.10);
-  p.fx.phase = q;
+  applyTurnStep(p, p.root.yaw, TAU / 6, 0.56, 9.5, win(q, 0.08, 0.92, 0.07), TURN_OFF);
+  const sp = (p.root.yaw / TAU) * 6;
+  p.chest.y  += 2.2 * env + 1.4 * env * (0.5 - 0.5 * cosC(2 * sp));
+  p.pelvis.y += 1.6 * env + 1.2 * env * (0.5 - 0.5 * cosC(2 * sp - 0.12));
+  p.head.y   += 3.0 * env + 1.5 * env * (0.5 - 0.5 * cosC(2 * sp - 0.16));
+  p.head.yaw += 14 * DEG * env;
+  p.head.pitch -= 6 * DEG * env;
+  p.tail.lift = mix(p.tail.lift, 84 * DEG, env);
+  p.eyes.open = mix(1, 0.15, env);
+  p.eyes.happy = env;
+  p.mouth.blush = 0.65 * env;
+  p.fx.hearts = win(q, 0.16, 0.88, 0.10);
+  p.fx.phase = q * 2;
   return p;
 }
 
-// 15. SPIN FALL: rapid spin -> dizzy flop on side with squash -> wobble up & shake head
+// 15. SPIN FALL (includes Pose 10 adorable belly-up flop with 4 short dark paws in the air!)
 function clipSpinFall(q) {
   const p = Pose.clone(IDLE_0);
-  if (q < 0.44) {
-    const u = q / 0.44;
+  if (q < 0.38) {
+    const u = q / 0.38;
     const ease = u * u * (2 - u);
     p.root.yaw = TAU * 2.0 * ease;
-    applyTurnStep(p, p.root.yaw, TAU / 5, 0.48, 12, win(u, 0, 1, 0.08), TURN_OFF);
-    p.head.yaw = 28 * DEG * smoothstep(0, 0.25, u);
-    p.head.roll = 10 * DEG * sin(u * 18);
-    p.tail.lift = 35 * DEG;
-    p.tail.side = -25 * DEG;
-    p.tail.curlSide = -65 * DEG;
-    p.earL.pitch = p.earR.pitch = 16 * DEG * smoothstep(0.3, 0.9, u);
-  } else if (q < 0.78) {
-    const u = (q - 0.44) / 0.34;
-    const fall = smoothstep(0, 0.26, u);
-    const hitBounce = bump(u, 0.28, 0.14);
-    p.root.roll = 82 * DEG * fall;
-    p.root.pivotY = 18;
-    p.root.squash = 1 - 0.20 * hitBounce;
-    p.pelvis.y = mix(26.5, 16, fall);
-    p.chest.y  = mix(28.0, 17, fall);
-    p.head.y   = mix(50.5, 22, fall);
-    p.head.roll = 18 * DEG * fall;
-    p.legFL.y = 8 * fall; p.legFR.y = 12 * fall;
-    p.legBL.y = 7 * fall; p.legBR.y = 11 * fall;
-    p.legFL.curl = p.legFR.curl = p.legBL.curl = p.legBR.curl = 0.75 * fall;
-    p.tail.lift = -10 * DEG * fall;
-    p.tail.ground = 1;
-    p.eyes.dizzy = smoothstep(0.10, 0.30, u);
+    applyTurnStep(p, p.root.yaw, TAU / 5, 0.48, 10, win(u, 0, 1, 0.08), TURN_OFF);
+    p.head.yaw = 24 * DEG * smoothstep(0, 0.25, u);
+    p.tail.lift = 34 * DEG; p.tail.side = -24 * DEG; p.tail.curlSide = -55 * DEG;
+  } else if (q < 0.80) {
+    // Pose 10: cute reclined belly-up flop showing chubby cream belly, tilted face & 4 curled dark paws!
+    const u = (q - 0.38) / 0.42;
+    const fall = smoothstep(0, 0.22, u);
+    const wiggle = sin(u * TAU * 2.5) * (1 - u * 0.4);
+    p.root.roll = 128 * DEG * fall;
+    p.root.pivotY = 17;
+    p.root.y = 4 * fall;
+    p.pelvis.y = mix(23.2, 16.5, fall);
+    p.chest.y  = mix(24.6, 18.0, fall);
+    p.head.y   = mix(44.2, 26.5, fall);
+    p.head.z   = mix(20.4, 23.5, fall);
+    p.head.pitch = -28 * DEG * fall;
+    p.head.roll  = 16 * DEG * fall;
+    p.legFL = {x: 11.5,  y: -2 * fall, z: 16 + 2 * wiggle, curl: 0.75 * fall};
+    p.legFR = {x: -13.5, y: -4 * fall, z: 15 - 2 * wiggle, curl: 0.75 * fall};
+    p.legBL = {x: 12.0,  y: -2 * fall, z: -13 - 2 * wiggle, curl: 0.75 * fall};
+    p.legBR = {x: -13.5, y: -4 * fall, z: -12 + 2 * wiggle, curl: 0.75 * fall};
+    p.tail.lift = 25 * DEG; p.tail.curlUp = 48 * DEG; p.tail.side = -35 * DEG * fall; p.tail.ground = 0;
+    p.eyes.dizzy = smoothstep(0.08, 0.24, u);
     p.eyes.phase = q * 4;
-    p.fx.stars = smoothstep(0.20, 0.35, u) * (1 - smoothstep(0.82, 1.0, u));
+    p.fx.stars = smoothstep(0.16, 0.30, u) * (1 - smoothstep(0.84, 1.0, u));
     p.fx.phase = q;
   } else {
-    const u = (q - 0.78) / 0.22;
-    const rec = smoothstep(0, 0.60, u);
-    p.root.roll = 82 * DEG * (1 - rec);
-    p.root.pivotY = 18 * (1 - rec);
-    p.pelvis.y = mix(16, 26.5, rec);
-    p.chest.y  = mix(17, 28.0, rec);
-    p.head.y   = mix(22, 50.5, rec);
-    p.eyes.dizzy = 1 - smoothstep(0, 0.45, u);
-    p.eyes.phase = q * 4;
-    addHeadShake(p, u, 0.42, 0.98, 2.8);
+    const u = (q - 0.80) / 0.20;
+    const rec = smoothstep(0, 0.62, u);
+    p.root.roll = 128 * DEG * (1 - rec);
+    p.root.pivotY = 17 * (1 - rec);
+    p.root.y = 4 * (1 - rec);
+    p.pelvis.y = mix(16.5, 23.2, rec);
+    p.chest.y  = mix(18.0, 24.6, rec);
+    p.head.y   = mix(26.5, 44.2, rec);
+    addHeadShake(p, u, 0.45, 0.98, 2.6);
   }
   return p;
 }
 
-// 16. ROLL: compact curled tumble rolling cleanly on the floor
+// 16. ROLL: compact mochi ball forward somersault
 const ROLL_BASE = Pose.make({
-  root:   {pivotY: 22},
+  root:   {pivotY: 19},
   pelvis: {y: 16, z: -8},
-  chest:  {y: 26, z: 4},
-  head:   {y: 42, z: 14, pitch: 26 * DEG},
+  chest:  {y: 23, z: 3},
+  head:   {y: 36, z: 13, pitch: 28 * DEG},
   legFL:  {x: 7, y: 4, z: 7, curl: 1},
   legFR:  {x: -7, y: 4, z: 7, curl: 1},
-  legBL:  {x: 9, y: 3, z: -2, curl: 1},
-  legBR:  {x: -9, y: 3, z: -2, curl: 1},
-  tail:   {lift: -110 * DEG, curlUp: -115 * DEG, ground: 0},
-  eyes:   {open: 0.2, happy: 0.9}
+  legBL:  {x: 8.5, y: 3, z: -2, curl: 1},
+  legBR:  {x: -8.5, y: 3, z: -2, curl: 1},
+  tail:   {lift: -105 * DEG, curlUp: -110 * DEG, ground: 0},
+  eyes:   {open: 0.15, happy: 0.9}
 });
 
 function clipRoll(q) {
@@ -1074,682 +2063,369 @@ function clipRoll(q) {
   const ang = TAU * q;
   p.root.pitch = ang;
   const g = pow(0.5 + 0.5 * cos(ang - 130 * DEG), 1.5);
-  p.earL.pitch = p.earR.pitch = (12 + 78 * g) * DEG;
-  p.root.y = 2.5 * g;
-  p.shadow.scale = 1 - 0.08 * g;
+  p.earL.pitch = p.earR.pitch = (10 + 55 * g) * DEG;
+  p.root.y = 2.2 * g;
+  return p;
+}
+
+// 17. POUNCE (Pose 3 & Pose 12): deliberate supple tail-sway crouch -> parabolic leap -> belly-slide pin!
+const pounceSeq = (() => {
+  const crouch = Pose.over(IDLE_0, {
+    pelvis: {y: 24.5, z: -14.5},
+    chest:  {y: 15.2, z: 12.5},
+    head:   {y: 30.5, z: 23.5, pitch: -4 * DEG},
+    earL:   {pitch: 18 * DEG, splay: 12 * DEG},
+    earR:   {pitch: 18 * DEG, splay: 12 * DEG},
+    legFL:  {x: 8.2, y: 0, z: 19.5},
+    legFR:  {x: -8.2, y: 0, z: 19.5},
+    legBL:  {x: 9.0, y: 0, z: -13.5},
+    legBR:  {x: -9.0, y: 0, z: -13.5},
+    tail:   {lift: 16 * DEG, curlUp: 18 * DEG}
+  });
+  const launch = Pose.over(IDLE_0, {
+    pelvis: {y: 27.5, z: -18.0},
+    chest:  {y: 33.5, z: 16.5},
+    head:   {y: 49.5, z: 27.0, pitch: 2 * DEG},
+    earL:   {pitch: 16 * DEG, splay: 8 * DEG}, earR: {pitch: 16 * DEG, splay: 8 * DEG},
+    legFL:  {x: 6.4, y: 13.0, z: 33.0, curl: 0.25},
+    legFR:  {x: -6.4, y: 13.0, z: 33.0, curl: 0.25},
+    legBL:  {x: 8.4, y: 2.0, z: -29.0, curl: 0.1},
+    legBR:  {x: -8.4, y: 2.0, z: -29.0, curl: 0.1},
+    tail:   {lift: 26 * DEG, curlUp: 24 * DEG},
+    shadow: {scale: 0.84, alpha: 0.78}
+  });
+  const air = Pose.over(IDLE_0, {
+    pelvis: {y: 35.0, z: -19.0},
+    chest:  {y: 32.5, z: 18.0},
+    head:   {y: 47.5, z: 29.0, pitch: 8 * DEG},
+    earL:   {pitch: 20 * DEG, splay: 10 * DEG}, earR: {pitch: 20 * DEG, splay: 10 * DEG},
+    legFL:  {x: 6.0, y: 8.0, z: 36.5, curl: 0.12},
+    legFR:  {x: -6.0, y: 8.0, z: 36.5, curl: 0.12},
+    legBL:  {x: 8.4, y: 14.0, z: -35.0, curl: 0.28},
+    legBR:  {x: -8.4, y: 14.0, z: -35.0, curl: 0.28},
+    tail:   {lift: 28 * DEG, curlUp: 22 * DEG},
+    shadow: {scale: 0.72, alpha: 0.62}
+  });
+  const land = Pose.over(IDLE_0, {
+    pelvis: {y: 18.5, z: -15.5},
+    chest:  {y: 14.8, z: 15.5},
+    head:   {y: 29.5, z: 25.5, pitch: 6 * DEG},
+    earL:   {pitch: 16 * DEG, splay: 8 * DEG}, earR: {pitch: 16 * DEG, splay: 8 * DEG},
+    legFL:  {x: 6.4, y: 0, z: 32.5, curl: 0},
+    legFR:  {x: -6.4, y: 0, z: 32.5, curl: 0},
+    legBL:  {x: 8.8, y: 0, z: -23.5, curl: 0},
+    legBR:  {x: -8.8, y: 0, z: -23.5, curl: 0},
+    tail:   {lift: 18 * DEG, curlUp: 28 * DEG}
+  });
+  const slide = Pose.over(land, {
+    pelvis: {y: 18.2, z: -14.0}, chest: {y: 15.5, z: 14.5},
+    legFL: {z: 30.0}, legFR: {z: 30.0}, legBL: {z: -20.5}, legBR: {z: -20.5},
+    tail: {lift: 26 * DEG, curlUp: 38 * DEG}
+  });
+  return buildSeq([
+    [0.00, IDLE_0],
+    [0.08, crouch],
+    [0.46, crouch],
+    [0.54, launch],
+    [0.62, air],
+    [0.72, land, 'hit'],
+    [0.84, slide],
+    [1.00, IDLE_0]
+  ], {tail: 0.05, earL: 0.03, earR: 0.03});
+})();
+
+function clipPounce(q) {
+  const p = pounceSeq(q);
+  if (q > 0.08 && q < 0.47) {
+    const w = (q - 0.08) / 0.39;
+    const env = sin(PI * w);
+    const wig = sin(w * TAU * 2.0);
+    p.pelvis.x += 2.4 * env * wig;
+    p.pelvis.roll += 6 * DEG * env * wig;
+    p.tail.side += 20 * DEG * env * sin(w * TAU * 2.0 - 0.65);
+    p.tail.curlSide += 40 * DEG * env * sin(w * TAU * 2.0 - 1.35);
+    p.tail.curlUp += 12 * DEG * env * sin(w * TAU * 2.0 - 0.9);
+    p.tail.wave = 0.44 * env;
+    p.tail.phase = -w * TAU * 2.0;
+  } else if (q >= 0.47 && q < 0.90) {
+    p.tail.wave = 0.22 * (1 - (q - 0.47) / 0.43);
+    p.tail.phase = -q * TAU * 1.8;
+  }
+  if (q >= 0.71 && q <= 0.84) {
+    const imp = 1 - (q - 0.71) / 0.13;
+    p.fx.impactL = p.fx.impactR = imp;
+  }
+  return p;
+}
+
+// 18. WASH (Pose 6 seated cute raised-paw / face-grooming! From PawCursor + character sheet Row 2 Col 3!)
+function clipWash(q) {
+  const p = clipSit(frac(q * 2));
+  const active = hold4(q, 0.05, 0.16, 0.84, 0.96);
+  const cyc = frac(clamp((q - 0.12) / 0.76) * 2);
+  const lick = hold4(cyc, 0.0, 0.18, 0.32, 0.48);
+  const sweep = clamp((cyc - 0.40) / 0.54);
+  const arc = sin(PI * sweep);
+  const earBrush = bump(sweep, 0.48, 0.20);
+
+  p.chest.y += 1.5 * active;
+  p.head.x  -= 1.6 * active - 1.2 * lick;
+  p.head.y  -= (2.5 * active + 1.8 * lick - 2.0 * arc);
+  p.head.z  += 2.2 * active + 1.2 * lick;
+  p.head.yaw  -= (12 * active - 6 * lick) * DEG;
+  p.head.pitch += (10 * active + 10 * lick - 6 * arc) * DEG;
+  p.head.roll  += (10 * active + 8 * arc) * DEG;
+
+  // Raise right front paw (-X = viewer's left in Pose 6!) to chest/cheek
+  const lickPos = V3(-9.5, 27.5, 24.5);
+  const wipePos = V3(-15.5 + 3.0 * sweep, 34.0 + 10.0 * arc, 18.5 + 3.5 * cos(PI * sweep));
+  const goal = lerp3(wipePos, lickPos, lick);
+  p.legFR.x = mix(p.legFR.x, goal.x, active);
+  p.legFR.y = mix(p.legFR.y, goal.y, active);
+  p.legFR.z = mix(p.legFR.z, goal.z, active);
+  p.legFR.curl = (0.35 + 0.45 * lick + 0.3 * arc) * active;
+
+  p.earR.pitch += 32 * DEG * earBrush * active;
+  p.earR.splay += 14 * DEG * earBrush * active;
+  p.eyes.open = 1 - (0.85 * arc + 0.35 * lick) * active;
+  p.eyes.happy = (0.75 * arc + 0.3 * lick) * active;
+  p.mouth.open = 0.34 * lick * active;
+  p.mouth.blush = 0.45 * active;
+  return p;
+}
+
+// 19. KNEAD: blissful biscuit-making with happy crescent eyes & floating hearts (PawCursor)
+function clipKnead(q) {
+  const p = Pose.clone(IDLE_0);
+  const active = hold4(q, 0.05, 0.16, 0.84, 0.96);
+  const wave = sinC(q * 4);
+  const left = max(0, wave), right = max(0, -wave);
+  p.pelvis.y = 25.5 + 1.8 * active;
+  p.chest.y  = 18.5 - 2.0 * active + 1.4 * abs(wave);
+  p.head.y   = 37.5 - 2.2 * active + 1.2 * abs(wave);
+  p.head.z   = 21.8;
+  p.head.pitch = 10 * DEG * active;
+  p.head.roll  = 9 * DEG * wave * active;
+  p.chest.roll = 11 * DEG * wave * active;
+  p.legFL = {x: 8.2,  y: 10.5 * left * active,  z: 18.5 + 4.8 * left * active,  curl: (0.2 + 0.75 * left) * active};
+  p.legFR = {x: -8.2, y: 10.5 * right * active, z: 18.5 + 4.8 * right * active, curl: (0.2 + 0.75 * right) * active};
+  p.tail.lift = 68 * DEG;
+  p.tail.side = 15 * DEG * wave;
+  p.tail.curlSide = 26 * DEG * sinC(q * 2);
+  p.eyes.open = 1 - 0.88 * active;
+  p.eyes.happy = 0.9 * active;
+  p.mouth.blush = 0.75 * active;
+  p.fx.hearts = 0.55 * hold4(q, 0.16, 0.30, 0.74, 0.90);
+  p.fx.phase = q * 2;
+  return p;
+}
+
+// 20. PET: affectionate head-scritch purring reaction (closes eyes into ︵ ︵, leans cheek, floats hearts!)
+function clipPet(q, lean = 0, sitting = true) {
+  const p = sitting ? clipSit(q) : clipIdle(q);
+  const sway = sinC(q);
+  const purr = sinC(q * 6);
+  p.chest.y += 1.6 + 0.45 * purr;
+  p.head.x  += 3.2 * lean + 1.0 * sway;
+  p.head.y  += 2.0 + 0.4 * purr;
+  p.head.z  += 1.8;
+  p.head.yaw  -= 10 * DEG * lean;
+  p.head.pitch -= 11 * DEG;
+  p.head.roll  += (15 * lean + 5 * sway) * DEG;
+  p.earL.splay += 12 * DEG; p.earR.splay += 12 * DEG;
+  p.earL.pitch += 10 * DEG; p.earR.pitch += 10 * DEG;
+  p.root.squash = 1 + 0.02 * purr;
+  p.eyes.open = 0.10;
+  p.eyes.happy = 0.96;
+  p.mouth.blush = 0.85;
+  p.fx.hearts = 0.88;
+  p.fx.phase = q * 1.5;
   return p;
 }
 
 const CLIPS = {
   idle:     {label: '待机',     duration: 4.00, loop: true,  frames: 32, pose: clipIdle},
-  walk:     {label: '走路',     duration: 0.72, loop: true,  frames: 16, pose: clipWalk, stride: WALK_CFG.stride},
-  run:      {label: '小跑',     duration: 0.44, loop: true,  frames: 12, pose: clipRun,  stride: RUN_CFG.stride},
+  walk:     {label: '走路',     duration: 0.76, loop: true,  frames: 16, pose: clipWalk, stride: WALK_CFG.stride},
+  run:      {label: '小跑',     duration: 0.46, loop: true,  frames: 12, pose: clipRun,  stride: RUN_CFG.stride},
+  pounce:   {label: '猛扑',     duration: 1.55, loop: false, frames: 36, pose: clipPounce, next: 'idle'},
   sit:      {label: '坐下',     duration: 4.00, loop: true,  frames: 32, pose: clipSit},
-  loading:  {label: '歪头思考', duration: 3.20, loop: true,  frames: 32, pose: clipLoading},
+  loading:  {label: '歪头',     duration: 3.20, loop: true,  frames: 32, pose: clipLoading},
+  wash:     {label: '洗脸',     duration: 2.50, loop: false, frames: 32, pose: clipWash,   next: 'sit'},
+  knead:    {label: '踩奶',     duration: 2.65, loop: false, frames: 32, pose: clipKnead,  next: 'sit'},
+  pet:      {label: '撸猫呼噜', duration: 3.00, loop: true,  frames: 32, pose: q => clipPet(q, 0.35, true)},
   lieDown:  {label: '趴下',     duration: 2.10, loop: false, frames: 32, pose: clipLieDown, next: 'sleep'},
   sleep:    {label: '睡觉',     duration: 3.60, loop: true,  frames: 32, pose: clipSleep},
-  wake:     {label: '醒来',     duration: 2.80, loop: false, frames: 42, pose: clipWake, next: 'idle'},
-  pawLeft:  {label: '左爪拍',   duration: 0.42, loop: false, frames: 16, pose: clipPawLeft, next: 'idle'},
+  wake:     {label: '醒来',     duration: 2.80, loop: false, frames: 42, pose: clipWake,   next: 'idle'},
+  pawLeft:  {label: '左爪拍',   duration: 0.42, loop: false, frames: 16, pose: clipPawLeft,  next: 'idle'},
   pawRight: {label: '右爪拍',   duration: 0.42, loop: false, frames: 16, pose: clipPawRight, next: 'idle'},
-  pawBoth:  {label: '双爪拍',   duration: 0.52, loop: false, frames: 20, pose: clipPawBoth, next: 'idle'},
+  pawBoth:  {label: '双爪拍',   duration: 0.52, loop: false, frames: 20, pose: clipPawBoth,  next: 'idle'},
   stretch:  {label: '伸懒腰',   duration: 2.80, loop: true,  frames: 24, pose: clipStretch},
-  meow:     {label: '喵叫',     duration: 1.10, loop: false, frames: 28, pose: clipMeow, next: 'idle'},
-  purr360:  {label: '呼噜转圈', duration: 2.60, loop: false, frames: 40, pose: clipPurr360, next: 'idle'},
-  spinFall: {label: '转圈摔倒', duration: 3.60, loop: false, frames: 48, pose: clipSpinFall, next: 'idle'},
+  meow:     {label: '喵叫',     duration: 1.10, loop: false, frames: 28, pose: clipMeow,     next: 'idle'},
+  purr360:  {label: '转圈呼噜', duration: 2.60, loop: false, frames: 40, pose: clipPurr360,  next: 'idle'},
+  spinFall: {label: '转晕仰肚', duration: 3.60, loop: false, frames: 48, pose: clipSpinFall, next: 'idle'},
   roll:     {label: '打滚',     duration: 0.64, loop: true,  frames: 24, pose: clipRoll}
 };
 
 /* ============================================================================
- * 5. SIAMESE 3D-PROJECTED CEL-SHADED RENDERER (ART_STYLE.md)
+ * 6. WORLD-SPACE FOOTWORK ANTI-SKATE SOLVER (PawCursor Footwork.cs adaptation)
  * ============================================================================ */
-const POLY_N = 24;
-const COS_N = [], SIN_N = [];
-for (let i = 0; i < POLY_N; i++) {
-  COS_N.push(cos(i / POLY_N * TAU));
-  SIN_N.push(sin(i / POLY_N * TAU));
-}
+const footwork = {
+  legs: Array.from({length: 4}, () => ({
+    homeX: 0, homeZ: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0,
+    clock: 0, duration: 0.14, height: 0, planted: false, stepping: false
+  })),
+  reset() {
+    for (const l of this.legs) { l.planted = false; l.stepping = false; l.clock = 0; }
+  },
+  plant(pose, worldX, worldZ, totalYaw, travelVx, travelVz, turnRate, dt, lifted) {
+    const sy = sin(totalYaw), cy = cos(totalYaw);
+    // Forward = (sy, cy), Right = (-cy, sy) in model-to-ground plane where +X_model = cat's left
+    // Wait: at yaw=0 (facing +Z), cat's left (+X_model) is screen +X = (1, 0) = (cy, -sy)!
+    const fwdX = sy, fwdZ = cy;
+    const leftX = cy, leftZ = -sy;
+    const spd = hypot(travelVx, travelVz);
+    const pace = spd + 20 * abs(turnRate);
+    const dur = clamp(0.16 - pace * 0.0002, 0.09, 0.16);
+    const quiet = spd < 14 && abs(turnRate) < 0.6;
 
-// Project a 3D sphere into a 2D support polygon
-function sphereRing(pt3, r) {
-  const p = project(pt3);
-  const px = new Float64Array(POLY_N), py = new Float64Array(POLY_N), h = new Float64Array(POLY_N);
-  for (let i = 0; i < POLY_N; i++) {
-    px[i] = p.x + r * COS_N[i];
-    py[i] = p.y + r * SIN_N[i];
-    h[i]  = px[i] * COS_N[i] + py[i] * SIN_N[i];
-  }
-  return {px, py, h, depth: p.depth};
-}
+    const prefX = [0, 0, 0, 0], prefZ = [0, 0, 0, 0], strain = [-1, -1, -1, -1];
+    let active = 0;
 
-// Project a 3D ellipsoid (e.g. skull) into a smooth 2D support polygon
-function ellipsoidRing(center3, axes, radii, inflate = 0) {
-  const p = project(center3);
-  let a = 0, b = 0, c = 0;
-  const cols = [[axes.x, radii[0]], [axes.y, radii[1]], [axes.z, radii[2]]];
-  for (const [ax, r] of cols) {
-    const vx = ax.x * r;
-    const vy = (ax.z * SE - ax.y * CE) * r;
-    a += vx * vx; b += vx * vy; c += vy * vy;
-  }
-  const px = new Float64Array(POLY_N), py = new Float64Array(POLY_N), h = new Float64Array(POLY_N);
-  for (let i = 0; i < POLY_N; i++) {
-    const cx = COS_N[i], sy = SIN_N[i];
-    const qx = a * cx + b * sy, qy = b * cx + c * sy;
-    const denom = sqrt(qx * cx + qy * sy) || 1e-6;
-    px[i] = p.x + qx / denom + inflate * cx;
-    py[i] = p.y + qy / denom + inflate * sy;
-    h[i]  = px[i] * cx + py[i] * sy;
-  }
-  return {px, py, h, depth: p.depth};
-}
+    for (let i = 0; i < 4; i++) {
+      const f = pose[LEG_NAMES[i]];
+      const px = worldX + leftX * f.x + fwdX * f.z;
+      const pz = worldZ + leftZ * f.x + fwdZ * f.z;
+      prefX[i] = px; prefZ[i] = pz;
+      const leg = this.legs[i];
 
-// Trace smooth convex-hull capsule chain from an array of support rings
-function traceRingChain(c, rings) {
-  const count = max(1, rings.length - 1);
-  for (let s = 0; s < count; s++) {
-    const r0 = rings[s], r1 = rings[s + 1] || r0;
-    const last = POLY_N - 1;
-    let best = r0.h[last] >= r1.h[last] ? r0 : r1;
-    let gx = best.px[last], gy = best.py[last];
-    for (let i = 0; i <= POLY_N; i++) {
-      const idx = i % POLY_N;
-      const cur = r0.h[idx] >= r1.h[idx] ? r0 : r1;
-      const ex = cur.px[idx], ey = cur.py[idx];
-      if (i === 0) c.moveTo((gx + ex) * 0.5, (gy + ey) * 0.5);
-      else c.quadraticCurveTo(gx, gy, (gx + ex) * 0.5, (gy + ey) * 0.5);
-      gx = ex; gy = ey;
-    }
-    c.closePath();
-  }
-}
-
-function buildBodyRings(rig, inflate = 0) {
-  const b = SIAMESE.body, u = rig.upright;
-  const rp = mix(b.pelvis[0], b.pelvis[1], u);
-  const rm = mix(b.mid[0], b.mid[1], u);
-  const rc = mix(b.chest[0], b.chest[1], u);
-  const rings = [];
-  for (const t of [0, 0.25, 0.5, 0.75, 1]) {
-    const pt = bez3(rig.pelvis, rig.spine, rig.chest, t);
-    const o = 1 - t;
-    const r = (o * o * rp + 2 * o * t * rm + t * t * rc) + inflate;
-    rings.push(sphereRing(pt, r));
-  }
-  // Smooth neck bridge into head base
-  rings.push(sphereRing(rig.neck, mix(b.neck[0], b.neck[1], u) + inflate));
-  return rings;
-}
-
-function buildLegRings(rig, leg, inflate = 0) {
-  const b = SIAMESE.body, u = rig.upright;
-  // Anchor upper thigh right into the pelvis/chest curve so back-to-hind-leg flows as one continuous arc
-  const anchor = lerp3(leg.hip, leg.isFront ? rig.chest : rig.pelvis, leg.isFront ? 0.16 : 0.12);
-  const ctrl = V3(
-    leg.knee.x * 1.15 - (anchor.x + leg.paw.x) * 0.075,
-    leg.knee.y * 1.15 - (anchor.y + leg.paw.y) * 0.075,
-    leg.knee.z * 1.15 - (anchor.z + leg.paw.z) * 0.075
-  );
-  const r0 = leg.isFront ? b.front[0] : mix(b.back[0][0], b.back[0][1], u);
-  const r1 = leg.isFront ? b.front[1] : mix(b.back[1][0], b.back[1][1], u);
-  const rings = [];
-  for (const t of [0, 0.28, 0.56, 0.84, 1]) {
-    const o = 1 - t;
-    const r = o * o * r0 + 2 * o * t * r1 + t * t * b.paw + inflate;
-    rings.push(sphereRing(bez3(anchor, ctrl, leg.paw, t), r));
-  }
-  rings.push(sphereRing(leg.foot, b.foot + inflate));
-  return rings;
-}
-
-// Draw a leg with its dark Siamese sock cleanly clipped inside the leg's own silhouette
-// Uses a gentle downward-curving cuff edge (concave toward paw) like the reference sheet—never a convex capsule bump
-function drawLegFilled(sc, item, pal) {
-  sc.fillStyle = pal.fur;
-  sc.beginPath();
-  traceRingChain(sc, item.inRings);
-  sc.fill();
-  sc.save();
-  sc.beginPath();
-  traceRingChain(sc, item.inRings);
-  sc.clip();
-  const leg = item.leg;
-  const sockTop3 = lerp3(leg.paw, leg.knee, 0.44);
-  const pTop = project(sockTop3);
-  const pHip = project(leg.hip);
-  const pBot = project(leg.foot);
-  // Use full hip-to-foot leg axis so high-swinging hind legs never flip the cuff onto the thigh
-  let dx = pBot.x - pHip.x, dy = pBot.y - pHip.y;
-  const dl = hypot(dx, dy);
-  if (dl > 0.5) { dx /= dl; dy /= dl; } else { dx = 0; dy = 1; }
-  const px = -dy, py = dx;
-  const W = 16, D = 22;
-  const lx = pTop.x - px * W - dx * 1.8, ly = pTop.y - py * W - dy * 1.8;
-  const rx = pTop.x + px * W - dx * 1.8, ry = pTop.y + py * W - dy * 1.8;
-  const cx = pTop.x + dx * 3.4,          cy = pTop.y + dy * 3.4;
-  sc.fillStyle = pal.point;
-  sc.beginPath();
-  sc.moveTo(lx, ly);
-  sc.quadraticCurveTo(cx, cy, rx, ry);
-  sc.lineTo(rx + dx * D, ry + dy * D);
-  sc.lineTo(lx + dx * D, ly + dy * D);
-  sc.closePath();
-  sc.fill();
-  sc.restore();
-}
-
-// Daifuku / bun-shaped 3D head silhouette: narrower upper cranium + wider soft lower cheeks
-function buildHeadRings(rig, scaleFactor = 1, inflate = 0) {
-  const sk = SIAMESE.skull.map(r => r * scaleFactor);
-  const ch = SIAMESE.cheeks.map(r => r * scaleFactor);
-  const cheekCenter = rig.headPt(0, SIAMESE.cheekDrop * scaleFactor, 0);
-  return [
-    ellipsoidRing(rig.head, rig.headAxes, sk, inflate),
-    ellipsoidRing(cheekCenter, rig.headAxes, ch, inflate)
-  ];
-}
-
-// Wide-base rounded triangular ear built from 3 convex-hull sphere pairs
-function traceEarShape(c, ear, inflate = 0) {
-  const rOut = sphereRing(ear.baseOut, 5.4 + inflate);
-  const rIn  = sphereRing(ear.baseIn,  5.2 + inflate);
-  const rMid = sphereRing(ear.base,    6.2 + inflate);
-  const rTip = sphereRing(ear.tip,     3.2 + inflate);
-  traceRingChain(c, [rOut, rTip]);
-  traceRingChain(c, [rIn,  rTip]);
-  traceRingChain(c, [rMid, rTip]);
-}
-
-function traceInnerEar(c, ear) {
-  const rOut = sphereRing(ear.inOut, 2.2);
-  const rIn  = sphereRing(ear.inIn,  2.0);
-  const rTip = sphereRing(ear.inTip, 1.3);
-  traceRingChain(c, [rOut, rTip]);
-  traceRingChain(c, [rIn,  rTip]);
-}
-
-function drawTailSegments(c, tailPts, color, extraW = 0) {
-  const n = tailPts.length - 1;
-  c.strokeStyle = color;
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  for (let i = 1; i <= n; i++) {
-    const p0 = project(tailPts[i - 1]);
-    const p1 = project(tailPts[i]);
-    const r = mix(SIAMESE.tailR0, SIAMESE.tailR1, pow(i / n, 0.85));
-    c.lineWidth = r * 2 + extraW * 2;
-    c.beginPath();
-    c.moveTo(p0.x, p0.y);
-    c.lineTo(p1.x, p1.y);
-    c.stroke();
-  }
-}
-
-function drawHeadFeatures(c, rig, pose, pal) {
-  const sk = SIAMESE.cheeks;
-  const camDir = V3(0, SE, CE);
-  const headFwd = nrm3(rig.headAxes.z);
-  const facing = dot3(headFwd, camDir);
-  if (facing <= -0.10) return;
-
-  // Clip face mask & features cleanly inside the 3D bun-shaped head silhouette
-  c.save();
-  const headRings = buildHeadRings(rig, 1, 0);
-  c.beginPath();
-  traceRingChain(c, headRings);
-  c.clip();
-
-  // Solid opaque spherical-cap cocoa mask: full and rounded in front & 90deg profile, smoothly recedes past 90deg
-  const maskScale = smoothstep(-0.10, 0.05, facing);
-  if (maskScale > 0.01) {
-    const maskPts = [];
-    const M = 36;
-    const capAngle = mix(12, 74, maskScale) * DEG;
-    const sinCap = sin(capAngle);
-    const hc = project(rig.head);
-    for (let i = 0; i < M; i++) {
-      const a = (i / M) * TAU;
-      const u = cos(a) * sinCap * 0.84;
-      const v = sin(a) * sinCap * 0.68 - 0.02;
-      const w = sqrt(max(0.02, 1 - u * u - v * v));
-      const n3 = nrm3(V3(
-        rig.headAxes.x.x * u + rig.headAxes.y.x * v + rig.headAxes.z.x * w,
-        rig.headAxes.x.y * u + rig.headAxes.y.y * v + rig.headAxes.z.y * w,
-        rig.headAxes.x.z * u + rig.headAxes.y.z * v + rig.headAxes.z.z * w
-      ));
-      let pt2 = project(rig.headPt(u * sk[0], v * SIAMESE.skull[1], w * sk[2]));
-      if (dot3(n3, camDir) < 0) {
-        const dx = pt2.x - hc.x, dy = pt2.y - hc.y;
-        const dl = hypot(dx, dy) || 1;
-        const push = max(sk[0], sk[2]) * 1.45;
-        pt2 = {x: hc.x + (dx / dl) * push, y: hc.y + (dy / dl) * push};
+      if (lifted || f.y > 0.9) {
+        leg.planted = false; leg.stepping = false;
+        leg.homeX = px; leg.homeZ = pz; leg.height = 0;
+        strain[i] = -1;
+      } else if (leg.stepping) {
+        leg.clock += dt;
+        const u = clamp(leg.clock / leg.duration);
+        const lead = ramp(u, 0.72, 0.32);
+        leg.toX = mix(leg.toX, px + travelVx * dur * 0.5, lead);
+        leg.toZ = mix(leg.toZ, pz + travelVz * dur * 0.5, lead);
+        const su = smoothstep(0, 1, u);
+        leg.homeX = mix(leg.fromX, leg.toX, su);
+        leg.homeZ = mix(leg.fromZ, leg.toZ, su);
+        f.y += leg.height * sin(PI * u);
+        leg.stepping = u < 1;
+        leg.planted = !leg.stepping;
+        if (leg.stepping) active++;
+        strain[i] = -1;
+      } else {
+        if (!leg.planted) { leg.homeX = px; leg.homeZ = pz; leg.planted = true; }
+        strain[i] = hypot(leg.homeX - px, leg.homeZ - pz);
       }
-      maskPts.push(pt2);
     }
-    c.fillStyle = pal.mask;
-    c.beginPath();
-    c.moveTo(maskPts[0].x, maskPts[0].y);
-    for (let i = 1; i < M; i++) c.lineTo(maskPts[i].x, maskPts[i].y);
-    c.closePath();
-    c.fill();
-  }
 
-  // Petite, wide-set solid black bean eyes with smooth size emergence at profile edge
-  const lookX = clamp(pose.eyes.lookX || 0, -1, 1) * 0.05;
-  const lookY = clamp(pose.eyes.lookY || 0, -1, 1) * 0.04;
-  const open = clamp(pose.eyes.open, 0, 1.15);
-  const happy = clamp(pose.eyes.happy || 0, 0, 1);
-  const dizzy = clamp(pose.eyes.dizzy || 0, 0, 1);
-
-  for (const side of [1, -1]) {
-    const eu = side * 0.42 + lookX;
-    const ev = -0.02 + lookY;
-    const ew = sqrt(max(0.05, 1 - eu * eu - ev * ev));
-    const normal = nrm3(V3(
-      rig.headAxes.x.x * eu + rig.headAxes.y.x * ev + rig.headAxes.z.x * ew,
-      rig.headAxes.x.y * eu + rig.headAxes.y.y * ev + rig.headAxes.z.y * ew,
-      rig.headAxes.x.z * eu + rig.headAxes.y.z * ev + rig.headAxes.z.z * ew
-    ));
-    const vis = dot3(normal, camDir);
-    const eyeScale = smoothstep(0.18, 0.34, vis);
-    if (eyeScale <= 0.02) continue;
-
-    const ep = project(rig.headPt(eu * sk[0], ev * SIAMESE.skull[1], ew * sk[2]));
-    const right2 = project(rig.headPt((eu + 0.1) * sk[0], ev * SIAMESE.skull[1], ew * sk[2]));
-    const rx = right2.x - ep.x, ry = right2.y - ep.y;
-    const ang = atan2(ry, rx);
-    const sx = mix(0.45, 1.0, smoothstep(0.18, 0.56, vis)) * eyeScale;
-
-    c.save();
-    c.translate(ep.x, ep.y);
-    c.rotate(ang);
-    c.scale(sx, eyeScale);
-
-    if (dizzy > 0.25) {
-      c.strokeStyle = pal.eye;
-      c.lineWidth = 1.9;
-      c.beginPath();
-      const ph = (pose.eyes.phase || 0) * TAU * side;
-      for (let t = 0; t <= 18; t++) {
-        const rr = t * 0.24, aa = t * 0.62 + ph;
-        const px = cos(aa) * rr, py = sin(aa) * rr;
-        t ? c.lineTo(px, py) : c.moveTo(px, py);
+    for (let n = 0; n < 4; n++) {
+      let idx = -1, worst = 0;
+      for (let j = 0; j < 4; j++) if (strain[j] > worst) { worst = strain[j]; idx = j; }
+      if (idx < 0) break;
+      strain[idx] = -1;
+      const large = worst > 16;
+      if (large || (active < 2 && !this.legs[idx ^ 1].stepping && worst > (quiet ? 2.4 : 8.5))) {
+        const l = this.legs[idx];
+        l.stepping = true; l.clock = 0; l.duration = dur * (large ? 0.75 : 1);
+        l.fromX = l.homeX; l.fromZ = l.homeZ;
+        l.toX = prefX[idx]; l.toZ = prefZ[idx];
+        l.height = clamp(2.8 + worst * 0.32, 3.5, 8.0);
+        active++;
       }
-      c.stroke();
-    } else if (open < 0.28) {
-      c.strokeStyle = pal.eye;
-      c.lineWidth = 2.1;
-      c.lineCap = 'round';
-      c.beginPath();
-      const curve = happy > 0.45 ? -2.9 : 2.6;
-      c.moveTo(-3.8, 0);
-      c.quadraticCurveTo(0, curve, 3.8, 0);
-      c.stroke();
-    } else {
-      c.fillStyle = pal.eye;
-      c.beginPath();
-      c.ellipse(0, 0, 3.25, 3.25 * min(1.06, open), 0, 0, TAU);
-      c.fill();
-    }
-    c.restore();
-  }
-
-  // Petite dot nose & delicate 'w' mouth smoothly scaling in from 0 (zero pop)
-  const mouthScale = smoothstep(0.14, 0.34, facing);
-  if (mouthScale > 0.02) {
-    const np = project(rig.headPt(0, -0.01 * sk[1], 0.99 * sk[2]));
-    const nR = project(rig.headPt(0.14 * sk[0], -0.01 * sk[1], 0.98 * sk[2]));
-    const ang = atan2(nR.y - np.y, nR.x - np.x);
-
-    c.save();
-    c.translate(np.x, np.y);
-    c.rotate(ang);
-    c.scale(max(0.45, facing) * mouthScale, mouthScale);
-
-    const mOpen = clamp(pose.mouth.open || 0, 0, 1);
-    if (mOpen > 0.12) {
-      c.fillStyle = pal.pink;
-      c.strokeStyle = pal.eye;
-      c.lineWidth = 1.75;
-      c.beginPath();
-      c.ellipse(0, 3.8, 3.4, 4.3 * mOpen, 0, 0, TAU);
-      c.fill();
-      c.stroke();
     }
 
-    c.strokeStyle = pal.eye;
-    c.lineWidth = 1.9;
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.beginPath();
-    c.moveTo(-4.4, 2.2);
-    c.quadraticCurveTo(-2.2, 4.9, 0, 1.6);
-    c.quadraticCurveTo(2.2, 4.9, 4.4, 2.2);
-    c.stroke();
-
-    c.fillStyle = pal.eye;
-    c.beginPath();
-    c.ellipse(0, -0.3, 2.0, 1.45, 0, 0, TAU);
-    c.fill();
-    c.restore();
-  }
-
-  c.restore();
-}
-
-function drawFX(c, rig, pose, pal) {
-  const fx = pose.fx;
-  if (fx.zzz > 0.05) {
-    const hp = project(rig.head);
-    c.save();
-    c.fillStyle = pal.mask;
-    for (let i = 0; i < 3; i++) {
-      const t = frac((fx.phase || 0) + i / 3);
-      c.globalAlpha = fx.zzz * sin(PI * t);
-      c.font = `700 ${Math.round(10 + 9 * t)}px "Trebuchet MS",sans-serif`;
-      c.fillText('Z', hp.x + 18 + 16 * t + sin(t * TAU) * 3, hp.y - 16 - 34 * t);
-    }
-    c.restore();
-  }
-  if (fx.meow > 0.05) {
-    const hp = project(rig.head);
-    c.save();
-    c.globalAlpha = fx.meow;
-    c.fillStyle = pal.mask;
-    c.font = '700 14px "Microsoft YaHei",sans-serif';
-    c.fillText('喵～', hp.x + 22, hp.y - 24 - 6 * fx.meow);
-    c.restore();
-  }
-  if (fx.hearts > 0.05) {
-    const hp = project(rig.head);
-    c.save();
-    for (let i = 0; i < 2; i++) {
-      const t = frac((fx.phase || 0) * 1.4 + i * 0.5);
-      c.globalAlpha = fx.hearts * sin(PI * t);
-      c.fillStyle = pal.pink;
-      c.font = `700 ${Math.round(12 + 6 * t)}px sans-serif`;
-      c.fillText('♥', hp.x + (i ? -24 : 20) + sin(t * TAU) * 5, hp.y - 26 - 26 * t);
-    }
-    c.restore();
-  }
-  if (fx.stars > 0.05) {
-    const hp = project(rig.head);
-    c.save();
-    c.globalAlpha = fx.stars;
-    c.fillStyle = '#e59f47';
-    for (let i = 0; i < 3; i++) {
-      const a = (fx.phase || 0) * TAU * 2.5 + i * TAU / 3;
-      c.font = '700 12px sans-serif';
-      c.fillText('✦', hp.x + cos(a) * 26 - 5, hp.y - 22 + sin(a) * 8);
-    }
-    c.restore();
-  }
-  for (const [val, leg] of [[fx.impactL, rig.legs.legFL], [fx.impactR, rig.legs.legFR]]) {
-    if (val > 0.05) {
-      const fp = project(leg.floor);
-      const r = 8 + (1 - val) * 18;
-      c.save();
-      c.globalAlpha = val * 0.75;
-      c.strokeStyle = '#dc734b';
-      c.lineWidth = 2.2;
-      c.beginPath();
-      c.ellipse(fp.x, fp.y, r, r * 0.42, 0, 0, TAU);
-      c.stroke();
-      c.restore();
+    for (let i = 0; i < 4; i++) {
+      const l = this.legs[i];
+      if (!l.planted && !l.stepping) continue;
+      let dx = l.homeX - prefX[i], dz = l.homeZ - prefZ[i];
+      const d = hypot(dx, dz);
+      if (d > 14) { dx *= 14 / d; dz *= 14 / d; }
+      const f = pose[LEG_NAMES[i]];
+      f.x += dx * leftX + dz * leftZ;
+      f.z += dx * fwdX  + dz * fwdZ;
     }
   }
-}
+};
 
-function drawSkeletonOverlay(c, rig) {
-  const bone = (a, b, col = '#148aa3') => {
-    const pa = project(a), pb = project(b);
-    c.strokeStyle = col; c.lineWidth = 1.6;
-    c.beginPath(); c.moveTo(pa.x, pa.y); c.lineTo(pb.x, pb.y); c.stroke();
-    c.fillStyle = '#ffe56e'; c.strokeStyle = col; c.lineWidth = 1.3;
-    c.beginPath(); c.arc(pb.x, pb.y, 2.7, 0, TAU); c.fill(); c.stroke();
-  };
-  bone(rig.pelvis, rig.spine);
-  bone(rig.spine, rig.chest);
-  bone(rig.chest, rig.neck);
-  bone(rig.neck, rig.head);
-  bone(rig.head, rig.earL.tip, '#d96b38');
-  bone(rig.head, rig.earR.tip, '#d96b38');
-  for (const name of ['legFL', 'legFR', 'legBL', 'legBR']) {
-    const l = rig.legs[name];
-    bone(l.hip, l.knee, '#148aa3');
-    bone(l.knee, l.paw, '#148aa3');
-    bone(l.paw, l.foot, '#148aa3');
-    const fl = project(l.floor);
-    c.fillStyle = l.floor.y < 1.5 ? '#2ea86f' : '#e07b42';
-    c.beginPath(); c.arc(fl.x, fl.y, 2.4, 0, TAU); c.fill();
-  }
-  for (let i = 1; i < rig.tail.length; i++) bone(rig.tail[i - 1], rig.tail[i], '#9b59b6');
-}
-
-// Offscreen buffers for clean post-composite outer outline
-const spriteBuf = document.createElement('canvas');
-const spriteCtx = spriteBuf.getContext('2d');
-const outlineBuf = document.createElement('canvas');
-const outlineCtx = outlineBuf.getContext('2d');
-const OUTLINE_DIRS = Array.from({length: 16}, (_, i) => [cos(i / 16 * TAU), sin(i / 16 * TAU)]);
-
-function renderCat(c, x, y, scale, pose, debug = false) {
-  const rig = solveRig(pose);
-  const pal = SIAMESE.palette;
-  const outW = SIAMESE.outline;
-
-  const pelP = project(rig.pelvis), chP = project(rig.chest);
-
-  // Ground shadow on main canvas (under outline)
-  c.save();
-  c.translate(x, y);
-  c.scale(scale, scale);
-  const shA = (pose.shadow.alpha ?? 1) * 0.16;
-  const shS = pose.shadow.scale ?? 1;
-  const sx = (pelP.x + chP.x) * 0.5;
-  const sy = (pelP.y + chP.y) * 0.12 + 3;
-  c.fillStyle = `rgba(${pal.shadow},${shA.toFixed(3)})`;
-  c.beginPath();
-  c.ellipse(sx, sy, 34 * shS, 12 * shS, 0, 0, TAU);
-  c.fill();
-  c.restore();
-
-  // Compute offscreen sprite buffer size (model space [-110..110] x [-125..65])
-  const padL = 115, padT = 130, spanW = 230, spanH = 195;
-  const dpr = min(devicePixelRatio || 1, 2);
-  const pxScale = scale * dpr;
-  const bw = max(32, Math.ceil(spanW * pxScale));
-  const bh = max(32, Math.ceil(spanH * pxScale));
-  if (spriteBuf.width !== bw || spriteBuf.height !== bh) {
-    spriteBuf.width = outlineBuf.width = bw;
-    spriteBuf.height = outlineBuf.height = bh;
-  }
-
-  // ---------------- STEP 1: COMPOSITE ALL FLAT-SHADED PARTS ON spriteBuf ----------------
-  const sc = spriteCtx;
-  sc.setTransform(1, 0, 0, 1, 0, 0);
-  sc.clearRect(0, 0, bw, bh);
-  sc.setTransform(pxScale, 0, 0, pxScale, padL * pxScale, padT * pxScale);
-  sc.lineCap = 'round';
-  sc.lineJoin = 'round';
-
-  const bodyRingsIn = buildBodyRings(rig, 0);
-  const headRingsIn = buildHeadRings(rig, 1, 0);
-  const bodyDepth   = (pelP.depth + chP.depth) * 0.5;
-  const headDepth   = project(rig.head).depth;
-  const camDir      = V3(0, SE, CE);
-
-  const legItems = ['legFL', 'legFR', 'legBL', 'legBR'].map(name => {
-    const leg = rig.legs[name];
-    const d = project(leg.paw).depth * 0.65 + project(leg.hip).depth * 0.35;
-    return {
-      leg, depth: d,
-      near: d >= bodyDepth - 2,
-      seamRings: buildLegRings(rig, leg, 0.95),
-      inRings:   buildLegRings(rig, leg, 0)
-    };
-  }).sort((a, b) => a.depth - b.depth);
-
-  // Cat-Cursor style continuous 3D ear occlusion:
-  // Sort ears by normalized 3D skull-surface facing f, then after each back/side ear
-  // overlay a smoothly-scaled skull ellipsoid SV(f) so ear roots emerge continuously with zero popping.
-  const sk = SIAMESE.skull;
-  const hx = rig.headAxes.x, hy = rig.headAxes.y, hz = rig.headAxes.z;
-  const ears = [rig.earL, rig.earR].map(ear => {
-    const bl = ear.baseLocal;
-    const nx = bl.x / sk[0], ny = bl.y / sk[1], nz = bl.z / sk[2];
-    const wDir = nrm3(V3(
-      hx.x * nx + hy.x * ny + hz.x * nz,
-      hx.y * nx + hy.y * ny + hz.y * nz,
-      hx.z * nx + hy.z * ny + hz.z * nz
-    ));
-    return {ear, f: dot3(wDir, camDir)};
-  }).sort((a, b) => a.f - b.f);
-
-  const EAR_COVER_THRESH = 0.62;
-  const coverSkull = f => {
-    if (f >= EAR_COVER_THRESH) return;
-    const k = mix(0.30, 1.0, smoothstep(-EAR_COVER_THRESH, 0.36 - EAR_COVER_THRESH, -f));
-    sc.fillStyle = pal.fur;
-    sc.beginPath();
-    traceRingChain(sc, buildHeadRings(rig, k, 0));
-    sc.fill();
-  };
-
-  // Tail behind body
-  drawTailSegments(sc, rig.tail, pal.point, 0);
-
-  // Far legs (behind torso)
-  for (const item of legItems) {
-    if (item.near) continue;
-    sc.fillStyle = pal.seam;
-    sc.beginPath(); traceRingChain(sc, item.seamRings); sc.fill();
-    drawLegFilled(sc, item, pal);
-  }
-
-  const drawHeadUnit = () => {
-    // Continuously scaled chin divider (zero hard pop)
-    const chinW = 0.9 * smoothstep(0.22, 0.56, dot3(nrm3(rig.headAxes.z), camDir))
-                      * smoothstep(-2, 6, headDepth - bodyDepth);
-    if (chinW > 0.05) {
-      sc.fillStyle = pal.seam;
-      sc.beginPath(); traceRingChain(sc, buildHeadRings(rig, 1, chinW)); sc.fill();
-    }
-    // Base cream daifuku head
-    sc.fillStyle = pal.fur;
-    sc.beginPath(); traceRingChain(sc, headRingsIn); sc.fill();
-    // Draw ears far-to-near with subtle warm inner-ear triangle and smooth coverSkull(f)
-    for (const e of ears) {
-      const seamW = 0.85 * smoothstep(0.35, 0.62, e.f);
-      if (seamW > 0.05) {
-        sc.fillStyle = pal.seam;
-        sc.beginPath(); traceEarShape(sc, e.ear, seamW); sc.fill();
-      }
-      sc.fillStyle = pal.point;
-      sc.beginPath(); traceEarShape(sc, e.ear, 0); sc.fill();
-      const innerA = smoothstep(0.05, 0.45, dot3(e.ear.normal, camDir));
-      if (innerA > 0.02) {
-        sc.save();
-        sc.globalAlpha *= innerA;
-        sc.fillStyle = pal.innerEar;
-        sc.beginPath(); traceInnerEar(sc, e.ear); sc.fill();
-        sc.restore();
-      }
-      coverSkull(e.f);
-    }
-    // Draw face mask & features on top so ears never occlude eyes/muzzle
-    drawHeadFeatures(sc, rig, pose, pal);
-  };
-
-  if (headDepth < bodyDepth - 10) drawHeadUnit();
-
-  // Torso fill
-  sc.fillStyle = pal.fur;
-  sc.beginPath(); traceRingChain(sc, bodyRingsIn); sc.fill();
-
-  // Near legs (in front of torso) with subtle soft lower-leg seam
-  for (const item of legItems) {
-    if (!item.near) continue;
-    sc.fillStyle = pal.seam;
-    sc.beginPath(); traceRingChain(sc, item.seamRings.slice(3)); sc.fill();
-    drawLegFilled(sc, item, pal);
-  }
-
-  // Head in front of body
-  if (headDepth >= bodyDepth - 10) drawHeadUnit();
-
-  // Per-segment front tail overlay (two-pass: all seams first, then all fills so segments never stripe each other)
-  const bodyZ = (rig.pelvis.z + rig.chest.z) * 0.5;
-  const tailN = rig.tail.length - 1;
-  const frontSegs = [];
-  for (let i = 1; i <= tailN; i++) {
-    const pA = rig.tail[i - 1], pB = rig.tail[i];
-    const midZ = (pA.z + pB.z) * 0.5;
-    if (midZ <= bodyZ + 2) continue;
-    const seamW = 0.9 * smoothstep(2, 10, midZ - bodyZ);
-    const p0 = project(pA), p1 = project(pB);
-    const r = mix(SIAMESE.tailR0, SIAMESE.tailR1, pow(i / tailN, 0.85));
-    frontSegs.push({p0, p1, r, seamW});
-  }
-  for (const s of frontSegs) {
-    if (s.seamW <= 0.05) continue;
-    sc.strokeStyle = pal.seam;
-    sc.lineWidth = (s.r + s.seamW) * 2;
-    sc.beginPath(); sc.moveTo(s.p0.x, s.p0.y); sc.lineTo(s.p1.x, s.p1.y); sc.stroke();
-  }
-  for (const s of frontSegs) {
-    sc.strokeStyle = pal.point;
-    sc.lineWidth = s.r * 2;
-    sc.beginPath(); sc.moveTo(s.p0.x, s.p0.y); sc.lineTo(s.p1.x, s.p1.y); sc.stroke();
-  }
-
-  // ---------------- STEP 2: UNIFIED POST-COMPOSITE OUTER OUTLINE ----------------
-  const oc = outlineCtx;
-  oc.setTransform(1, 0, 0, 1, 0, 0);
-  oc.clearRect(0, 0, bw, bh);
-  oc.globalCompositeOperation = 'source-over';
-  const rPx = outW * pxScale;
-  for (const [dx, dy] of OUTLINE_DIRS) {
-    oc.drawImage(spriteBuf, dx * rPx, dy * rPx);
-  }
-  oc.globalCompositeOperation = 'source-in';
-  oc.fillStyle = pal.ink;
-  oc.fillRect(0, 0, bw, bh);
-  oc.globalCompositeOperation = 'source-over';
-
-  // Stamp outline then flat-shaded composite onto main canvas
-  c.drawImage(outlineBuf, 0, 0, bw, bh, x - padL * scale, y - padT * scale, spanW * scale, spanH * scale);
-  c.drawImage(spriteBuf,  0, 0, bw, bh, x - padL * scale, y - padT * scale, spanW * scale, spanH * scale);
-
-  // FX & optional skeleton debug overlay on top
-  c.save();
-  c.translate(x, y);
-  c.scale(scale, scale);
-  drawFX(c, rig, pose, pal);
-  if (debug) drawSkeletonOverlay(c, rig);
-  c.restore();
-  return rig;
-}
+/* ============================================================================
+ * 7. 3D PLUSH YARN BALL PHYSICS (UNIFIED STICKER OUTLINE)
+ * ============================================================================ */
+// Clean overlapping wool-bundle topology (secondary strands tuck neatly under the primary curved band — no messy '#' crisscrossing!)
+const YARN_WOOL_GROOVES = new Path2D(
+  'M-19 11 Q-5 -5 14 -16 M-14 16 Q1 0 18 -10 M-7 20 Q7 6 20 -3 ' +
+  'M-18 -8 Q-11 -4 -6 -2 M-13 -15 Q-5 -10 1 -7 M-5 -19 Q2 -15 8 -12 ' +
+  'M5 10 Q12 14 17 13 M11 3 Q16 6 20 5'
+);
+const YARN_WOOL_RIDGES = new Path2D(
+  'M-17 13.5 Q-2 -2.5 16 -13.5 M-11 18 Q4 3 19.5 -6.5 ' +
+  'M-16 -11.5 Q-8 -7 -2.5 -4.5 M-9 -17.5 Q-1 -13 5 -9.5 ' +
+  'M8 6.5 Q14 10 19 9'
+);
 
 function drawYarnBall(c, x, y, sc, spin = 0) {
+  const ballR = 20.5;
+  const outR  = OUTLINE_R_MODEL; // 2.65: exact match to cat's sticker outline!
+
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.fillStyle = PAL.inkHex;
+  c.beginPath();
+  c.arc(x, y, (ballR + outR) * sc, 0, TAU);
+  c.fill();
+
+  // 3D plush wound-wool ball sphere (clipped cleanly to ballR inside the unified #2E231D border)
   c.save();
   c.translate(x, y);
   c.scale(sc, sc);
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
+  c.beginPath();
+  c.arc(0, 0, ballR, 0, TAU);
+  c.clip();
+
+  // Chalky matte terracotta wool base
+  c.fillStyle = '#E68364';
+  c.fillRect(-ballR - 2, -ballR - 2, (ballR + 2) * 2, (ballR + 2) * 2);
+
+  // Rotating low-contrast matte wool strands (no bright ridge highlights)
+  c.save();
   c.rotate(spin);
-  c.fillStyle = '#f18a66';
-  c.strokeStyle = '#b4533e';
-  c.lineWidth = 3.2;
-  c.beginPath(); c.arc(0, 0, 22, 0, TAU); c.fill(); c.stroke();
-  const lines = new Path2D('M-20 -6 Q-4 -5 9 19 M-17 -13 Q6 -9 16 14 M-10 -18 Q11 -13 19 7 M-19 6 Q-12 -1 -9 -2 M-15 13 Q-11 7 -3 3 M-8 18 Q-4 12 2 9');
-  c.lineWidth = 2; c.stroke(lines);
-  c.strokeStyle = '#ffd5b2'; c.lineWidth = 2.4;
-  c.stroke(new Path2D('M-17 -9 Q0 -5 10 13 M-13 8 L-8 4'));
+  c.strokeStyle = '#EE9173';
+  c.lineWidth = 2.6;
+  c.stroke(YARN_WOOL_RIDGES);
+  c.strokeStyle = '#C26247';
+  c.lineWidth = 1.75;
+  c.stroke(YARN_WOOL_GROOVES);
+  c.restore();
+
+  // Fine fuzzy wool grain (deterministic speckle, rotates with ball) for a frosted/matte feel
+  c.save();
+  c.rotate(spin);
+  for (let i = 0; i < 70; i++) {
+    const a = i * 2.39996, r = ballR * sqrt((i + 0.5) / 70);
+    c.fillStyle = i & 1 ? 'rgba(255,230,212,0.16)' : 'rgba(150,62,42,0.14)';
+    c.fillRect(cos(a) * r - 0.5, sin(a) * r - 0.5, 1.0, 1.0);
+  }
+  c.restore();
+
+  // Broad matte (diffuse-only) hemisphere lighting: wide soft light, no specular hotspot
+  const sphGrad = c.createRadialGradient(-7.5, -8.0, 8.5, 1.5, 2.0, 24.5);
+  sphGrad.addColorStop(0.00, 'rgba(255, 236, 218, 0.18)');
+  sphGrad.addColorStop(0.48, 'rgba(255, 220, 198, 0.02)');
+  sphGrad.addColorStop(0.82, 'rgba(132, 52, 34, 0.16)');
+  sphGrad.addColorStop(1.00, 'rgba(92, 34, 22, 0.30)');
+  c.fillStyle = sphGrad;
+  c.fillRect(-ballR - 2, -ballR - 2, (ballR + 2) * 2, (ballR + 2) * 2);
+
+  c.restore();
   c.restore();
 }
 
 /* ============================================================================
- * 6. PLAYGROUND CONTROLLER & 8-DIRECTION STUDIO DEBUGGER
+ * 8. PLAYGROUND CONTROLLER, LIQUID-CAT DYNAMICS & 8-DIR STUDIO
  * ============================================================================ */
 const el = id => document.getElementById(id);
 const field = el('field');
@@ -1758,45 +2434,38 @@ const ctx = field.getContext('2d');
 let width = 0, height = 0, scale = 1, topY = 120, bottomY = 600;
 let paused = false, lastTs = 0, simTime = 0;
 let studioOpen = false;
+let pointer = null, ripple = null, dragId = null;
 
-// Live cat state
+const toy = {x: 0, y: 0, vx: 0, vy: 0, spin: 0, dragTrail: []};
+
+// Live cat state (enriched with PawCursor's wave-turn, ear spring, blinks, quirks & petting!)
 const cat = {
   x: 0, y: 0,
-  yaw: 0, targetYaw: 0, turnRate: 0,
-  vx: 0, vy: 0, speed: 0,
-  mode: 'follow',      // follow | sit | paw | meow | roll | stretch | yarn | sleep
-  clip: 'idle',
-  clipTime: 0,
-  prevClip: 'idle',
-  prevTime: 0,
-  blend: 1,
-  blendDur: 0.18,
-  gaitPhase: 0,
-  restTime: 0,
-  following: false,
-  startDelay: 0,
-  lookYaw: 0,
-  brakeTilt: 0,
-  bankRoll: 0,
-  nextYarnHit: 0
+  yaw: 0, turnRate: 0,
+  speed: 0, prevSpeed: 0,
+  travelVx: 0, travelVz: 0,
+  gaitMix: 0, gaitPhase: 0,
+  mode: 'follow',
+  clip: 'idle', clipTime: 0,
+  prevClip: 'idle', prevTime: 0,
+  blend: 1, blendDur: 0.18,
+  restTime: 0, following: false, startDelay: 0,
+  lookYaw: 0, brakeTilt: 0, bankRoll: 0, turnLead: 0, tailSpring: 0, tailTorque: 0,
+  earSpring: 0, earVel: 0,
+  blinkTimer: 0, nextBlink: 2.8, blinkDur: 0.18, blinkKind: 0,
+  twitchTimer: 0, nextTwitch: 4.2, twitchSide: 1,
+  petCharge: 0, petLean: 0, petWasSitting: false,
+  quirkTried: false, quirkCooldown: 0, nextSitQuirk: 8,
+  nextYarnHit: 0, pendingHit: null,
+  pounceCooldown: 0, pounceArmed: false, pounce: null
 };
 
-// Studio debugger state
-const studio = {
-  clip: 'walk',
-  dirIndex: 2, // 90 deg right
-  rate: 1,
-  playing: true,
-  progress: 0
-};
-
+const studio = {clip: 'sit', dirIndex: 0, yawDeg: 0, rate: 1, playing: true, progress: 0};
+let studioDrag = null;
 const DIRS = [
   ['下', 0], ['右下', 45], ['右', 90], ['右上', 135],
   ['上', 180], ['左上', 225], ['左', 270], ['左下', 315]
 ];
-
-const toy = {x: 0, y: 0, vx: 0, vy: 0, spin: 0, dragTrail: []};
-let pointer = null, dragId = null, ripple = null;
 
 function bounds(px, py) {
   const m = scale * 92;
@@ -1805,15 +2474,21 @@ function bounds(px, py) {
 
 function transitionTo(nextClip, dur = 0.18) {
   if (cat.clip === nextClip) return;
+  const gaitShift = (cat.clip === 'walk' && nextClip === 'run') || (cat.clip === 'run' && nextClip === 'walk');
+  if (gaitShift) { cat.clip = nextClip; return; }
   cat.prevClip = cat.clip;
   cat.prevTime = cat.clipTime;
   cat.clip = nextClip;
   cat.clipTime = 0;
   cat.blend = 0;
   cat.blendDur = dur;
+  if (nextClip === 'roll' || nextClip === 'pounce' || nextClip === 'spinFall' || nextClip === 'purr360' || nextClip === 'sleep' || nextClip === 'lieDown') {
+    footwork.reset();
+  }
 }
 
 function evalClipPose(name, t) {
+  if (name === 'pet') return clipPet(frac(t / 3.0), cat.petLean, cat.petWasSitting);
   const def = CLIPS[name] || CLIPS.idle;
   const q = def.loop ? frac(t / def.duration) : clamp(t / def.duration);
   return def.pose(q);
@@ -1824,6 +2499,7 @@ function selectMode(id) {
   cat.mode = id;
   cat.restTime = 0;
   cat.following = false;
+  cat.petCharge = 0;
   for (const btn of el('actions').children) btn.setAttribute('aria-pressed', btn.dataset.mode === id);
   if (id === 'sit') transitionTo('sit', 0.22);
   else if (id === 'paw') transitionTo(sin(cat.yaw) >= 0 ? 'pawLeft' : 'pawRight', 0.10);
@@ -1833,17 +2509,46 @@ function selectMode(id) {
   else if (id === 'sleep') transitionTo('lieDown', 0.24);
   else if (id === 'yarn') {
     cat.nextYarnHit = simTime;
-    if (abs(toy.vx) < 20) toy.vx = toy.x > cat.x ? -90 : 90;
+    if (abs(toy.vx) < 20) toy.vx = toy.x > cat.x ? -95 : 95;
   } else if (id === 'follow') {
     if (cat.clip === 'sleep' || cat.clip === 'lieDown') transitionTo('wake', 0.18);
     else transitionTo('idle', 0.18);
   }
 }
 
+function launchYarnAway(power) {
+  let ax = toy.x - cat.x, ay = toy.y - cat.y;
+  const al = hypot(ax, ay);
+  if (al < 1) { ax = sin(cat.yaw); ay = cos(cat.yaw); }
+  else { ax /= al; ay /= al; }
+  const jitter = (Math.random() - 0.5) * 44 * DEG;
+  const cj = cos(jitter), sj = sin(jitter);
+  let vx = ax * cj - ay * sj;
+  let vy = ax * sj + ay * cj;
+  const edgeX = min(width / 3, 130 * scale);
+  if ((toy.x < edgeX && vx < -0.35) || (toy.x > width - edgeX && vx > 0.35)) {
+    const ty = toy.y > (topY + bottomY) * 0.5 ? -1 : 1;
+    vx = (toy.x < edgeX ? 1 : -1) * 0.25 + ax * 0.25;
+    vy = ty * 0.92;
+  }
+  if (vx * ax + vy * ay < 0.15) {
+    vx = ax * 0.8 + vx * 0.2;
+    vy = ay * 0.8 + vy * 0.2;
+  }
+  const vl = hypot(vx, vy) || 1;
+  const baseSpd = min(500, width * 0.80) * power;
+  toy.vx = (vx / vl) * baseSpd;
+  toy.vy = (vy / vl) * baseSpd * 0.72;
+  ripple = {x: toy.x, y: toy.y, t: simTime};
+}
+
+let rawCursor = {x: 0, y: 0, speed: 0};
+
 function updateLive(dt) {
   simTime += dt;
+  cat.quirkCooldown = max(0, cat.quirkCooldown - dt);
 
-  // Yarn ball rolling & bounce physics
+  // Yarn ball physics
   const bScale = min(1.08, scale * 0.86);
   if (dragId === null) {
     toy.x += toy.vx * dt;
@@ -1854,8 +2559,8 @@ function updateLive(dt) {
     const damp = Math.exp(-1.12 * dt);
     toy.vx *= damp; toy.vy *= damp;
     if (spd < 4) { toy.vx = 0; toy.vy = 0; }
-    const m = min(width / 3, 44 * scale);
-    const minY = topY - 40 * scale;
+    const m = min(width / 3, 96 * scale);
+    const minY = topY;
     let bounced = false;
     if (toy.x < m)         { toy.x = m;         toy.vx = abs(toy.vx) * 0.78;  bounced = true; }
     if (toy.x > width - m) { toy.x = width - m; toy.vx = -abs(toy.vx) * 0.78; bounced = true; }
@@ -1864,9 +2569,9 @@ function updateLive(dt) {
     if (bounced && spd > 140) ripple = {x: toy.x, y: toy.y, t: simTime};
   }
 
-  // Advance blend & clip clock
+  // Advance blend & non-locomotion clip clock
   cat.blend = min(1, cat.blend + dt / max(0.05, cat.blendDur));
-  const curDef = CLIPS[cat.clip];
+  const curDef = CLIPS[cat.clip] || CLIPS.idle;
   if (cat.clip !== 'walk' && cat.clip !== 'run') {
     cat.clipTime += dt;
     if (!curDef.loop && cat.clipTime >= curDef.duration) {
@@ -1878,8 +2583,36 @@ function updateLive(dt) {
     }
   }
 
-  const chasing = cat.mode === 'follow' || cat.mode === 'yarn';
-  const target = cat.mode === 'yarn' ? bounds(toy.x, toy.y + 18 * scale) : pointer;
+  // Head-petting detector (stroking cursor gently over the cat's head/back melts it into happy purrs!)
+  const hoverX = (rawCursor.x - cat.x) / max(0.4, scale);
+  const hoverY = (rawCursor.y - (cat.y - 32 * scale)) / max(0.4, scale);
+  const inPetZone = (hoverX * hoverX) / (44 * 44) + (hoverY * hoverY) / (38 * 38) <= 1;
+  const inPetExit = (hoverX * hoverX) / (58 * 58) + (hoverY * hoverY) / (50 * 50) <= 1;
+  const canPet = (cat.mode === 'follow' || cat.mode === 'sit') && dragId === null
+    && cat.clip !== 'pounce' && cat.clip !== 'wake' && cat.clip !== 'roll';
+  const stroking = canPet && (cat.clip === 'pet' ? inPetExit : inPetZone) && rawCursor.speed >= 15 && rawCursor.speed <= 520;
+  rawCursor.speed *= Math.exp(-8 * dt);
+
+  if (stroking) {
+    cat.petCharge = min(1.5, cat.petCharge + dt * 3.4);
+    cat.petLean = mix(cat.petLean, clamp(hoverX / 22, -1, 1), follow(8, dt));
+  } else {
+    cat.petCharge = max(0, cat.petCharge - dt * (cat.clip === 'pet' && inPetExit ? 0.8 : 2.6));
+  }
+  if (cat.clip !== 'pet' && cat.petCharge >= 0.62 && canPet) {
+    cat.petWasSitting = cat.clip === 'sit' || cat.clip === 'sleep' || cat.clip === 'lieDown';
+    cat.following = false;
+    cat.speed = 0;
+    transitionTo('pet', 0.20);
+  } else if (cat.clip === 'pet' && (cat.petCharge <= 0.08 || !canPet)) {
+    transitionTo(cat.petWasSitting ? 'sit' : 'idle', 0.24);
+  }
+  const isPetting = cat.clip === 'pet';
+
+  const chasing = (cat.mode === 'follow' || cat.mode === 'yarn') && !isPetting;
+  const ballGroundX = toy.x;
+  const ballGroundY = toy.y + 17 * scale;
+  const target = cat.mode === 'yarn' ? {x: ballGroundX, y: ballGroundY} : pointer;
 
   let dx = 0, dy = 0, dist = 0, heading = cat.yaw;
   if (target) {
@@ -1889,13 +2622,14 @@ function updateLive(dt) {
     heading = atan2(dx, dy);
   }
 
-  const stopDist  = scale * (cat.mode === 'yarn' ? 38 : 44);
-  const startDist = stopDist + scale * 18;
+  const dirY = abs(cos(heading));
+  const stopDist  = cat.mode === 'yarn' ? scale * mix(42, 28, dirY * dirY) : scale * 44;
+  const startDist = stopDist + scale * (cat.mode === 'yarn' ? 14 : 18);
 
-  if (chasing && target) {
+  if (chasing && target && !(cat.mode === 'follow' && inPetZone && cat.speed < 15)) {
     if (dist > startDist) {
       cat.startDelay += dt;
-      if (cat.startDelay >= 0.08) cat.following = true;
+      if (cat.startDelay >= (cat.mode === 'yarn' ? 0.05 : 0.08)) cat.following = true;
     } else {
       cat.startDelay = 0;
       if (dist <= stopDist) cat.following = false;
@@ -1905,128 +2639,305 @@ function updateLive(dt) {
     cat.startDelay = 0;
   }
 
-  // Wake up if sleeping and target moves far away
   const isSleeping = cat.clip === 'sleep' || cat.clip === 'lieDown';
-  const isWaking = cat.clip === 'wake';
-  if (cat.following && isSleeping) {
-    transitionTo('wake', 0.16);
+  const isWaking   = cat.clip === 'wake';
+  const isQuirk    = cat.clip === 'wash' || cat.clip === 'knead';
+  let isSwiping    = cat.clip === 'pawLeft' || cat.clip === 'pawRight' || cat.clip === 'pawBoth';
+  let isPouncing   = cat.clip === 'pounce';
+
+  if (cat.following && isSleeping) transitionTo('wake', 0.16);
+  if (cat.following && isQuirk) transitionTo('walk', 0.16);
+
+  if (cat.mode === 'yarn' && dragId === null && dist < 24 * scale && dist > 0.5) {
+    const push = (24 * scale - dist) * 6.5;
+    toy.vx += (dx / dist) * push * dt * 12;
+    toy.vy += (dy / dist) * push * dt * 12;
   }
 
-  // Yarn paw swipe when close
-  if (cat.mode === 'yarn' && dragId === null && !isSleeping && !isWaking && dist < stopDist + 24 * scale && simTime >= cat.nextYarnHit) {
-    cat.nextYarnHit = simTime + 0.72;
-    const hitClip = sin(heading - cat.yaw) >= 0 ? 'pawLeft' : 'pawRight';
-    transitionTo(hitClip, 0.08);
-    // Impulse at hit moment scheduled slightly after wind-up
-    setTimeout(() => {
-      if (cat.mode !== 'yarn' || dragId !== null) return;
-      if (hypot(toy.x - cat.x, toy.y - cat.y) < stopDist + 48 * scale) {
-        const dir = toy.x > width * 0.72 ? -1 : toy.x < width * 0.28 ? 1 : (Math.sign(toy.x - cat.x) || 1);
-        toy.vx = dir * min(460, width * 0.78);
-        toy.vy = (toy.y > (topY + bottomY) * 0.5 ? -1 : 1) * 145;
-        ripple = {x: toy.x, y: toy.y, t: simTime};
+  const yawToBall = dist > 14 * scale ? wrapAngle(heading - cat.yaw) : 0;
+
+  // Active pounce with lead prediction & airborne homing
+  const prevX = cat.x, prevY = cat.y;
+  if (isPouncing) {
+    const qP = curDef.duration > 0 ? cat.clipTime / curDef.duration : 1;
+    if (cat.pounce) {
+      const remLand = max(0, (0.72 - qP) * curDef.duration);
+      const dampInt = (1 - Math.exp(-1.12 * remLand)) / 1.12;
+      const aimX = cat.mode === 'yarn' ? clamp(toy.x + toy.vx * dampInt, 96 * scale, width - 96 * scale) : (target ? target.x : cat.x);
+      const aimY = cat.mode === 'yarn' ? clamp(ballGroundY + toy.vy * dampInt, topY, bottomY) : (target ? target.y : cat.y);
+      const adx = aimX - cat.x, ady = aimY - cat.y;
+      const aDist = hypot(adx, ady);
+      const aHead = aDist > 4 ? atan2(adx, ady) : cat.yaw;
+
+      if (qP < 0.46) {
+        if (aDist > 12 * scale) {
+          const pErr = wrapAngle(aHead - cat.yaw);
+          cat.yaw = wrapAngle(cat.yaw + clamp(pErr * 9, -540 * DEG, 540 * DEG) * dt);
+        }
+      } else if (qP >= 0.46 && qP <= 0.73) {
+        const pErr = wrapAngle(aHead - cat.yaw);
+        cat.yaw = wrapAngle(cat.yaw + clamp(pErr * 6, -360 * DEG, 360 * DEG) * dt);
+        const landX = aimX - sin(cat.yaw) * 30 * scale;
+        const landY = aimY - cos(cat.yaw) * 30 * SE * scale;
+        const ldx = landX - cat.x, ldy = landY - cat.y;
+        const lDist = hypot(ldx, ldy);
+        const remT = max(0.04, (0.73 - qP) * curDef.duration);
+        const moveStep = min(lDist, min(1150 * scale, lDist / remT * 1.15) * dt);
+        if (lDist > 0.5) {
+          const nextP = bounds(cat.x + (ldx / lDist) * moveStep, cat.y + (ldy / lDist) * moveStep);
+          cat.x = nextP.x; cat.y = nextP.y;
+        }
       }
-    }, 165);
+      if (!cat.pounce.hitDone && qP >= 0.71) {
+        cat.pounce.hitDone = true;
+        if (cat.mode === 'yarn' && dragId === null && hypot(toy.x - cat.x, ballGroundY - cat.y) < stopDist + 68 * scale) {
+          launchYarnAway(2.8 + Math.random() * 1.1);
+          cat.pounceArmed = true;
+        }
+      }
+    }
+    cat.speed = 0;
+  } else if (cat.pounce) {
+    cat.pounce = null;
   }
 
-  // Movement & turning (disabled during sleep/wake/one-shot swipes)
-  const canMove = chasing && !isSleeping && !isWaking && cat.clip !== 'pawLeft' && cat.clip !== 'pawRight' && cat.clip !== 'pawBoth';
-  let wantedYaw = cat.yaw;
-  if (canMove && (cat.following || (target && dist < stopDist + 30 * scale && cat.mode === 'yarn'))) {
-    wantedYaw = heading;
+  // Conditional pounce trigger when target leaves close range
+  if (chasing && target && !isSleeping && !isWaking && !isPouncing) {
+    if (dist < 100 * scale) {
+      cat.pounceArmed = true;
+    } else if (cat.pounceArmed && dist >= 145 * scale && !isSwiping) {
+      cat.pounceArmed = false;
+      if (dist <= 320 * scale && abs(yawToBall) < 55 * DEG && simTime >= cat.pounceCooldown) {
+        cat.pounceCooldown = simTime + 2.6 + Math.random() * 2.8;
+        if (Math.random() < 0.48) {
+          cat.pounce = {dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false};
+          cat.following = false;
+          cat.speed = 0;
+          isPouncing = true;
+          transitionTo('pounce', 0.12);
+        }
+      }
+    }
   }
+
+  // Pending yarn paw hit synced to clipTime
+  if (cat.pendingHit) {
+    if (!isSwiping || cat.mode !== 'yarn' || dragId !== null) {
+      cat.pendingHit = null;
+    } else {
+      const qHit = curDef.duration > 0 ? cat.clipTime / curDef.duration : 1;
+      if (!cat.pendingHit.fired && qHit < cat.pendingHit.hitQ && abs(yawToBall) > 4 * DEG) {
+        cat.yaw = wrapAngle(cat.yaw + clamp(yawToBall * 7, -420 * DEG, 420 * DEG) * dt);
+      }
+      if (!cat.pendingHit.fired && qHit >= cat.pendingHit.hitQ) {
+        cat.pendingHit.fired = true;
+        if (dist < stopDist + 48 * scale) launchYarnAway(cat.pendingHit.power);
+      }
+    }
+  }
+
+  // Yarn paw swipe: ball on left -> right paw, ball on right -> left paw, center -> random paw
+  if (cat.mode === 'yarn' && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing
+      && dist < stopDist + 24 * scale && abs(yawToBall) < 55 * DEG && simTime >= cat.nextYarnHit) {
+    cat.nextYarnHit = simTime + 0.58 + Math.random() * 0.47;
+    const relX = toy.x - cat.x;
+    const sideZone = 22 * scale;
+    let hitClip;
+    if (relX < -sideZone) hitClip = 'pawRight';
+    else if (relX > sideZone) hitClip = 'pawLeft';
+    else {
+      const r = Math.random();
+      hitClip = r < 0.38 ? 'pawLeft' : (r < 0.76 ? 'pawRight' : 'pawBoth');
+    }
+    const power = hitClip === 'pawBoth' ? 0.65 + Math.random() * 0.95 : 0.35 + Math.random() * 1.15;
+    cat.pendingHit = {clip: hitClip, power, fired: false, hitQ: hitClip === 'pawBoth' ? 0.42 : 0.40};
+    cat.following = false;
+    cat.speed *= 0.25;
+    isSwiping = true;
+    transitionTo(hitClip, 0.08);
+  }
+
+  // Steering & locomotion
+  const canMove = chasing && !isSleeping && !isWaking && !isSwiping && !isPouncing;
+  const yarnAim = cat.mode === 'yarn' && dist > 16 * scale && dist < stopDist + 48 * scale;
+  let wantedYaw = cat.yaw;
+  if (canMove && (cat.following || yarnAim)) wantedYaw = heading;
 
   const yawErr = wrapAngle(wantedYaw - cat.yaw);
   const maxTurn = 540 * DEG;
-  const desiredTurn = canMove && cat.following ? clamp(yawErr * 8.0, -maxTurn, maxTurn) : 0;
-  cat.turnRate = mix(cat.turnRate, desiredTurn, 1 - Math.exp(-14 * dt));
+  const turnActive = canMove && (cat.following || (yarnAim && abs(yawErr) > 6 * DEG));
+  const desiredTurn = turnActive ? clamp(yawErr * 7.2, -maxTurn, maxTurn) : 0;
+  cat.turnRate = mix(cat.turnRate, desiredTurn, follow(14, dt));
   cat.yaw = wrapAngle(cat.yaw + cat.turnRate * dt);
 
   const spdMult = el('speed').value / 100;
-  const maxWalk = 165 * scale * spdMult;
-  const maxRun  = 330 * scale * spdMult;
-  const runFactor = smoothstep(115 * scale, 180 * scale, dist);
+  const maxWalk = 110 * scale * spdMult;
+  const maxRun  = 570 * scale * spdMult;
+  const runFactor = smoothstep(115 * scale, 185 * scale, dist);
   const speedCap = mix(maxWalk, maxRun, runFactor);
   const gap = max(0, dist - stopDist);
-  const brakeLimit = sqrt(2 * 950 * scale * gap);
+  const brakeLimit = sqrt(2 * 1850 * scale * gap);
   const align = max(0, cos(yawErr));
   const wantedSpeed = (canMove && cat.following) ? min(speedCap, brakeLimit) * align : 0;
 
   const prevSpeed = cat.speed;
-  const accel = wantedSpeed > cat.speed ? 680 * scale : 980 * scale;
+  const accel = wantedSpeed > cat.speed ? 1350 * scale : 1900 * scale;
   cat.speed += clamp(wantedSpeed - cat.speed, -accel * dt, accel * dt);
   if (cat.speed < 1.5) cat.speed = 0;
 
-  const stepDist = cat.speed * dt;
-  const nextPos = bounds(cat.x + sin(cat.yaw) * stepDist, cat.y + cos(cat.yaw) * stepDist);
-  const moved = hypot(nextPos.x - cat.x, nextPos.y - cat.y);
-  cat.x = nextPos.x; cat.y = nextPos.y;
-
-  // Dynamic secondary lean: banking on turns, forward pitch on braking
-  const decel = max(0, (prevSpeed - cat.speed) / max(dt, 0.001));
-  cat.brakeTilt = mix(cat.brakeTilt, clamp(decel / (950 * scale), 0, 1), 1 - Math.exp(-12 * dt));
-  cat.bankRoll  = mix(cat.bankRoll, clamp(cat.turnRate / maxTurn, -1, 1), 1 - Math.exp(-10 * dt));
-
-  // Head gaze tracks cursor before body turns
-  const gazeTarget = target && !isSleeping ? clamp(wrapAngle(heading - cat.yaw), -0.62, 0.62) : 0;
-  cat.lookYaw = mix(cat.lookYaw, gazeTarget, 1 - Math.exp(-11 * dt));
-
-  // Gait phase synchronized to real ground displacement
-  const runBlend = smoothstep(maxWalk * 0.72, maxRun * 0.72, cat.speed);
-  const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, runBlend) * scale * (1 - 0.22 * cos(cat.yaw) ** 2);
-  if (moved > 0.01) {
-    cat.gaitPhase = frac(cat.gaitPhase + moved / max(10, stridePx));
+  if (!isPouncing) {
+    const stepDist = cat.speed * dt;
+    const nextPos = bounds(cat.x + sin(cat.yaw) * stepDist, cat.y + cos(cat.yaw) * stepDist);
+    cat.x = nextPos.x; cat.y = nextPos.y;
   }
 
-  // Automatic locomotion & idle -> sit (8s) -> sleep (25s) transitions
+  const moved = hypot(cat.x - prevX, cat.y - prevY);
+  const invScale = 1 / max(0.35, scale);
+  cat.travelVx = ((cat.x - prevX) * invScale) / max(0.004, dt);
+  cat.travelVz = ((cat.y - prevY) * invScale) / max(0.004, dt);
+
+  // PawCursor liquid-cat secondary dynamics: wave-turn lead, tail spring rudder, brake dip & ear spring!
+  const decel = max(0, (prevSpeed - cat.speed) / max(dt, 0.001));
+  cat.brakeTilt = mix(cat.brakeTilt, clamp(decel / (1850 * scale), 0, 1), follow(12, dt));
+  cat.bankRoll  = mix(cat.bankRoll, clamp(cat.turnRate / maxTurn, -1, 1), follow(10, dt));
+  const wantLead = clamp(yawErr * 0.45 + cat.turnRate * 0.04, -0.52, 0.52) * ramp(abs(cat.turnRate) + abs(yawErr) * 2, 0.25, 1.8);
+  cat.turnLead = mix(cat.turnLead, wantLead, follow(14, dt));
+
+  cat.tailTorque += ((cat.turnRate * 0.075 - cat.tailSpring) * 180 - cat.tailTorque * 16) * dt;
+  cat.tailSpring = clamp(cat.tailSpring + cat.tailTorque * dt, -0.75, 0.75);
+
+  const accelImp = clamp(((cat.speed - cat.prevSpeed) / max(0.008, dt)) * 0.00035, -0.25, 0.25) + (isSwiping && cat.clipTime < 0.05 ? 0.22 : 0);
+  cat.prevSpeed = cat.speed;
+  cat.earVel += ((-cat.earSpring) * 220 - cat.earVel * 15 + accelImp * 38) * dt;
+  cat.earSpring = clamp(cat.earSpring + cat.earVel * dt, -0.32, 0.32);
+
+  // Organic irregular blinks (normal / double / affectionate slow-blink) & independent ear flicks
+  cat.blinkTimer += dt;
+  if (cat.blinkTimer >= cat.nextBlink + cat.blinkDur) {
+    cat.blinkTimer = 0;
+    cat.nextBlink = 2.2 + Math.random() * 4.2;
+    const r = Math.random();
+    if ((cat.clip === 'idle' || cat.clip === 'sit') && r < 0.16) { cat.blinkKind = 2; cat.blinkDur = 0.68; }
+    else if (r < 0.30) { cat.blinkKind = 1; cat.blinkDur = 0.34; }
+    else { cat.blinkKind = 0; cat.blinkDur = 0.17; }
+  }
+  cat.twitchTimer += dt;
+  if (cat.twitchTimer >= cat.nextTwitch + 0.25) {
+    cat.twitchTimer = 0;
+    cat.nextTwitch = 3.2 + Math.random() * 5.2;
+    cat.twitchSide = Math.random() < 0.5 ? 1 : -1;
+  }
+
+  // Head gaze tracks cursor before body turns
+  const gazeTarget = target && !isSleeping ? clamp(wrapAngle(heading - cat.yaw), -0.65, 0.65) : 0;
+  cat.lookYaw = mix(cat.lookYaw, gazeTarget, follow(12, dt));
+
+  // Smooth continuous Walk -> Trot -> Gallop blendspace
+  const targetMix = smoothstep(maxWalk * 0.85, maxWalk * 2.1, cat.speed);
+  cat.gaitMix = mix(cat.gaitMix, targetMix, follow(targetMix > cat.gaitMix ? 7 : 6, dt));
+  const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat.gaitMix) * scale * (1 - 0.22 * cos(cat.yaw) ** 2);
+  if (moved > 0.01) cat.gaitPhase = frac(cat.gaitPhase + moved / max(10, stridePx));
+
+  // Idle -> sit (7s) -> occasional pre-sleep wash/knead quirk -> lieDown -> sleep (24s)
   if (canMove) {
-    if (cat.speed > 12 * scale) {
+    if (cat.speed > 10 * scale) {
       cat.restTime = 0;
-      const targetGait = runBlend > 0.5 ? 'run' : 'walk';
+      cat.quirkTried = false;
+      const targetGait = cat.gaitMix > 0.45 ? 'run' : 'walk';
       if (cat.clip !== targetGait) transitionTo(targetGait, 0.14);
     } else {
       if (cat.clip === 'walk' || cat.clip === 'run') transitionTo('idle', 0.18);
-      if (cat.mode === 'follow') {
+      if (cat.mode === 'follow' && !isQuirk) {
         cat.restTime += dt;
-        if (cat.restTime > 25 && cat.clip === 'sit') transitionTo('lieDown', 0.25);
-        else if (cat.restTime > 8 && cat.clip === 'idle') transitionTo('sit', 0.26);
+        // Seated idle quirks: curious head-tilt (loading) or paw-licking (wash), then back to sit
+        if (cat.clip === 'sit' && cat.restTime > cat.nextSitQuirk && cat.quirkCooldown <= 0) {
+          cat.quirkCooldown = 6 + Math.random() * 4;
+          cat.nextSitQuirk = cat.restTime + 4 + Math.random() * 4;
+          transitionTo(Math.random() < 0.55 ? 'loading' : 'wash', 0.24);
+        } else if (cat.clip === 'loading' && cat.clipTime > CLIPS.loading.duration) {
+          transitionTo('sit', 0.24);
+        } else if (cat.restTime > 28 && cat.clip === 'sit' && !cat.quirkTried) {
+          cat.quirkTried = true;
+          transitionTo('knead', 0.22);
+        } else if (cat.restTime > 34 && cat.clip === 'sit') {
+          transitionTo('lieDown', 0.25);
+        } else if (cat.restTime > 5 && cat.clip === 'idle') {
+          // Mouse still for 5s -> sit down
+          cat.nextSitQuirk = cat.restTime + 2.5 + Math.random() * 2.5;
+          transitionTo('sit', 0.28);
+        }
       }
     }
   }
 }
 
-function getLivePose() {
-  const spdMult = el('speed').value / 100;
-  const maxWalk = 165 * scale * spdMult;
-  const maxRun  = 330 * scale * spdMult;
-  const runBlend = smoothstep(maxWalk * 0.65, maxRun * 0.78, cat.speed);
-
+function getLivePose(dt = 0.016) {
   let p;
   if (cat.clip === 'walk' || cat.clip === 'run') {
-    const pw = clipWalk(cat.gaitPhase);
-    const pr = clipRun(cat.gaitPhase);
-    p = Pose.lerp(pw, pr, runBlend);
+    p = evalLocomotion(cat.gaitMix, cat.gaitPhase);
   } else {
     p = evalClipPose(cat.clip, cat.clipTime);
   }
 
   if (cat.blend < 1) {
     const prev = (cat.prevClip === 'walk' || cat.prevClip === 'run')
-      ? Pose.lerp(clipWalk(cat.gaitPhase), clipRun(cat.gaitPhase), runBlend)
+      ? evalLocomotion(cat.gaitMix, cat.gaitPhase)
       : evalClipPose(cat.prevClip, cat.prevTime);
     p = Pose.lerp(prev, p, smoothstep(0, 1, cat.blend));
   }
 
-  // Layer world yaw, head gaze, turn banking & braking dynamics
+  const locoInf = (cat.clip === 'walk' || cat.clip === 'run' || cat.clip === 'idle') ? 1 : 0;
+
+  // Wave-turn propagation (PawCursor Sway): head leads -> chest follows -> hips trail -> tail counter-steers!
+  if (locoInf > 0) {
+    p.pelvis.x -= 1.1 * cat.turnLead;
+    p.chest.x  += 1.6 * cat.turnLead;
+    p.head.x   += 3.2 * cat.turnLead;
+    p.pelvis.roll += 5 * DEG * cat.turnLead;
+    p.chest.roll  -= 7 * DEG * cat.turnLead;
+    p.chest.y -= cat.brakeTilt * 2.6;
+    p.head.pitch += cat.brakeTilt * 7 * DEG;
+    p.legFL.z += cat.brakeTilt * 3.5;
+    p.legFR.z += cat.brakeTilt * 3.5;
+    p.tail.lift += cat.brakeTilt * 14 * DEG;
+    p.tail.side -= cat.tailSpring * 0.85;
+    p.tail.curlSide -= cat.tailSpring * 1.45;
+  }
+
+  // Only use world-space footwork settling while completely stationary in idle (never override or fight walk/run or transitions!)
+  const quietIdle = cat.clip === 'idle' && cat.blend >= 0.99 && !cat.following && cat.speed < 2 * scale;
+  const invScale = 1 / max(0.35, scale);
+  footwork.plant(
+    p, cat.x * invScale, cat.y * invScale,
+    wrapAngle(p.root.yaw + cat.yaw),
+    cat.travelVx, cat.travelVz, cat.turnRate, dt, !quietIdle
+  );
+
+  // World yaw, bank, gaze, ear spring & organic blinks/twitches
   p.root.yaw = wrapAngle(p.root.yaw + cat.yaw);
-  p.root.roll += cat.bankRoll * 7 * DEG;
-  p.chest.y -= cat.brakeTilt * 2.5;
-  p.head.pitch += cat.brakeTilt * 7 * DEG;
-  p.tail.lift += cat.brakeTilt * 14 * DEG;
-  p.tail.side += cat.bankRoll * 18 * DEG;
-  if (cat.clip !== 'sleep' && cat.clip !== 'lieDown' && cat.clip !== 'spinFall') {
+  p.root.roll += cat.bankRoll * 6 * DEG * locoInf;
+
+  const isBusy = cat.clip === 'sleep' || cat.clip === 'lieDown' || cat.clip === 'spinFall' || cat.clip === 'roll';
+  if (!isBusy) {
     p.head.yaw = wrapAngle(p.head.yaw + cat.lookYaw * 0.72);
-    p.eyes.lookX = clamp(cat.lookYaw * 1.2, -1, 1);
+    p.eyes.lookX = clamp(cat.lookYaw * 1.15, -1, 1);
+    p.earL.pitch += cat.earSpring;
+    p.earR.pitch += cat.earSpring;
+
+    if (cat.twitchTimer >= cat.nextTwitch) {
+      const tu = clamp((cat.twitchTimer - cat.nextTwitch) / 0.25);
+      const fl = bump(tu, 0.45, 0.45) * 18 * DEG;
+      if (cat.twitchSide > 0) { p.earL.splay += fl; p.earL.pitch += fl * 0.5; }
+      else { p.earR.splay += fl; p.earR.pitch += fl * 0.5; }
+    }
+    if (cat.clip !== 'pet' && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat.blinkTimer >= cat.nextBlink) {
+      const bu = clamp((cat.blinkTimer - cat.nextBlink) / max(0.08, cat.blinkDur));
+      const dip = cat.blinkKind === 1 ? max(bump(bu, 0.24, 0.22), bump(bu, 0.76, 0.22))
+                : cat.blinkKind === 2 ? hold4(bu, 0, 0.35, 0.65, 1)
+                : bump(bu, 0.48, 0.48);
+      p.eyes.open = min(p.eyes.open, 1 - 0.95 * dip);
+      if (cat.blinkKind === 2) p.eyes.happy = max(p.eyes.happy, 0.45 * dip);
+    }
   }
   return p;
 }
@@ -2034,20 +2945,19 @@ function getLivePose() {
 function getStudioPose() {
   const def = CLIPS[studio.clip];
   const p = def.pose(studio.progress);
-  const dirRad = DIRS[studio.dirIndex][1] * DEG;
-  p.root.yaw = wrapAngle(p.root.yaw + dirRad);
+  const yawDeg = studio.yawDeg != null ? studio.yawDeg : DIRS[studio.dirIndex][1];
+  p.root.yaw = wrapAngle(p.root.yaw + yawDeg * DEG);
   return p;
 }
 
-function renderScene() {
+function renderScene(dt = 0.016) {
   ctx.clearRect(0, 0, width, height);
   const showBones = el('bones').checked;
 
   if (studioOpen) {
     const def = CLIPS[studio.clip];
     const cx = width * 0.56, cy = height * 0.58;
-    const sc = min(scale * 1.45, width / 230, height / 210);
-    // Studio floor guide ring
+    const sc = min(scale * 1.48, width / 230, height / 210);
     ctx.save();
     ctx.strokeStyle = '#dfd3c1';
     ctx.lineWidth = 1.5;
@@ -2057,14 +2967,13 @@ function renderScene() {
     ctx.stroke();
     ctx.restore();
     renderCat(ctx, cx, cy, sc, getStudioPose(), showBones);
-    const frameIdx = Math.min(def.frames - 1, Math.floor(studio.progress * def.frames));
+    const frameIdx = min(def.frames - 1, floor(studio.progress * def.frames));
     el('frameInfo').textContent = `${frameIdx + 1} / ${def.frames}`;
     el('clipMeta').textContent = `${def.duration.toFixed(2)}s · ${def.loop ? '循环' : '单次'}`;
-    el('scrub').value = Math.round(studio.progress * 1000);
+    el('scrub').value = round(studio.progress * 1000);
     return;
   }
 
-  // Click ripple
   if (ripple && simTime - ripple.t < 0.55) {
     const t = (simTime - ripple.t) / 0.55;
     ctx.save();
@@ -2078,31 +2987,37 @@ function renderScene() {
     ctx.restore();
   }
 
-  // Yarn ball (lifted slightly while dragged)
   const bScale = min(1.08, scale * 0.86);
   const liftY = dragId !== null ? 6 * bScale : 0;
   ctx.fillStyle = dragId !== null ? '#65433312' : '#65433318';
   ctx.beginPath();
   ctx.ellipse(toy.x, toy.y + 20 * bScale, 22 * bScale * (dragId !== null ? 0.88 : 1), 5 * bScale, 0, 0, TAU);
   ctx.fill();
-  drawYarnBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
 
-  // Siamese cat
-  renderCat(ctx, cat.x, cat.y, scale, getLivePose(), showBones);
+  const livePose = getLivePose(dt);
+  // Depth-sort yarn ball and cat naturally by ground Y
+  const ballGroundY = toy.y + 17 * scale;
+  if (ballGroundY < cat.y) {
+    drawYarnBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
+    renderCat(ctx, cat.x, cat.y, scale, livePose, showBones);
+  } else {
+    renderCat(ctx, cat.x, cat.y, scale, livePose, showBones);
+    drawYarnBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
+  }
 }
 
 /* ============================================================================
- * 7. UI WIRING & THUMBNAIL GENERATION
+ * 9. UI WIRING & THUMBNAIL GENERATION
  * ============================================================================ */
 const MODES = [
   ['follow',  '自由跟随', 'walk',    90,  0.22],
   ['sit',     '坐下',     'sit',      0,  0.00],
   ['paw',     '拍爪',     'pawLeft',  0,  0.38],
-  ['meow',    '喵叫',     'meow',   -18,  0.42],
+  ['meow',    '喵叫',     'meow',   -15,  0.42],
   ['roll',    '打滚',     'roll',    35,  0.25],
-  ['stretch', '伸懒腰',   'stretch', -75, 0.45],
+  ['stretch', '伸懒腰',   'stretch', -55, 0.45],
   ['yarn',    '玩毛线',   'run',     65,  0.30],
-  ['sleep',   '睡觉',     'sleep',   -20, 0.25]
+  ['sleep',   '睡觉',     'sleep',    0,  0.25]
 ];
 
 for (const [id, label, clipName, deg, prog] of MODES) {
@@ -2115,11 +3030,10 @@ for (const [id, label, clipName, deg, prog] of MODES) {
   tc.scale(2, 2);
   const p = CLIPS[clipName].pose(prog);
   p.root.yaw = wrapAngle(p.root.yaw + deg * DEG);
-  renderCat(tc, id === 'yarn' ? 36 : 46, 54, 0.66, p, false);
+  renderCat(tc, id === 'yarn' ? 36 : 46, 54, 0.68, p, false);
   if (id === 'yarn') drawYarnBall(tc, 72, 46, 0.36, 0);
 }
 
-// Build Studio UI (16 clips + 8 directions)
 for (const name of Object.keys(CLIPS)) {
   const btn = document.createElement('button');
   btn.textContent = CLIPS[name].label;
@@ -2134,18 +3048,36 @@ for (const name of Object.keys(CLIPS)) {
   el('clipList').append(btn);
 }
 
+function setStudioYaw(deg, doRender = true) {
+  const norm = ((deg % 360) + 360) % 360;
+  studio.yawDeg = norm;
+  const disp = round(norm) % 360;
+  let exactIdx = -1, nearIdx = 0, bestDiff = 999;
+  DIRS.forEach(([, d], i) => {
+    const diff = min(abs(norm - d), 360 - abs(norm - d));
+    if (diff < bestDiff) { bestDiff = diff; nearIdx = i; }
+    if (diff <= 1.5) exactIdx = i;
+  });
+  if (exactIdx >= 0) studio.dirIndex = exactIdx;
+  el('yawSlider').value = disp;
+  el('dirMeta').textContent = bestDiff <= 1.5
+    ? `${DIRS[nearIdx][1]}° · ${DIRS[nearIdx][0]}`
+    : `${disp}° · 自由视角（近${DIRS[nearIdx][0]}）`;
+  for (const [j, b] of [...el('dirList').children].entries()) {
+    b.setAttribute('aria-pressed', j === exactIdx);
+  }
+  if (doRender) renderScene();
+}
+
 DIRS.forEach(([label, deg], i) => {
   const btn = document.createElement('button');
   btn.textContent = `${label} ${deg}°`;
   btn.setAttribute('aria-pressed', i === studio.dirIndex);
-  btn.onclick = () => {
-    studio.dirIndex = i;
-    el('dirMeta').textContent = `${deg}° ${label}`;
-    for (const [j, b] of [...el('dirList').children].entries()) b.setAttribute('aria-pressed', j === i);
-    renderScene();
-  };
+  btn.onclick = () => setStudioYaw(deg, true);
   el('dirList').append(btn);
 });
+el('yawSlider').oninput = e => setStudioYaw(parseFloat(e.target.value) || 0, true);
+setStudioYaw(DIRS[studio.dirIndex][1], false);
 
 el('stPlay').onclick = () => {
   studio.playing = !studio.playing;
@@ -2178,6 +3110,9 @@ el('scrub').oninput = e => {
 
 el('studioBtn').onclick = () => {
   studioOpen = !studioOpen;
+  studioDrag = null;
+  field.classList.toggle('orbit', studioOpen);
+  field.classList.remove('dragging');
   el('studio').hidden = !studioOpen;
   el('studioBtn').setAttribute('aria-pressed', studioOpen);
   document.querySelector('footer').hidden = studioOpen;
@@ -2198,16 +3133,17 @@ function resize() {
   field.width = width * dpr; field.height = height * dpr;
   field.style.width = width + 'px'; field.style.height = height + 'px';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const ceil = document.querySelector('header').offsetHeight;
+  const ceilH = document.querySelector('header').offsetHeight;
   const flr = studioOpen ? height - 30 : document.querySelector('footer').getBoundingClientRect().top;
-  scale = min(1.55 * el('size').value / 100, width / 260, (flr - ceil) / 160);
-  topY = ceil + scale * 115;
+  scale = min(1.55 * el('size').value / 100, width / 260, (flr - ceilH) / 160);
+  topY = ceilH + scale * 115;
   bottomY = flr - scale * 22;
   cat.x = cat.x ? cat.x * width / ow : width * 0.5;
   cat.y = cat.y ? cat.y * height / oh : (topY + bottomY) * 0.52;
   ({x: cat.x, y: cat.y} = bounds(cat.x, cat.y));
   toy.x = clamp(toy.x ? toy.x * width / ow : cat.x + min(240, width * 0.28), 32, width - 32);
-  toy.y = clamp(toy.y ? toy.y * height / oh : cat.y + 12, ceil + 30, flr - 30);
+  toy.y = clamp(toy.y ? toy.y * height / oh : cat.y + 12, ceilH + 30, flr - 30);
+  footwork.reset();
   renderScene();
 }
 
@@ -2215,7 +3151,6 @@ function releaseToy() {
   if (dragId === null) return;
   dragId = null;
   const now = performance.now();
-  // Compute fling velocity from the last ~90ms of pointer samples
   const trail = toy.dragTrail.filter(pt => now - pt.t <= 95);
   if (trail.length >= 2) {
     const first = trail[0], last = trail[trail.length - 1];
@@ -2231,37 +3166,63 @@ function releaseToy() {
   toy.dragTrail = [];
 }
 
+function stopStudioDrag() {
+  if (!studioDrag) return;
+  studioDrag = null;
+  field.classList.remove('dragging');
+}
+
+let lastPtrT = 0;
 function onPoint(e) {
-  if (paused || studioOpen) return;
+  if (studioOpen) {
+    if (studioDrag && e.pointerId === studioDrag.id) {
+      const dx = e.clientX - studioDrag.lastX;
+      studioDrag.lastX = e.clientX;
+      setStudioYaw(studio.yawDeg + dx * 0.65, true);
+    }
+    return;
+  }
+  if (paused) return;
+  const now = performance.now();
+  const dtP = max(0.008, (now - lastPtrT) / 1000);
+  rawCursor.speed = hypot(e.clientX - rawCursor.x, e.clientY - rawCursor.y) / dtP;
+  rawCursor.x = e.clientX;
+  rawCursor.y = e.clientY;
+  lastPtrT = now;
+
   if (dragId === e.pointerId) {
     const nx = clamp(e.clientX, scale * 46, width - scale * 46);
-    const ny = clamp(e.clientY, topY - 40 * scale, bottomY);
+    const ny = clamp(e.clientY, topY, bottomY);
     const dx = nx - toy.x, dy = ny - toy.y;
     const bScale = min(1.08, scale * 0.86);
     toy.spin += dx / max(10, 26 * bScale);
-    toy.x = nx;
-    toy.y = ny;
-    toy.vx = dx * 28;
-    toy.vy = dy * 28;
-    const now = performance.now();
+    toy.x = nx; toy.y = ny;
+    toy.vx = dx * 28; toy.vy = dy * 28;
     toy.dragTrail.push({x: nx, y: ny, t: now});
     while (toy.dragTrail.length > 8 && now - toy.dragTrail[0].t > 120) toy.dragTrail.shift();
     return;
   }
-  if ((cat.mode === 'sleep' || cat.mode === 'sit') && cat.clipTime > 1.2) {
+  if ((cat.mode === 'sleep' || cat.mode === 'sit') && cat.clipTime > 1.2 && cat.clip !== 'pet') {
     cat.mode = 'follow';
     for (const btn of el('actions').children) btn.setAttribute('aria-pressed', btn.dataset.mode === 'follow');
   }
   if (cat.mode === 'follow') {
     pointer = bounds(e.clientX, e.clientY + 14 * scale);
-    cat.restTime = 0;
+    if (cat.clip !== 'pet') cat.restTime = 0;
   }
 }
 
 field.onpointermove = onPoint;
 field.onpointerdown = e => {
-  if (paused || studioOpen || e.button !== 0) return;
-  if (hypot(e.clientX - toy.x, e.clientY - toy.y) < 40) {
+  if (e.button !== 0) return;
+  if (studioOpen) {
+    studioDrag = {id: e.pointerId, lastX: e.clientX};
+    field.classList.add('dragging');
+    field.setPointerCapture(e.pointerId);
+    return;
+  }
+  if (paused) return;
+  if (hypot(e.clientX - toy.x, e.clientY - toy.y) < 42) {
     selectMode('yarn');
     dragId = e.pointerId;
     toy.dragTrail = [{x: toy.x, y: toy.y, t: performance.now()}];
@@ -2273,11 +3234,17 @@ field.onpointerdown = e => {
     if (pointer && hypot(cat.x - pointer.x, cat.y - pointer.y) < 64 * scale) selectMode('paw');
   }
 };
-field.onpointerup = e => { if (dragId === e.pointerId) releaseToy(); };
-field.onpointercancel = e => { if (dragId === e.pointerId) releaseToy(); };
-field.onlostpointercapture = () => { releaseToy(); };
+field.onpointerup = e => {
+  if (studioDrag && e.pointerId === studioDrag.id) stopStudioDrag();
+  if (dragId === e.pointerId) releaseToy();
+};
+field.onpointercancel = e => {
+  if (studioDrag && e.pointerId === studioDrag.id) stopStudioDrag();
+  if (dragId === e.pointerId) releaseToy();
+};
+field.onlostpointercapture = () => { stopStudioDrag(); releaseToy(); };
 el('size').oninput = resize;
-el('bones').onchange = renderScene;
+el('bones').onchange = () => renderScene();
 el('pause').onclick = () => setPause(!paused);
 el('tune').onclick = () => {
   el('settings').hidden = !el('settings').hidden;
@@ -2298,7 +3265,7 @@ el('full').onclick = () => document.fullscreenElement ? document.exitFullscreen(
 if (!document.fullscreenEnabled) el('full').hidden = true;
 
 // Expose API for automated visual verification
-window.TerryPet = {Pose, CLIPS, solveRig, renderCat, studio, cat, DIRS};
+window.TerryPet = {Pose, CLIPS, solveRig, renderCat, drawYarnBall, studio, setStudioYaw, cat, toy, DIRS, LOAF_BASE, SLEEP_BASE};
 
 function tick(now) {
   const dt = lastTs ? min((now - lastTs) / 1000, 0.04) : 0.016;
@@ -2313,7 +3280,7 @@ function tick(now) {
     } else {
       updateLive(dt);
     }
-    renderScene();
+    renderScene(dt);
   }
   requestAnimationFrame(tick);
 }
@@ -2323,4 +3290,3 @@ window.onresize = resize;
 resize();
 requestAnimationFrame(tick);
 </script>
-</html>

@@ -1,8 +1,22 @@
 # TerryPet 技术规格与验收
 
-[Cat Cursor 原站](https://cat-cursor-xi.vercel.app/) · [简体中文离线版](Cat-Cursor-zh-CN.html)
+[Cat Cursor 原站](https://cat-cursor-xi.vercel.app/) · [简体中文离线版](Cat-Cursor-zh-CN.html) · [PawCursor 开源参考](https://github.com/miniongk/PawCursor)
 
-TerryPet 是 Windows 桌面宠物。鼠标光标保持可见，暹罗猫在独立的透明层内跟随光标。第一只完整角色是暹罗猫，最终以 Cat Cursor 的动作覆盖度、角色表现和实时交互流畅度为质量标杆。
+TerryPet 是 Windows 桌面宠物。鼠标光标保持可见，暹罗猫在独立的透明层内跟随光标。第一只完整角色是暹罗猫，最终以 Cat Cursor 与 [PawCursor](https://github.com/miniongk/PawCursor) 的动作覆盖度、角色表现和实时交互流畅度为质量标杆。
+
+### PawCursor 核心原理与优势分析（工程参考）
+
+1. **隐式 3D 椭球/球体 Z-Buffer + Smooth-Max 无缝融合（`Surface.cs` / `Cat.cs`）**：
+   - 以超采样像素级 `depth[]` + `parts[]` 缓冲直接做解析射线-椭球/球体求交（每扫描线精确解二次方程求 X 弦区间），取代离散 2D 多边形凸包拼接。
+   - **肩臀 Smooth-Max 融合**：在躯干（`Trunk`）与四肢（`Leg`）交界处对深度做多项式平滑极大值混合，坐姿下自动补入臀腹贴地融合球，贴地部位自动微扁化（麻糬落桌感），彻底消除关节折痕与“胶囊插棍子”感。
+   - **形态学覆盖率圆角（`Soften`）与深度跳变内折线（`CreaseWeight`）**：用积分图对剪影做形态学圆角，柔和耳根、脸颊与折腿凹角；仅当相邻像素属不同部件且 **3D 深度差 `dz` 超过阈值**时才绘制同色系短内线（如正坐时前腿挡在肚皮前、蜷睡时圆头枕在身体前），平滑连接处零多余内线。
+   - **3D 局部表面坐标着色（`Fur.cs`）**：在每个像素上将三维表面点反变换回头部/躯干/四肢局部坐标系计算面罩、五官、耳廓与爪袜，360° 任意俯仰翻滚均无 2D 裁剪错位或跳变。
+2. **连续步态混合、波浪转向与世界坐标锁脚（`Movement.cs` / `Pursuit.cs` / `Footwork.cs`）**：
+   - **统一相位 1D 步态空间（`Locomotion`）**：由单一相位同时插值四足触地占空比、相位偏移与脊柱起伏，加减速无快照冻结交叉淡入，也不会绊腿。
+   - **世界坐标支撑脚防滑（`Footwork.Plant`）**：支撑相脚掌锚定在世界桌面坐标，转向或微调停步时按应变阈值依次自动迈小步回正。
+   - **液体猫次级动力学（`Pursuit.Sway` & `Enliven`）**：二阶惯性滞后驱动“头先引 → 胸跟进 → 臀拖尾 → 尾巴反向打舵”，配合急刹前爪前撑、二阶耳部弹簧与自然眨眼/抚摸呼噜状态机。
+3. **Windows 桌面层实现启发（`Desktop.cs`）**：
+   - 纯原生分层透明窗口（`UpdateLayeredWindow` + 32bpp 预乘 ARGB DIBSection 脏矩形直写）+ `WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW` + `WDA_EXCLUDEFROMCAPTURE`（截图录屏可选隐身），零 WebView2 运行库依赖即可达到亚毫秒级单帧渲染，后续阶段 A（Windows 桌面壳）可直接评估采用原生 C# 方案或轻量托管方案。
 
 本文标明两类数值。**参考实测**来自已保存的 Cat Cursor 原站脚本。**项目目标**是 TerryPet 的实现和验收约定。标记为**调参初值**的数值从原型开始验证，可根据录屏与测量调整，并把最终实测值写回本文。
 
