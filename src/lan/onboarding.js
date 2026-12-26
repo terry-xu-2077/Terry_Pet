@@ -2,6 +2,10 @@ import {animals} from '../animals/catalog.js';
 import {personalities} from '../animals/cat/personality.js';
 import {items, slots, itemId, labelFor, readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
+import {createPlayground} from '../playground/scene.js';
+import {drawPlayground} from '../playground/draw.js';
+import {sfx} from './sfx.js';
+import {icon} from '../app/accessory-icons.js';
 import {DEG, clamp, mix} from '../engine/math.js';
 
 const STORAGE_KEY = 'TerryPet.lan.profile.v1';
@@ -89,20 +93,18 @@ export function createOnboarding(onComplete) {
   const modal = document.getElementById('onboardModal');
   const titleEl = document.getElementById('onboardTitle');
   const closeBtn = document.getElementById('onboardClose');
-  const tabAccBtn = document.getElementById('tabAccBtn');
-  const tabTraitBtn = document.getElementById('tabTraitBtn');
-  const panelAcc = document.getElementById('panelAccessories');
-  const panelTraits = document.getElementById('panelTraits');
-  const ribbonTitle = document.getElementById('cardRibbonTitle');
-  const breedTraitLabel = document.getElementById('breedTraitLabel');
+  const settingsBtn = document.getElementById('onboardSettingsBtn');
+  const settingsMenu = document.getElementById('onboardSettingsMenu');
+  const onboardSfxToggleBtn = document.getElementById('onboardSfxToggleBtn');
+  const randomizePetBtn = document.getElementById('randomizePetBtn');
+  const clearOutfitBtn = document.getElementById('clearOutfitBtn');
+  const resetTraitBtn = document.getElementById('resetTraitsBtn');
   const userInput = document.getElementById('inputUsername');
   const petInput = document.getElementById('inputPetName');
   const breedGrid = document.getElementById('breedGrid');
-  const slotTabs = document.getElementById('slotTabs');
-  const accessoryHost = document.getElementById('accessoryPicker');
-  const colorHost = document.getElementById('accessoryColors');
-  const resetTraitBtn = document.getElementById('resetTraitsBtn');
+  const accessorySlots = document.getElementById('accessorySlots');
   const submitBtn = document.getElementById('submitProfileBtn');
+  const stageShowcase = document.getElementById('stageShowcase');
   const previewCanvas = document.getElementById('previewCanvas');
   const pCtx = previewCanvas.getContext('2d');
 
@@ -119,50 +121,263 @@ export function createOnboarding(onComplete) {
     ballDrive: document.getElementById('valBallDrive')
   };
 
+  // Live autonomous mini-playground for the center showcase
+  const previewScene = createPlayground();
   let draft = null;
-  let activeCardTab = 'acc'; // 'acc' | 'traits'
-  let activeSlot = 'neck';
-  let previewYaw = 28 * DEG;
+  let previewLayer = null;
+  let stageSize = {w: 500, h: 460, dpr: 1, scale: 1.35};
   let rafId = 0;
+  let lastFrameMs = 0;
+  let nextWanderAt = 0;
+  let userInteractUntil = 0;
+  let prevPreviewVocal = false;
+  let prevPreviewBallVx = 0;
+  let prevPreviewBallVy = 0;
+
+  function syncOnboardSfxBtn() {
+    if (!onboardSfxToggleBtn) return;
+    onboardSfxToggleBtn.textContent = sfx.isMuted() ? '🔇 音效：静音' : '🔊 音效：开启';
+  }
 
   function getAnimal() {
     return animals.find(a => a.id === draft.animalId) || animals[0];
   }
 
-  function setCardTab(tab) {
-    activeCardTab = tab;
-    tabAccBtn.classList.toggle('active', tab === 'acc');
-    tabTraitBtn.classList.toggle('active', tab === 'traits');
-    panelAcc.hidden = tab !== 'acc';
-    panelTraits.hidden = tab !== 'traits';
-    ribbonTitle.textContent = tab === 'acc' ? '配饰装扮' : '性格设置';
+  function setSettingsOpen(open, playSound = false) {
+    const changed = settingsMenu.hidden === open;
+    settingsMenu.hidden = !open;
+    settingsBtn.setAttribute('aria-expanded', String(open));
+    if (open) syncOnboardSfxBtn();
+    if (playSound && changed) {
+      if (open) sfx.playPanelOpen();
+      else sfx.playPanelClose();
+    }
   }
-  tabAccBtn.onclick = () => setCardTab('acc');
-  tabTraitBtn.onclick = () => setCardTab('traits');
 
-  function renderPreview() {
-    if (modal.hidden || !draft) return;
+  settingsBtn.onclick = e => {
+    e.stopPropagation();
+    setSettingsOpen(settingsMenu.hidden, true);
+  };
+
+  if (onboardSfxToggleBtn) {
+    onboardSfxToggleBtn.onclick = () => {
+      const nowMuted = sfx.toggleMute();
+      syncOnboardSfxBtn();
+      const hudBtn = document.getElementById('sfxToggleBtn');
+      if (hudBtn) hudBtn.textContent = nowMuted ? '🔇' : '🔊';
+      if (!nowMuted) sfx.playClick();
+    };
+  }
+
+  document.addEventListener('pointerdown', e => {
+    if (!settingsMenu.hidden && !e.target.closest('.settings-wrap')) {
+      setSettingsOpen(false);
+    }
+  });
+
+  function updateSliderVisual(input) {
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 100);
+    const val = Number(input.value || 0);
+    const pct = ((val - min) / Math.max(1, max - min)) * 100;
+    input.style.setProperty('--pct', pct.toFixed(1) + '%');
+  }
+
+  function refreshPreviewLayer() {
+    if (!draft) return;
     const animal = getAnimal();
-    const w = previewCanvas.width, h = previewCanvas.height;
-    pCtx.clearRect(0, 0, w, h);
+    previewLayer = createDecoration(animal, draft.outfit);
+  }
+
+  function syncPreviewAnimal({resetPosition = false} = {}) {
+    if (!draft) return;
+    const animal = getAnimal();
+    previewScene.switchAnimal(animal);
+    previewScene.setPersonality(draft.personality);
+    refreshPreviewLayer();
+    if (resetPosition && stageSize.w > 0 && previewScene.actor) {
+      previewScene.actor.x = stageSize.w * 0.44;
+      previewScene.actor.y = stageSize.h * 0.62;
+      previewScene.actor.yaw = 20 * DEG;
+      const toy = previewScene.world.toy;
+      toy.x = clamp(stageSize.w * 0.68, 44, stageSize.w - 44);
+      toy.y = clamp(stageSize.h * 0.66, previewScene.world.topY, previewScene.world.bottomY);
+      toy.vx = 0;
+      toy.vy = 0;
+    }
+  }
+
+  function resizeStage() {
+    if (modal.hidden) return;
+    const rect = stageShowcase.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    if (w < 20 || h < 20) return;
+    const isMobile = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+    const bufW = Math.max(1, Math.round(w * dpr));
+    const bufH = Math.max(1, Math.round(h * dpr));
+    if (previewCanvas.width !== bufW || previewCanvas.height !== bufH) {
+      previewCanvas.width = bufW;
+      previewCanvas.height = bufH;
+    }
+    const scale = clamp(Math.min(w / 320, h / 300), 0.68, 1.55);
+    stageSize = {w, h, dpr, scale};
+    const topY = Math.max(48, h * 0.30);
+    const bottomY = Math.max(topY + 28, h * 0.86);
+    previewScene.resize(w, h, scale, topY, bottomY);
+  }
+
+  function scheduleNextWander(nowSec) {
+    const lazy = draft?.personality?.lazy ?? 0.5;
+    const wait = mix(2.2, 5.2, lazy) + Math.random() * 2.2;
+    nextWanderAt = nowSec + wait;
+  }
+
+  function pickWanderTarget() {
+    const {w, scale} = stageSize;
+    const {topY, bottomY} = previewScene.world;
+    const marginX = Math.max(72, scale * 86);
+    const minX = Math.min(w * 0.5, marginX);
+    const maxX = Math.max(w * 0.5, w - marginX);
+    let tx = minX + Math.random() * Math.max(1, maxX - minX);
+    let ty = topY + Math.random() * Math.max(1, bottomY - topY);
+    const a = previewScene.actor;
+    if (a && Math.hypot(tx - a.x, ty - a.y) < 70) {
+      tx = a.x < w * 0.5 ? maxX - 18 : minX + 18;
+    }
+    return {x: tx, y: ty};
+  }
+
+  function drawPreviewFrame() {
+    const {w, h, dpr} = stageSize;
     pCtx.save();
-    pCtx.scale(2, 2);
-    const layer = createDecoration(animal, draft.outfit);
-    const clip = animal.species === '猫' ? 'sit' : 'idle';
-    const pose = animal.sample(clip, 0.5, previewYaw);
-    animal.draw(pCtx, w / 4, h / 4 + 44, 1.48, pose, false, layer);
+    pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pCtx.clearRect(0, 0, w, h);
+    drawPlayground(pCtx, previewScene, false, previewLayer);
     pCtx.restore();
   }
 
-  function startPreviewSpin() {
+  function startPreviewLoop() {
     cancelAnimationFrame(rafId);
-    const tick = now => {
-      if (modal.hidden) return;
-      previewYaw = 24 * DEG + Math.sin(now * 0.0011) * 24 * DEG;
-      renderPreview();
+    lastFrameMs = performance.now();
+    scheduleNextWander(previewScene.world.simTime + 0.8);
+
+    const tick = nowMs => {
+      if (modal.hidden || !draft) return;
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+      lastFrameMs = nowMs;
+
+      // Autonomous free roaming when the user isn't interacting and pet isn't playing with the ball
+      const actor = previewScene.actor;
+      const simTime = previewScene.world.simTime;
+      if (
+        nowMs > userInteractUntil &&
+        previewScene.world.grabId === null &&
+        previewScene.world.dragId === null &&
+        actor &&
+        !actor.grabbed &&
+        !actor.autoPlay &&
+        simTime >= nextWanderAt
+      ) {
+        if (actor.mode === 'follow' && actor.speed < 12) {
+          const target = pickWanderTarget();
+          previewScene.world.pointer = target;
+        }
+        scheduleNextWander(simTime);
+      }
+
+      previewScene.advance(dt);
+
+      // Live preview audio: meow/quack, purr while petting, and tennis ball kicks/bounces
+      if (actor) {
+        const isCat = previewScene.animal.species === '猫';
+        const vocalNow = (actor.meowTime ?? -1) >= 0 || (actor.quackTime ?? -1) >= 0 || actor.clip === 'meow';
+        if (vocalNow && !prevPreviewVocal) {
+          if (isCat) sfx.playMeow(0.65);
+          else sfx.playQuack(0.62);
+        }
+        prevPreviewVocal = vocalNow;
+        if (isCat && (actor.petCharge > 0.45 || actor.clip === 'pet')) {
+          sfx.playPurr(0.45);
+        }
+      }
+      const toy = previewScene.world.toy;
+      const pSpd = Math.hypot(prevPreviewBallVx, prevPreviewBallVy);
+      const cSpd = Math.hypot(toy.vx, toy.vy);
+      const bounced = (prevPreviewBallVx * toy.vx < -900) || (prevPreviewBallVy * toy.vy < -900);
+      if (previewScene.world.dragId === null) {
+        if (cSpd > pSpd + 65) {
+          sfx.playPawHit(clamp(cSpd / 420, 0.25, 1));
+        } else if (bounced && pSpd > 55) {
+          sfx.playBounce(clamp(pSpd / 420, 0.2, 0.9));
+        }
+      }
+      prevPreviewBallVx = toy.vx;
+      prevPreviewBallVy = toy.vy;
+
+      drawPreviewFrame();
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
+  }
+
+  // Interactive pointer handling on the center preview canvas (tennis ball, petting, calling over, picking up)
+  function stageCoords(e) {
+    const rect = previewCanvas.getBoundingClientRect();
+    return {x: e.clientX - rect.left, y: e.clientY - rect.top};
+  }
+
+  previewCanvas.addEventListener('pointermove', e => {
+    if (modal.hidden) return;
+    const {x, y} = stageCoords(e);
+    if (previewScene.world.dragId !== null || previewScene.world.grabId !== null) {
+      previewScene.move(x, y, performance.now(), e.pointerId);
+      userInteractUntil = performance.now() + 2600;
+      return;
+    }
+    const toy = previewScene.world.toy;
+    const onBall = Math.hypot(x - toy.x, y - toy.y) < 42;
+    const grabbable = onBall || previewScene.canGrabPet(x, y);
+    previewCanvas.classList.toggle('grabbable', grabbable);
+    if (previewScene.inPetHover(x, y)) {
+      previewScene.move(x, y, performance.now(), e.pointerId);
+      userInteractUntil = performance.now() + 1800;
+    }
+  });
+
+  previewCanvas.addEventListener('pointerdown', e => {
+    if (modal.hidden) return;
+    const {x, y} = stageCoords(e);
+    const now = performance.now();
+    userInteractUntil = now + 3200;
+    const captured = previewScene.press(x, y, now, e.pointerId);
+    if (captured) {
+      previewCanvas.setPointerCapture(e.pointerId);
+      previewCanvas.classList.add('grabbing');
+    }
+  });
+
+  const endStagePointer = e => {
+    if (previewScene.world.grabId !== null || previewScene.world.dragId !== null) {
+      previewScene.release(performance.now(), e.pointerId);
+      previewCanvas.classList.remove('grabbing');
+      userInteractUntil = performance.now() + 2600;
+    }
+  };
+  previewCanvas.addEventListener('pointerup', endStagePointer);
+  previewCanvas.addEventListener('pointercancel', endStagePointer);
+
+  window.addEventListener('resize', () => {
+    if (!modal.hidden) resizeStage();
+  });
+  window.addEventListener('orientationchange', () => {
+    if (!modal.hidden) setTimeout(resizeStage, 120);
+  });
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      if (!modal.hidden) resizeStage();
+    }).observe(stageShowcase);
   }
 
   function syncSlidersUI() {
@@ -170,15 +385,17 @@ export function createOnboarding(onComplete) {
       const pct = Math.round((draft.personality[key] ?? 0.5) * 100);
       sliderEls[key].value = String(pct);
       valEls[key].textContent = pct + '%';
+      updateSliderVisual(sliderEls[key]);
     }
-    breedTraitLabel.textContent = `${getAnimal().label} · ${draft.personality.label || '自定义性格'}`;
   }
 
-  // Build left circular portrait rail once, then just toggle active class
-  function buildBreedRail() {
+  // Build left 3-column pet grid once, then toggle active state
+  function buildBreedGrid() {
     if (breedGrid.children.length === animals.length) {
       for (const btn of breedGrid.children) {
-        btn.classList.toggle('active', btn.dataset.id === draft.animalId);
+        const isActive = btn.dataset.id === draft.animalId;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
       }
       return;
     }
@@ -186,154 +403,310 @@ export function createOnboarding(onComplete) {
     for (const a of animals) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'breed-avatar' + (a.id === draft.animalId ? ' active' : '');
+      const isActive = a.id === draft.animalId;
+      btn.className = 'breed-tile' + (isActive ? ' active' : '');
       btn.dataset.id = a.id;
-      btn.title = a.label;
+      btn.setAttribute('aria-pressed', String(isActive));
+
       const cv = document.createElement('canvas');
-      cv.width = 132; cv.height = 132;
+      cv.width = 168;
+      cv.height = 144;
       const tc = cv.getContext('2d');
       tc.scale(2, 2);
-      const p = a.sample(a.species === '猫' ? 'sit' : 'idle', 0.5, 22 * DEG);
-      a.draw(tc, 33, 52, 0.68, p, false, null);
-      btn.append(cv);
+      const clip = a.species === '猫' ? 'sit' : 'idle';
+      const p = a.sample(clip, 0.5, 22 * DEG);
+      a.draw(tc, 42, 57, 0.78, p, false, null);
+
+      const lbl = document.createElement('span');
+      lbl.className = 'breed-tile-label';
+      lbl.textContent = a.label;
+
+      btn.append(cv, lbl);
       btn.onclick = () => {
+        sfx.playClick();
         draft.animalId = a.id;
         draft.outfit = readOutfit(a, draft.outfit);
-        if (!a.slots.includes(activeSlot)) activeSlot = a.slots[0];
         draft.personality = presetForAnimal(a.id);
         syncSlidersUI();
-        buildBreedRail();
-        renderAccessories();
-        renderPreview();
+        buildBreedGrid();
+        renderAccessorySlots();
+        syncPreviewAnimal();
+        if (a.species === '猫') sfx.playMeow(0.62);
+        else sfx.playQuack(0.6);
       };
       breedGrid.append(btn);
     }
   }
 
-  function renderColors() {
-    colorHost.replaceChildren();
+  function updateSlotOptionsVisuals(section, slot) {
     const animal = getAnimal();
-    const equippedIds = [];
-    for (const slot of animal.slots) {
-      const choice = draft.outfit[slot];
-      if (!choice) continue;
-      const id = itemId(slot, choice);
-      if (!equippedIds.includes(id)) equippedIds.push(id);
-    }
-    if (!equippedIds.length) {
-      const hint = document.createElement('span');
-      hint.className = 'muted-hint';
-      hint.textContent = '选择配饰后可自定义颜色';
-      colorHost.append(hint);
-      return;
-    }
-    for (const id of equippedIds) {
-      const spec = items[id];
-      const group = document.createElement('div');
-      group.className = 'color-group';
-      const lbl = document.createElement('span');
-      lbl.className = 'color-group-title';
-      lbl.textContent = spec.label;
-      group.append(lbl);
-      spec.fields.forEach((fieldName, idx) => {
-        const wrap = document.createElement('label');
-        wrap.className = 'color-swatch';
-        const inp = document.createElement('input');
-        inp.type = 'color';
-        inp.value = draft.outfit.colors[id][idx];
-        inp.oninput = () => {
-          draft.outfit.colors[id][idx] = inp.value;
-          renderPreview();
-          renderAccessories();
-        };
-        wrap.append(inp, document.createTextNode(fieldName));
-        group.append(wrap);
-      });
-      colorHost.append(group);
+    const outfit = draft.outfit;
+    for (const btn of section.querySelectorAll('[data-choice]')) {
+      const choice = btn.dataset.choice;
+      const isSelected = outfit[slot] === choice;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-pressed', String(isSelected));
+      if (slot === 'ears') {
+        const cv = btn.querySelector('canvas');
+        const tc = cv.getContext('2d');
+        tc.clearRect(0, 0, cv.width, cv.height);
+        const layer = createDecoration(animal, {...outfit, ears: choice, neck: null});
+        animal.draw(tc, 68, 148, 1.92, animal.sample('sit', 0), false, layer);
+      } else {
+        outfit.colors[choice].forEach((hex, i) => btn.style.setProperty('--c' + i, hex));
+      }
     }
   }
 
-  function renderAccessories() {
-    const animal = getAnimal();
-    if (!animal.slots.includes(activeSlot)) activeSlot = animal.slots[0];
+  function renderSlotState(section, slot) {
+    const outfit = draft.outfit;
+    const selected = outfit[slot];
+    updateSlotOptionsVisuals(section, slot);
 
-    slotTabs.replaceChildren();
-    for (const slot of animal.slots) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'slot-tab' + (slot === activeSlot ? ' active' : '');
-      btn.textContent = slots[slot].label;
-      btn.onclick = () => {
-        activeSlot = slot;
-        renderAccessories();
-      };
-      slotTabs.append(btn);
-    }
-
-    accessoryHost.replaceChildren();
-
-    // "None" tile
-    const noneTile = document.createElement('button');
-    noneTile.type = 'button';
-    noneTile.className = 'acc-tile' + (!draft.outfit[activeSlot] ? ' active' : '');
-    noneTile.innerHTML = '<div class="acc-none-icon">∅</div><span class="acc-tile-label">无配饰</span>';
-    noneTile.onclick = () => {
-      delete draft.outfit[activeSlot];
-      renderAccessories();
-      renderPreview();
+    const removeBtn = section.querySelector('.remove-piece');
+    removeBtn.hidden = !selected;
+    removeBtn.onclick = () => {
+      sfx.playPanelClose();
+      delete outfit[slot];
+      renderSlotState(section, slot);
+      refreshPreviewLayer();
     };
-    accessoryHost.append(noneTile);
 
-    // Visual preview tiles for each choice in this slot
-    for (const choice of slots[activeSlot].options) {
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.className = 'acc-tile' + (draft.outfit[activeSlot] === choice ? ' active' : '');
-      const cv = document.createElement('canvas');
-      cv.width = 136; cv.height = 116;
-      const tc = cv.getContext('2d');
-      tc.scale(2, 2);
-      const tempOutfit = {...draft.outfit, [activeSlot]: choice};
-      const layer = createDecoration(animal, tempOutfit);
-      const pose = animal.sample(animal.species === '猫' ? 'sit' : 'idle', 0.5, 24 * DEG);
-      animal.draw(tc, 34, 52, 0.56, pose, false, layer);
+    const swatches = section.querySelector('.swatches');
+    swatches.replaceChildren();
+    if (!selected) return;
 
-      const lbl = document.createElement('span');
-      lbl.className = 'acc-tile-label';
-      lbl.textContent = labelFor(activeSlot, choice);
-      tile.append(cv, lbl);
-      tile.onclick = () => {
-        draft.outfit[activeSlot] = choice;
-        renderAccessories();
-        renderPreview();
+    const id = itemId(slot, selected);
+    items[id].fields.forEach((fieldName, idx) => {
+      const wrap = document.createElement('label');
+      const inp = document.createElement('input');
+      inp.type = 'color';
+      inp.value = outfit.colors[id][idx];
+      inp.setAttribute('aria-label', `${items[id].label} · ${fieldName}`);
+      inp.oninput = () => {
+        outfit.colors[id][idx] = inp.value;
+        updateSlotOptionsVisuals(section, slot);
+        refreshPreviewLayer();
       };
-      accessoryHost.append(tile);
+      wrap.append(inp, document.createTextNode(fieldName));
+      swatches.append(wrap);
+    });
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'swatch-reset';
+    resetBtn.textContent = '还原';
+    resetBtn.title = `还原${items[id].label}配色`;
+    resetBtn.onclick = () => {
+      sfx.playClick();
+      outfit.colors[id] = [...items[id].colors];
+      renderSlotState(section, slot);
+      refreshPreviewLayer();
+    };
+    swatches.append(resetBtn);
+  }
+
+  function renderAccessorySlots() {
+    const animal = getAnimal();
+    accessorySlots.replaceChildren();
+
+    for (const slot of animal.slots) {
+      const {label, options} = slots[slot];
+      const section = document.createElement('div');
+      section.className = 'acc-slot-section';
+      section.dataset.slot = slot;
+
+      const head = document.createElement('div');
+      head.className = 'acc-slot-head';
+      const title = document.createElement('h3');
+      title.textContent = label;
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'remove-piece';
+      removeBtn.textContent = '摘下';
+      head.append(title, removeBtn);
+
+      const optionsRow = document.createElement('div');
+      optionsRow.className = 'accessory-options';
+      for (const choice of options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'acc-option-btn';
+        btn.dataset.choice = choice;
+        btn.innerHTML = slot === 'ears'
+          ? '<canvas width="136" height="84" aria-hidden="true"></canvas>'
+          : icon(choice);
+        const lbl = document.createElement('span');
+        lbl.className = 'acc-option-label';
+        lbl.textContent = labelFor(slot, choice);
+        btn.append(lbl);
+        btn.onclick = () => {
+          if (draft.outfit[slot] === choice) {
+            sfx.playPanelClose();
+            delete draft.outfit[slot];
+          } else {
+            sfx.playClick();
+            draft.outfit[slot] = choice;
+          }
+          renderSlotState(section, slot);
+          refreshPreviewLayer();
+        };
+        optionsRow.append(btn);
+      }
+
+      const swatches = document.createElement('div');
+      swatches.className = 'swatches';
+
+      section.append(head, optionsRow, swatches);
+      accessorySlots.append(section);
+      renderSlotState(section, slot);
     }
-    renderColors();
   }
 
   for (const [key, input] of Object.entries(sliderEls)) {
     input.oninput = () => {
       const v = Number(input.value) / 100;
       valEls[key].textContent = input.value + '%';
+      updateSliderVisual(input);
       draft.personality = buildPersonality({...draft.personality, [key]: v}, '自定义性格');
-      breedTraitLabel.textContent = `${getAnimal().label} · 自定义性格`;
+      previewScene.setPersonality(draft.personality);
     };
   }
 
   resetTraitBtn.onclick = () => {
+    sfx.playClick();
     draft.personality = presetForAnimal(draft.animalId);
     syncSlidersUI();
+    previewScene.setPersonality(draft.personality);
+    setSettingsOpen(false);
   };
 
-  function close() {
-    modal.hidden = true;
-    cancelAnimationFrame(rafId);
+  clearOutfitBtn.onclick = () => {
+    sfx.playPanelClose();
+    const animal = getAnimal();
+    for (const slot of animal.slots) delete draft.outfit[slot];
+    renderAccessorySlots();
+    refreshPreviewLayer();
+    setSettingsOpen(false);
+  };
+
+  // Curated, realistic per-accessory palettes so random outfits always look natural and cohesive
+  const RANDOM_PALETTES = {
+    bow: [
+      ['#56afe3', '#93dcfa'], // 晴空蓝
+      ['#f27d9b', '#ffd1df'], // 樱花粉
+      ['#e85d5d', '#ffd685'], // 复古红金
+      ['#9f86e8', '#dfd4ff'], // 薰衣草紫
+      ['#55bfa0', '#cbf2e4'], // 薄荷绿
+      ['#f5b041', '#ffe5a8'], // 蜂蜜橘黄
+      ['#4b6b99', '#fff4dc'], // 海军蓝米白
+      ['#f08c72', '#ffe0d4']  // 珊瑚蜜桃
+    ],
+    bell: [
+      ['#ea6568', '#ffbf36'], // 经典红 + 金铃铛
+      ['#5ea9e6', '#ffd24d'], // 天蓝 + 金铃铛
+      ['#55bfa0', '#f7dc79'], // 薄荷 + 浅金铃铛
+      ['#f288a6', '#ffd466'], // 樱粉 + 金铃铛
+      ['#a688e3', '#e2e8f0'], // 淡紫 + 银铃铛
+      ['#f2a849', '#ffe07d'], // 暖橘 + 金铃铛
+      ['#476899', '#dce4ee'], // 藏青 + 银铃铛
+      ['#4e9a6f', '#f4c542']  // 森林绿 + 金铃铛
+    ],
+    clover: [
+      ['#58bc77', '#ffe172', '#268069'], // 经典幸运草
+      ['#72cc68', '#fff2a6', '#3a8752'], // 嫩芽春绿
+      ['#46ad6c', '#ffd659', '#246e54'], // 翡翠四叶草
+      ['#68c48a', '#fff6cc', '#3f8a63'], // 柔和草绿
+      ['#7bb856', '#ffe47a', '#4f7a38']  // 暖阳橄榄绿
+    ],
+    flower: [
+      ['#ff94a9', '#ffd466'], // 樱花粉花
+      ['#fffdf4', '#ffd24c'], // 小雏菊白
+      ['#ff8e72', '#ffe07d'], // 珊瑚橘花
+      ['#ffd65a', '#b86b35'], // 向日葵黄
+      ['#c8a2f8', '#ffe37a'], // 薰衣草紫花
+      ['#8cc4fc', '#ffde6b'], // 勿忘我蓝花
+      ['#f26378', '#ffd966'], // 蔷薇红花
+      ['#ffb87c', '#fff0a6'], // 杏色暖花
+      ['#f5a9db', '#ffdb6e']  // 淡紫粉花
+    ],
+    cap: [
+      ['#ee6546', '#ee6546', '#309c98'], // 复古红帽身 + 青帽檐
+      ['#456990', '#f4c95d', '#2f4b6e'], // 藏青 + 暖黄拼色
+      ['#5fa876', '#5fa876', '#8c5e3c'], // 森系纯绿 + 棕帽檐
+      ['#63ace5', '#b8e1ff', '#f07b67'], // 天蓝 + 浅蓝拼色 + 珊瑚檐
+      ['#f29e74', '#ffe0a3', '#5078a8'], // 蜜桃 + 奶油黄拼色 + 牛仔檐
+      ['#a287de', '#d8c7ff', '#6b53a6'], // 香芋紫 + 浅紫拼色 + 深紫檐
+      ['#f2c14e', '#f2c14e', '#3c7a57'], // 柠檬黄帽身 + 森林绿檐
+      ['#f2859d', '#ffc8d6', '#e05a7a'], // 草莓双粉拼色
+      ['#52b8a0', '#b7f0df', '#347d72'], // 薄荷双绿拼色
+      ['#ee6546', '#fff8e9', '#309c98']  // 经典复古红白青
+    ],
+    straw: [
+      ['#f6bd72', '#ad6642', '#fffdf1', '#ffbf28'], // 焦糖带 + 白雏菊
+      ['#f2cc8f', '#d95b66', '#ff9db2', '#ffd466'], // 莓红带 + 粉花
+      ['#ecc07d', '#456b96', '#fffdf4', '#ffd24c'], // 藏青带 + 白雏菊
+      ['#f5d59c', '#578c68', '#ffd966', '#d97b34'], // 森林带 + 黄花
+      ['#e8b674', '#e37b96', '#92c5fa', '#ffde6b'], // 粉带 + 勿忘我
+      ['#f0c684', '#7a5843', '#ff9478', '#ffe07d']  // 咖啡带 + 珊瑚花
+    ],
+    headphones: [
+      ['#ff9fb5', '#d35877', '#fff6e8'], // 草莓奶昔
+      ['#7ec4f5', '#4285b8', '#ffe478'], // 晴空星光
+      ['#78d4b4', '#3c967a', '#fffaf0'], // 薄荷汽水
+      ['#bda4f7', '#7b5ec2', '#ffe585'], // 梦幻星紫
+      ['#ffd066', '#d98c2b', '#fffdf5'], // 柠檬蜜糖
+      ['#ff9980', '#cc5c47', '#fff5de'], // 珊瑚暖橘
+      ['#fff6e8', '#b8855c', '#ffbf36']  // 奶油焦糖
+    ]
+  };
+
+  function pickPalette(id) {
+    const list = RANDOM_PALETTES[id];
+    if (!list || !list.length) return [...items[id].colors];
+    return [...list[Math.floor(Math.random() * list.length)]];
   }
 
-  closeBtn.onclick = close;
+  randomizePetBtn.onclick = () => {
+    const animal = animals[Math.floor(Math.random() * animals.length)];
+    draft.animalId = animal.id;
+    const nextOutfit = readOutfit(animal, {});
+    const randomizedIds = new Set();
+    for (const slot of animal.slots) {
+      const opts = slots[slot].options;
+      if (Math.random() < 0.78) {
+        nextOutfit[slot] = opts[Math.floor(Math.random() * opts.length)];
+      }
+      for (const choice of opts) {
+        const id = itemId(slot, choice);
+        if (randomizedIds.has(id)) continue;
+        randomizedIds.add(id);
+        nextOutfit.colors[id] = pickPalette(id);
+      }
+    }
+    draft.outfit = nextOutfit;
+    draft.personality = presetForAnimal(animal.id);
+    syncSlidersUI();
+    buildBreedGrid();
+    renderAccessorySlots();
+    syncPreviewAnimal();
+    sfx.playClick();
+    if (animal.species === '猫') sfx.playMeow(0.62);
+    else sfx.playQuack(0.6);
+    setSettingsOpen(false);
+  };
+
+  function close(playSound = false) {
+    setSettingsOpen(false);
+    modal.hidden = true;
+    cancelAnimationFrame(rafId);
+    if (playSound) sfx.playPanelClose();
+  }
+
+  closeBtn.onclick = () => close(true);
 
   submitBtn.onclick = () => {
+    sfx.playConfirm();
     const username = (userInput.value || '').trim().slice(0, 16) || '铲屎官';
     const petName = (petInput.value || '').trim().slice(0, 16) || getAnimal().label;
     const finalProfile = {
@@ -345,7 +718,7 @@ export function createOnboarding(onComplete) {
       outfit: readOutfit(getAnimal(), draft.outfit)
     };
     saveProfile(finalProfile);
-    close();
+    close(false);
     onComplete(finalProfile);
   };
 
@@ -359,18 +732,21 @@ export function createOnboarding(onComplete) {
       personality: existingProfile?.personality ? {...existingProfile.personality} : presetForAnimal(baseAnimal.id),
       outfit: readOutfit(baseAnimal, existingProfile?.outfit || {neck: 'bell'})
     };
-    titleEl.textContent = firstTime ? '宠物图鉴 · 创建宠物' : '宠物图鉴';
-    submitBtn.textContent = firstTime ? '进入游乐场' : '保存';
+    titleEl.textContent = firstTime ? '正在创建宠物...' : '正在装扮宠物...';
+    submitBtn.textContent = firstTime ? '进入游乐场' : '保存并返回';
     closeBtn.hidden = firstTime;
     userInput.value = draft.username;
     petInput.value = draft.petName;
-    activeSlot = baseAnimal.slots[0];
-    setCardTab('acc');
+    setSettingsOpen(false);
     syncSlidersUI();
-    buildBreedRail();
-    renderAccessories();
+    buildBreedGrid();
+    renderAccessorySlots();
     modal.hidden = false;
-    startPreviewSpin();
+    resizeStage();
+    syncPreviewAnimal({resetPosition: true});
+    // Start with a gentle wander shortly after opening so the pet comes alive right away
+    previewScene.world.pointer = pickWanderTarget();
+    startPreviewLoop();
   }
 
   return {open, close};

@@ -24,7 +24,7 @@ const icons = {
   headphones: `<path d="M10 33C5 -5 61 -5 58 33L52 34C54 4 14 4 16 34Z" fill="var(--c0)"/>
     <g fill="var(--c1)"><rect x="10" y="24" width="14" height="24" rx="7"/><rect x="42" y="24" width="14" height="24" rx="7"/></g>
     <g fill="var(--c0)"><ellipse cx="11" cy="35" rx="7" ry="11"/><ellipse cx="54" cy="35" rx="11" ry="13"/></g>
-    <path d="M54 41C42 33 51 28 54 32C58 27 66 34 54 41Z" stroke="none" fill="var(--c2)"/>`
+    <polygon points="54,27.8 55.8,32.5 60.8,32.8 56.9,36.0 58.2,40.8 54,38.1 49.8,40.8 51.1,36.0 47.2,32.8 52.2,32.5" stroke="none" fill="var(--c2)"/>`
 };
 
 export function icon(id) {

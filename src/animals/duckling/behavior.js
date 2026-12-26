@@ -237,8 +237,10 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     const dy = target ? target.y - actor.y : 0;
     const dist = Math.hypot(dx, dy);
     const heading = dist > 1 ? Math.atan2(dx, dy) : actor.yaw;
-    const stopDist = (running ? 6 : playing ? 33 : 42) * scale;
-    const active = (running || playing || actor.mode === 'follow') && actor.autoEmoteTimer <= 0;
+    const direct = Boolean(world.directMove) && !playing && !actor.returning;
+    const stopDist = (running ? 6 : playing ? 33 : direct ? 8 : 42) * scale;
+    const startPad = (direct ? 4 : 13) * scale;
+    const active = (running || playing || actor.mode === 'follow') && (direct || actor.autoEmoteTimer <= 0);
     const peck = actor.clip === 'peck';
 
     if (!active || peck || dist <= stopDist) {
@@ -248,7 +250,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
         actor.restTime = 0;
         actor.nextIdleAct = 3.5 + random() * 4.0;
       }
-    } else if (dist > stopDist + 13 * scale) actor.following = true;
+    } else if (dist > stopDist + startPad) actor.following = true;
 
     // Hidden ball-interest fatigue while playing, and recovery while resting.
     if (playing && world.dragId === null) {

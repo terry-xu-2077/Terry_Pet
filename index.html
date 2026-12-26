@@ -523,6 +523,30 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     s.yMax = 0;
   }
   function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion) {
+    if (s.gpu) {
+      const idx = s.count * 12;
+      if (idx + 12 > s.prims.length) return;
+      const p = s.prims;
+      p[idx] = center.x;
+      p[idx + 1] = center.y;
+      p[idx + 2] = center.z;
+      p[idx + 3] = r;
+      p[idx + 4] = xx;
+      p[idx + 5] = yy;
+      p[idx + 6] = xy;
+      p[idx + 7] = zx;
+      p[idx + 8] = zy;
+      p[idx + 9] = zz;
+      p[idx + 10] = part;
+      p[idx + 11] = 0;
+      s.count++;
+      const mx = center.x + MODEL_X0, my = center.y + MODEL_Y0;
+      if (mx - r < s.xMin) s.xMin = mx - r;
+      if (mx + r > s.xMax) s.xMax = mx + r;
+      if (my - r < s.yMin) s.yMin = my - r;
+      if (my + r > s.yMax) s.yMax = my + r;
+      return;
+    }
     const { samples, w, h, kRad, softD, parts, depth } = s;
     const margin = kRad + softD + 3;
     const cx = (center.x + MODEL_X0) * samples - 0.5;
@@ -727,7 +751,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/engine/render/lighting.js
-  var { abs: abs2, min: min3, max: max2, hypot: hypot3, pow, round: round2 } = Math;
+  var { abs: abs2, min: min3, max: max2, sqrt: sqrt3, round: round2 } = Math;
   function shadeSurfaceAndOutline(s, rig, material) {
     const { samples, w, h, parts, depth, outAlpha, creaseAlpha, pix32, kOffsets, cOffsets, kRad, softD } = s;
     const k = 1 / samples;
@@ -828,7 +852,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         const dOk = samePlushGroup2(id, parts[idx + nStepW]) && abs2(depth[idx + nStepW] - qz) < 6.5;
         const dzx = invStepModel * ((rOk ? depth[idx + nStep] - qz : 0) + (lOk ? qz - depth[idx - nStep] : 0)) / max2(1, (rOk ? 1 : 0) + (lOk ? 1 : 0));
         const dzy = invStepModel * ((dOk ? depth[idx + nStepW] - qz : 0) + (uOk ? qz - depth[idx - nStepW] : 0)) / max2(1, (dOk ? 1 : 0) + (uOk ? 1 : 0));
-        const invN = 1 / Math.sqrt(dzx * dzx + dzy * dzy + 1);
+        const invN = 1 / sqrt3(dzx * dzx + dzy * dzy + 1);
         const dotNL = (0.26 * dzx + 0.63 * dzy + 0.73) * invN;
         const shade = dotNL - 0.56;
         const rimT = 1 - invN;
@@ -849,8 +873,1346 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     s.dirtyY1 = y1 + pad;
   }
 
+  // src/animals/cat/skeleton.js
+  var { sin: sin2, cos: cos2, sqrt: sqrt4, abs: abs3, min: min4, max: max3, PI: PI2, hypot: hypot3 } = Math;
+  var TAIL_BONES = 6;
+  var TAIL_SEGS = 28;
+  var TAIL_LEN = 48;
+  var limbs = [
+    { name: "legFL", front: true, sign: 1 },
+    { name: "legFR", front: true, sign: -1 },
+    { name: "legBL", front: false, sign: 1 },
+    { name: "legBR", front: false, sign: -1 }
+  ];
+  var felineSkeleton = {
+    constrain: constrainCat,
+    bones: [
+      { id: "pelvis", parent: "root", point: (r) => r.pelvis },
+      { id: "spine", parent: "pelvis", point: (r) => r.spine },
+      { id: "chest", parent: "spine", point: (r) => r.chest },
+      { id: "neck", parent: "chest", point: (r) => r.neck },
+      { id: "head", parent: "neck", point: (r) => r.head, frame: (r) => r.faceAxes },
+      ...["earL", "earR"].map((id) => ({ id, parent: "head", point: (r) => r[id].tip, color: "#d96b38" })),
+      ...limbs.flatMap(({ name, front }) => [
+        { id: name, parent: front ? "chest" : "pelvis", point: (r) => r.legs[name].hip },
+        { id: name + "Knee", parent: name, point: (r) => r.legs[name].knee },
+        { id: name + "Paw", parent: name + "Knee", point: (r) => r.legs[name].paw },
+        { id: name + "Toe", parent: name + "Paw", point: (r) => r.legs[name].foot, frame: (r) => r.pawAxes[r.legs[name].idx] },
+        { id: name + "Floor", parent: name + "Paw", point: (r) => r.legs[name].floor, contact: name, markerOnly: true }
+      ]),
+      ...Array.from({ length: TAIL_BONES + 1 }, (_, i) => ({
+        id: "tail" + i,
+        parent: i ? "tail" + (i - 1) : "pelvis",
+        point: (r) => r.tail[i],
+        color: "#9b59b6",
+        markerOnly: i === 0
+      }))
+    ]
+  };
+  function constrainCat(pose, { rt, squish, wide, piv, bodyAxes, center0, place0 }) {
+    let hips = place0(pose.pelvis);
+    let chest = place0(pose.chest);
+    const rolled = ramp(abs3(rt.roll), 0.45, 1.45);
+    const floorMin = 8.5 + 5 * rolled;
+    const minH = min4(dot3(hips, CAM_AXES.up), dot3(chest, CAM_AXES.up));
+    const lift = max3(0, floorMin + rt.y - minH);
+    const liftVec = mul3(CAM_AXES.up, lift);
+    const center = add3(center0, liftVec);
+    hips = add3(hips, liftVec);
+    chest = add3(chest, liftVec);
+    const place = (q) => add3(center, xfAxesXYZ(bodyAxes, q.x * wide, (q.y - piv) * squish, q.z * wide));
+    const dSpan = sub3(pose.chest, pose.pelvis);
+    const spanLen = max3(1, len3(dSpan));
+    const forward = nrm3(dSpan, V3(0, 0, 1));
+    const stand = ramp(forward.y, 0.08, 0.84);
+    const flat = nrm3(V3(dSpan.x, 0, max3(dSpan.z, 9 + 5 * stand)), V3(0, 0, 1));
+    const across = cross3(V3(0, 1, 0), flat);
+    const back = nrm3(cross3(forward, across), V3(0, 1, 0));
+    const arch = mix(clamp(1.5 + 0.16 * (27 - spanLen), -0.8, 3.8), -2.4, rolled);
+    const spineLocal = add3(lerp3(pose.pelvis, pose.chest, 0.5), back, arch);
+    const spine = place(spineLocal);
+    const hd = pose.head;
+    const faceAxes = turnAxes(bodyAxes, hd.yaw, hd.pitch, -hd.roll);
+    const headSize = 1.06;
+    let head = place(lerp3(pose.chest, V3(hd.x, hd.y, hd.z), 0.86));
+    const headAlt = dot3(head, CAM_AXES.up) - rt.y;
+    const rSide = dot3(faceAxes.side, CAM_AXES.up) * 23;
+    const rNose = dot3(faceAxes.nose, CAM_AXES.up) * 18.6;
+    const rUp = dot3(faceAxes.up, CAM_AXES.up) * 17.6;
+    const headBottom = hypot3(rSide, rNose, rUp) * headSize * 0.9;
+    if (headAlt < headBottom) {
+      head = add3(head, CAM_AXES.up, headBottom - headAlt);
+    }
+    const legs = {};
+    const mounts = [], knees = [], paws = [], pawCenters = [], pawAxes = [], curls = [], footTargets = [];
+    for (const [idx, { name, front: isFront, sign }] of limbs.entries()) {
+      const targetFoot = pose[name];
+      const twist = isFront ? pose.chest.roll || 0 : pose.pelvis.roll || 0;
+      const widthL = sign * (isFront ? 8.2 : 8.8 + 1.8 * stand);
+      const dropL = isFront ? 4.4 + 0.8 * stand : 4.2 - 3.4 * stand;
+      const baseJ = isFront ? pose.chest : pose.pelvis;
+      const jointL = add3(
+        add3(
+          add3(baseJ, flat, isFront ? 1.5 + 8.5 * stand : -2.4 + 3 * stand),
+          across,
+          widthL * cos2(twist) + dropL * sin2(twist)
+        ),
+        V3(0, 1, 0),
+        widthL * sin2(twist) - dropL * cos2(twist)
+      );
+      const ankleL = V3(targetFoot.x, targetFoot.y + 4.2, targetFoot.z);
+      const ray = sub3(ankleL, jointL);
+      const axis = nrm3(ray, V3(0, -1, 0));
+      const fullSpan = isFront ? 17.2 : 17.8;
+      const horiz = dot3(axis, across);
+      const bend = add3(
+        add3(mul3(flat, isFront ? -1 : mix(-0.65, 0.35, rolled)), across, sign * (0.26 + 0.22 * rolled)),
+        V3(0, 1, 0),
+        (isFront ? -1 : 1) * 0.65 * horiz * horiz
+      );
+      const mountP = place(jointL);
+      const kneeP = place(softKnee(jointL, ankleL, bend, mul3(across, sign), fullSpan, isFront ? 2.5 : 1.7));
+      const pawP = place(ankleL);
+      const curl = clamp(targetFoot.curl || 0, 0, 1);
+      const ahead = xfAxes(bodyAxes, cross3(across, V3(0, 1, 0)));
+      const swingAir = ramp(targetFoot.y, 2, 12);
+      const softDroop = nrm3(add3(ahead, bodyAxes.up, -0.56), ahead);
+      const deepTuck = nrm3(add3(mul3(bodyAxes.up, -1), ahead, 0.24), ahead);
+      let dir = nrm3(lerp3(ahead, softDroop, clamp(curl * 1.1 + swingAir * 0.2, 0, 0.82)), ahead);
+      if (curl > 0.48) {
+        dir = nrm3(lerp3(dir, deepTuck, ramp(curl, 0.48, 0.95) * 0.76), dir);
+      }
+      const px = nrm3(cross3(bodyAxes.up, dir), bodyAxes.side);
+      const py = nrm3(cross3(dir, px), bodyAxes.up);
+      const pCenter = add3(add3(pawP, dir, 1.5), bodyAxes.up, -0.2);
+      const pFrame = makeAxes(px, py, dir);
+      mounts[idx] = mountP;
+      knees[idx] = kneeP;
+      paws[idx] = pawP;
+      pawCenters[idx] = pCenter;
+      pawAxes[idx] = pFrame;
+      curls[idx] = curl;
+      footTargets[idx] = targetFoot;
+      legs[name] = {
+        name,
+        idx,
+        side: sign,
+        isFront,
+        hip: mountP,
+        knee: kneeP,
+        paw: pawP,
+        foot: pCenter,
+        floor: place(V3(targetFoot.x, targetFoot.y, targetFoot.z))
+      };
+    }
+    const tl = pose.tail;
+    const heading = -(tl.side || 0);
+    const rise = tl.lift || 0;
+    const course = add3(mul3(across, sin2(heading)), flat, -cos2(heading));
+    let right = add3(mul3(across, cos2(heading)), flat, sin2(heading));
+    let aim = add3(mul3(course, cos2(rise)), V3(0, 1, 0), sin2(rise));
+    let up = add3(mul3(V3(0, 1, 0), cos2(rise)), course, -sin2(rise));
+    const tailRootL = add3(
+      add3(add3(pose.pelvis, flat, -(2.5 + 6.5 * stand)), forward, -(8.5 + stand)),
+      back,
+      2.5 * (1 - stand)
+    );
+    let pt = place(tailRootL);
+    const groundW = clamp(tl.ground == null ? 1 : tl.ground, 0, 1);
+    const floor0 = 3.2 + rt.y;
+    const alt0 = dot3(pt, CAM_AXES.up);
+    if (groundW > 0 && alt0 < floor0) {
+      pt = add3(pt, CAM_AXES.up, groundW * (floor0 - alt0));
+    }
+    const tailPts = [pt];
+    const subPerBone = 4;
+    const totalSteps = TAIL_BONES * subPerBone;
+    const step = TAIL_LEN / totalSteps;
+    const flexUp = tl.flexUp;
+    const flexSide = tl.flexSide;
+    let flatMotion = nrm3(reject3(xfAxes(bodyAxes, aim), CAM_AXES.up), mul3(bodyAxes.nose, -1));
+    for (let b = 0; b < TAIL_BONES; b++) {
+      const bFlexUp = flexUp ? flexUp[b] || 0 : 0;
+      const bFlexSide = flexSide ? flexSide[b] || 0 : 0;
+      for (let s = 0; s < subPerBone; s++) {
+        const j = b * subPerBone + s + 1;
+        const u = (j - 0.5) / totalSteps;
+        const riseAt = tl.riseAt == null ? 0.1 : tl.riseAt;
+        const riseBell = sin2(PI2 * clamp((u - riseAt) / max3(0.2, 0.86 - riseAt), 0, 1));
+        const hookOut = smoothstep(mix(0.56, 0.8, riseAt), 0.98, u);
+        const sPitch = (tl.tipUp || 0) * riseBell * 1.65 - (tl.sHook || 0) * hookOut * 2.15;
+        const upRate = ((tl.curlUp || 0) + sPitch) / totalSteps + bFlexUp / subPerBone;
+        const waveTurn = (-(tl.curlSide || 0) + 3.4 * (tl.wave || 0) * cos2((tl.phase || 0) - u * 3.6)) / totalSteps + bFlexSide / subPerBone;
+        let next = nrm3(add3(add3(aim, up, upRate), right, waveTurn), aim);
+        let move = xfAxes(bodyAxes, nrm3(lerp3(aim, next, 1.45), aim));
+        const vUp = dot3(move, CAM_AXES.up);
+        const curH = dot3(pt, CAM_AXES.up);
+        const minY = rt.y + mix(3.1, 3.5, u);
+        let hitFloor = false;
+        if (groundW > 0 && curH + vUp * step < minY) {
+          hitFloor = true;
+          const dy = clamp((minY - curH) / step, -1, 1);
+          let plane = nrm3(reject3(move, CAM_AXES.up), flatMotion);
+          if (dot3(plane, flatMotion) < 0) plane = flatMotion;
+          const glided = add3(mul3(plane, sqrt4(max3(0, 1 - dy * dy))), CAM_AXES.up, dy);
+          move = nrm3(lerp3(move, glided, groundW), move);
+          next = nrm3(invAxes(bodyAxes, move), aim);
+        }
+        flatMotion = nrm3(reject3(move, CAM_AXES.up), flatMotion);
+        pt = add3(pt, move, step);
+        if (hitFloor) {
+          const flatRight = nrm3(cross3(next, V3(0, 1, 0)), right);
+          right = nrm3(lerp3(nrm3(reject3(right, next), right), flatRight, groundW), right);
+        } else {
+          right = nrm3(reject3(right, next), right);
+        }
+        up = nrm3(cross3(right, next), up);
+        aim = next;
+      }
+      tailPts.push(pt);
+    }
+    const earTip = (sign) => {
+      const ep = sign > 0 ? pose.earL : pose.earR;
+      const fold = ep.pitch || 0, sp = ep.splay || 0;
+      const eAx = turnAxes(faceAxes, 0, fold, -sp * sign);
+      return add3(head, xfAxesXYZ(eAx, sign * 13.8 * headSize, 27.5 * headSize, -0.8 * headSize));
+    };
+    return {
+      pose,
+      center,
+      hips,
+      chest,
+      spine,
+      head,
+      pelvis: hips,
+      neck: lerp3(chest, head, 0.45),
+      bodyAxes,
+      faceAxes,
+      forward,
+      across,
+      back,
+      spanLen,
+      stand,
+      rolled,
+      headSize,
+      mounts,
+      knees,
+      paws,
+      pawCenters,
+      pawAxes,
+      curls,
+      footTargets,
+      legs,
+      tail: tailPts,
+      earL: { tip: earTip(1) },
+      earR: { tip: earTip(-1) }
+    };
+  }
+
+  // src/engine/render/gpu.js
+  var { abs: abs4, min: min5, max: max4, sqrt: sqrt5, floor: floor3, ceil: ceil2, round: round3 } = Math;
+  var MAX_PRIMS = 320;
+  var FLOATS_PER_PRIM = 12;
+  var SOFTEN_R_MODEL2 = 1.75;
+  var gpuPools = /* @__PURE__ */ new WeakMap();
+  var CAT_COAT_IDS = {
+    siamese: 0,
+    british: 1,
+    ragdoll: 2,
+    silver: 3,
+    ginger: 4,
+    tuxedo: 5,
+    golden: 6,
+    lihua: 7
+  };
+  var DUCK_PLUMAGE_IDS = {
+    duckling: 0,
+    whiteDuck: 1,
+    mallard: 2
+  };
+  var VS_ELLIPSOID = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aQuad;
+layout(location = 1) in vec4 iCenterR;  // cx, cy, cz, r
+layout(location = 2) in vec4 iQuadZ1;   // xx, yy, xy, zx
+layout(location = 3) in vec4 iZ2Part;   // zy, zz, part, _
+
+out vec2 vModelPos;
+flat out vec3 vCenter;
+flat out vec3 vQuad;
+flat out vec3 vZCoef;
+flat out float vPart;
+
+void main() {
+  float padR = iCenterR.w + 1.5;
+  vec2 mp = iCenterR.xy + aQuad * padR;
+  vModelPos = mp;
+  vCenter = iCenterR.xyz;
+  vQuad = iQuadZ1.xyz;
+  vZCoef = vec3(iQuadZ1.w, iZ2Part.x, iZ2Part.y);
+  vPart = iZ2Part.z;
+  float ndcX = ((mp.x + ${MODEL_X0.toFixed(1)}) / ${MODEL_W.toFixed(1)}) * 2.0 - 1.0;
+  float ndcY = 1.0 - ((mp.y + ${MODEL_Y0.toFixed(1)}) / ${MODEL_H.toFixed(1)}) * 2.0;
+  gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
+}`;
+  var FS_ELLIPSOID = `#version 300 es
+precision highp float;
+in vec2 vModelPos;
+flat in vec3 vCenter;
+flat in vec3 vQuad;
+flat in vec3 vZCoef;
+flat in float vPart;
+out vec4 outGeo;
+
+void main() {
+  vec2 d = vModelPos - vCenter.xy;
+  float inside = 1.0 - vQuad.y * d.y * d.y - d.x * (vQuad.x * d.x + vQuad.z * d.y);
+  if (inside <= 0.0) discard;
+  float z = vCenter.z + d.x * vZCoef.x + d.y * vZCoef.y + sqrt(inside * vZCoef.z);
+  // Larger z = closer to viewer -> smaller gl_FragDepth
+  gl_FragDepth = clamp(0.5 - z * 0.0025, 0.0001, 0.9999);
+  outGeo = vec4(z, vPart, 1.0, 1.0);
+}`;
+  var VS_FULL = `#version 300 es
+precision highp float;
+void main() {
+  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+  var FS_SOFTEN = `#version 300 es
+precision highp float;
+uniform sampler2D uGeoTex;
+uniform ivec2 uSize;
+uniform int uSoftD;
+out vec4 outSoft;
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 cur = texelFetch(uGeoTex, p, 0);
+  int d = uSoftD;
+  int fullArea = (2 * d + 1) * (2 * d + 1);
+  int low = int(0.468 * float(fullArea));
+  int score = 0;
+  for (int dy = -4; dy <= 4; dy++) {
+    if (dy < -d || dy > d) continue;
+    for (int dx = -4; dx <= 4; dx++) {
+      if (dx < -d || dx > d) continue;
+      ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
+      if (texelFetch(uGeoTex, q, 0).y > 0.5) score++;
+    }
+  }
+  if (score < low) {
+    outSoft = vec4(0.0);
+    return;
+  }
+  if (cur.y > 0.5) {
+    outSoft = cur;
+    return;
+  }
+  for (int n = 1; n <= 4; n++) {
+    if (n > d) break;
+    vec4 nb;
+    nb = texelFetch(uGeoTex, clamp(p + ivec2(n, 0), ivec2(0), uSize - 1), 0);
+    if (nb.y > 0.5) { outSoft = nb; return; }
+    nb = texelFetch(uGeoTex, clamp(p + ivec2(0, -n), ivec2(0), uSize - 1), 0);
+    if (nb.y > 0.5) { outSoft = nb; return; }
+    nb = texelFetch(uGeoTex, clamp(p + ivec2(-n, 0), ivec2(0), uSize - 1), 0);
+    if (nb.y > 0.5) { outSoft = nb; return; }
+    nb = texelFetch(uGeoTex, clamp(p + ivec2(0, n), ivec2(0), uSize - 1), 0);
+    if (nb.y > 0.5) { outSoft = nb; return; }
+  }
+  outSoft = vec4(0.0);
+}`;
+  var FS_SHADE = `#version 300 es
+precision highp float;
+
+uniform sampler2D uSoftTex;
+uniform ivec2 uSize;
+uniform int uSamples;
+uniform int uKind;        // 0 = cat, 1 = duck
+uniform int uVariant;     // coatId (0..7) or plumageId (0..2)
+uniform vec3 uAccPal[16]; // accessory palette for part >= 128
+
+// Cat / Duck shared rig uniforms
+uniform vec3 uHeadPos;
+uniform vec3 uFaceSide, uFaceUp, uFaceNose;
+uniform float uInvHS;
+
+// Cat-specific uniforms
+uniform vec3 uHipsPos;
+uniform vec3 uBodyFwd, uBodyBack, uBodySide;
+uniform float uInvSpan;
+uniform vec3 uEarBase[2], uEarSide[2], uEarUp[2], uEarNose[2];
+uniform vec3 uPawCenter[4], uLegUp[4], uPawSide[4], uPawUp[4], uPawNose[4];
+uniform float uLegSole[4];
+uniform float uSitS;
+uniform vec4 uEyeParam1;  // lookX, lookY, open, happy
+uniform vec4 uEyeParam2;  // dizzy, mOpen, blush, eyePhase
+uniform vec4 uEyeL;       // ex0, ez0, tanX, tanZ
+uniform vec4 uEyeR;       // ex0, ez0, tanX, tanZ
+uniform vec4 uFaceGeom1;  // sideView, invRxMask, invRxSnout, maxMouthX
+uniform vec4 uFaceGeom2;  // cxW, cyW, rW, invNoseX
+uniform vec3 uTailCols[29];
+
+// Duck-specific uniforms
+uniform vec3 uDuckBodyPos, uDuckBodySide, uDuckBodyUp, uDuckBodyNose;
+
+out vec4 outColor;
+
+const float TAU = 6.28318530718;
+const float OUTLINE_R = ${OUTLINE_R_MODEL.toFixed(3)};
+const vec3 COL_INK = vec3(0x2E, 0x23, 0x1D) / 255.0;
+
+// Cat palette constants
+const vec3 COL_FUR        = vec3(0xF7, 0xEF, 0xE1) / 255.0;
+const vec3 COL_SADDLE     = vec3(0xDF, 0xC4, 0xA8) / 255.0;
+const vec3 COL_AIRBRUSH   = vec3(0xC2, 0xA2, 0x89) / 255.0;
+const vec3 COL_MASK       = vec3(0x7A, 0x5E, 0x4D) / 255.0;
+const vec3 COL_MASK_DEEP  = vec3(0x5A, 0x42, 0x35) / 255.0;
+const vec3 COL_TAIL_ROOT  = vec3(0x8C, 0x6D, 0x59) / 255.0;
+const vec3 COL_POINT      = vec3(0x52, 0x3B, 0x2F) / 255.0;
+const vec3 COL_EARIN      = vec3(0x9A, 0x7A, 0x6D) / 255.0;
+const vec3 COL_EARIN_WARM = vec3(0xC8, 0x95, 0x8A) / 255.0;
+const vec3 COL_EYE        = vec3(0x16, 0x12, 0x11) / 255.0;
+const vec3 COL_EYE_RIM    = vec3(0x0F, 0x0C, 0x0B) / 255.0;
+const vec3 COL_EYE_MID    = vec3(0x28, 0x22, 0x20) / 255.0;
+const vec3 COL_EYE_MATTE  = vec3(0x4E, 0x44, 0x40) / 255.0;
+const vec3 COL_PINK       = vec3(0xEA, 0x9D, 0x95) / 255.0;
+const vec3 COL_BLUSH      = vec3(0xEE, 0x8C, 0x88) / 255.0;
+const vec3 COL_PAD        = vec3(0x84, 0x5C, 0x52) / 255.0;
+
+float rampf(float v, float a, float b) { return clamp((v - a) / (b - a), 0.0, 1.0); }
+float fadef(float d) { return smoothstep(-0.7, 0.7, d); }
+
+vec3 velvet(vec3 col, float shade, float rim) {
+  vec3 c = col;
+  if (shade < 0.0) {
+    float s = clamp(-shade, 0.0, 0.92);
+    c *= vec3(1.0 - 0.23 * s, 1.0 - 0.28 * s, 1.0 - 0.32 * s);
+  } else if (shade > 0.0) {
+    float h = clamp(shade * 0.46, 0.0, 0.26);
+    c = mix(c, vec3(1.0, 252.0 / 255.0, 243.0 / 255.0), h);
+  }
+  if (rim > 0.01) {
+    float rm = clamp(rim, 0.0, 0.22);
+    c = min(vec3(1.0), c + (vec3(1.0, 248.0 / 255.0, 238.0 / 255.0) - c * 0.55) * rm);
+  }
+  return c;
+}
+
+bool samePlushGroup(int a, int b) {
+  if (a == b) return true;
+  if (a >= 128 || b >= 128) return false;
+  if (uKind == 1) return false; // duck: only same part
+  // Cat:
+  if (a >= 16 && b >= 16) return true;
+  bool aBody = (a == 1) || (a >= 8 && a < 16);
+  bool bBody = (b == 1) || (b >= 8 && b < 16);
+  return aBody && bBody;
+}
+
+bool castsCrease(int id) {
+  if (id >= 128) return true;
+  if (uKind == 1) return id == 2 || id == 5 || id == 3; // duck: HEAD, WING, BILL
+  return id != 1 && id != 3 && id != 4; // cat: not TRUNK, EAR_L, EAR_R
+}
+
+float creaseWeight(int id, int nb, float dz) {
+  if (nb == 0 || id == nb) return 0.0;
+  if (id >= 128 || nb >= 128) {
+    float str = (id >= 128 && nb >= 128) ? 0.4 : 0.83;
+    return str * smoothstep(0.5, 3.2, dz);
+  }
+  if (uKind == 1) return rampf(dz, 2.0, 6.0);
+  // Cat:
+  if (id == 3 || id == 4 || nb == 3 || nb == 4) return 0.0;
+  if (id >= 16 && nb >= 16) return 0.0;
+  bool idLeg = id >= 8 && id < 16;
+  bool nbLeg = nb >= 8 && nb < 16;
+  if (idLeg && nbLeg && ((id - 8) & 3) == ((nb - 8) & 3)) return 0.0;
+  if (id == 2) return rampf(dz, 5.8, 9.2);
+  if (id >= 8 && id < 12 && nb == 1) return rampf(dz, 11.8, 15.8);
+  if (id >= 12 && id < 16 && nb == 1) return rampf(dz, 8.2, 11.8);
+  return rampf(dz, 5.0, 8.4);
+}
+
+// --- Cat Coat Procedural Functions (exact port of coats.js) ---
+float ribStripes(float u, float h, float x, float count) {
+  float bend = 0.19 * sin(0.15 * h) - 0.21 * sin(0.14 * abs(x));
+  float wave = cos(TAU * (count * u + bend));
+  return smoothstep(0.37, 0.78, wave) * smoothstep(-16.0, -7.0, h) * smoothstep(0.0, 8.0, abs(x) + 0.72 * h);
+}
+
+vec3 catCoatHead(int v, float x, float y, float z) {
+  vec3 cWhite = vec3(255.0, 249.0, 238.0) / 255.0;
+  if (v == 1) { // british
+    vec3 blue = vec3(105.0, 114.0, 128.0) / 255.0;
+    vec3 light = vec3(150.0, 157.0, 167.0) / 255.0;
+    return mix(blue, light, smoothstep(1.0, 0.0, length(vec2(x / 12.0, (y + 5.0) / 8.0))) * fadef(z - 8.0));
+  }
+  if (v == 2) { // ragdoll
+    vec3 ragFur = vec3(253.0, 250.0, 244.0) / 255.0;
+    vec3 ragSaddle = vec3(206.0, 189.0, 166.0) / 255.0;
+    vec3 ragMask = vec3(138.0, 120.0, 106.0) / 255.0;
+    vec3 ragDeep = vec3(98.0, 84.0, 74.0) / 255.0;
+    float a = abs(x);
+    vec3 hood = mix(ragSaddle, ragMask, smoothstep(-6.0, 9.0, z));
+    hood = mix(hood, ragDeep, smoothstep(2.0, 13.0, z) * smoothstep(5.0, 14.0, a) * 0.45);
+    hood = mix(hood, ragFur, smoothstep(0.0, -14.0, z) * smoothstep(4.0, -10.0, y) * 0.65);
+    float dyCap = y > 4.5 ? y - 4.5 : (y < -2.0 ? -2.0 - y : 0.0);
+    float flare = max(0.0, 4.5 - y) * 0.36;
+    float capsule = smoothstep(6.2 + flare, 2.2 + flare, length(vec2(x, dyCap))) * smoothstep(1.5, 9.5, z);
+    float muzzleEdge = -1.4 - max(0.0, a - 6.5) * 0.42;
+    float lowerWhite = smoothstep(muzzleEdge + 3.2, muzzleEdge - 3.2, y) * smoothstep(-2.0, 8.0, z);
+    float chinWhite = smoothstep(-8.0, -13.5, y);
+    return mix(hood, ragFur, max(capsule, max(lowerWhite, chinWhite)));
+  }
+  if (v == 3 || v == 4) { // silver / ginger tabby
+    bool bib = (v == 4);
+    vec3 base = bib ? vec3(245.0, 172.0, 86.0) / 255.0 : vec3(195.0, 197.0, 196.0) / 255.0;
+    vec3 stripe = bib ? vec3(189.0, 96.0, 39.0) / 255.0 : vec3(87.0, 91.0, 99.0) / 255.0;
+    float a = abs(x);
+    float forehead = min(a - 1.65, abs(a - 4.4 - y * 0.23) - 1.4);
+    float brow = fadef(-forehead) * smoothstep(4.0 + a * 0.26, 7.0 + a * 0.26, y);
+    float whisker = min(abs(y + 3.8 - a * 0.18), abs(y + 8.0 - a * 0.23));
+    float cheek = fadef(1.35 - whisker) * smoothstep(14.0, 19.0, a) * smoothstep(-6.0, 6.0, z);
+    vec3 patchC = mix(base, stripe, max(brow, cheek));
+    float muzzle = fadef((bib ? 9.0 : 7.0) - length(vec2(x, (y + 7.0) * 0.86))) * smoothstep(4.0, 11.0, z);
+    return mix(patchC, cWhite, max(muzzle, smoothstep(-8.0, -14.0, y)));
+  }
+  if (v == 5) { // tuxedo
+    vec3 ink = vec3(42.0, 42.0, 47.0) / 255.0;
+    vec3 porc = vec3(255.0, 253.0, 247.0) / 255.0;
+    float a = abs(x);
+    float dyCap = y > 4.5 ? y - 4.5 : (y < -2.0 ? -2.0 - y : 0.0);
+    float flare = max(0.0, 4.5 - y) * 0.36;
+    float capsule = smoothstep(4.9 + flare, 3.5 + flare, length(vec2(x, dyCap))) * smoothstep(1.5, 6.5, z);
+    float muzzleEdge = -1.4 - max(0.0, a - 6.5) * 0.42;
+    float lowerWhite = smoothstep(muzzleEdge + 1.0, muzzleEdge - 1.0, y) * smoothstep(-1.0, 6.0, z);
+    float chinWhite = smoothstep(-8.5, -11.5, y);
+    return mix(ink, porc, max(capsule, max(lowerWhite, chinWhite)));
+  }
+  if (v == 6) { // golden
+    vec3 honey = vec3(247.0, 194.0, 97.0) / 255.0;
+    vec3 caramel = vec3(177.0, 108.0, 43.0) / 255.0;
+    float a = abs(x);
+    float crown = min(a, abs(a - 4.2 - 0.12 * y));
+    float brow = fadef(1.12 - crown) * smoothstep(6.0 + 0.14 * a, 10.0 + 0.14 * a, y);
+    float whisker = min(abs(y - 1.5 + (a - 17.0) * 0.18), abs(y + 4.0));
+    float cheek = fadef(1.05 - whisker) * smoothstep(13.5, 19.0, a) * smoothstep(-4.0, 7.0, z);
+    return mix(honey, caramel, max(brow, cheek));
+  }
+  if (v == 7) { // lihua
+    vec3 tawny = vec3(149.0, 118.0, 85.0) / 255.0;
+    vec3 umber = vec3(65.0, 49.0, 41.0) / 255.0;
+    vec3 oat = vec3(239.0, 212.0, 167.0) / 255.0;
+    float a = abs(x);
+    float fork = abs(a - 0.3 * (y - 6.0));
+    float m = min(fork, abs(a - 7.5 + 0.45 * cos(y * 0.44)));
+    float brow = fadef(1.55 - m) * smoothstep(4.5 + a * 0.1, 8.0 + a * 0.1, y) * smoothstep(-14.0, -4.0, z);
+    float temple = min(abs(y - 0.55 * (a - 11.0)), abs(y + 5.8 - 0.24 * (a - 11.0)));
+    float stripe = fadef(1.37 - temple) * smoothstep(11.0, 16.0, a) * smoothstep(-8.0, 0.0, z);
+    float chin = fadef(8.4 - length(vec2(x, y + 8.0))) * smoothstep(3.0, 10.0, z);
+    vec3 base = mix(tawny, oat, max(chin, smoothstep(-6.0, -14.0, y)));
+    return mix(base, umber, max(brow, stripe));
+  }
+  // 0 = siamese
+  vec3 col = COL_FUR;
+  if (z > 0.6) {
+    vec3 mv = vec3(x * uFaceGeom1.y, (y + 0.9) / 12.2, max(0.0, 14.2 - z) / 11.6);
+    float rMask = length(mv);
+    float fHalo = smoothstep(1.26, 0.84, rMask) * smoothstep(0.6, 3.2, z);
+    if (fHalo > 0.005) {
+      col = mix(COL_FUR, COL_AIRBRUSH, fHalo * 0.82);
+      float fCore = smoothstep(1.06, 0.76, rMask);
+      col = mix(col, COL_MASK, fCore);
+      vec3 sv = vec3(x * uFaceGeom1.z, (y + 1.8) / 7.6, max(0.0, 15.6 - z) / 8.5);
+      float fDeep = smoothstep(1.15, 0.32, length(sv)) * fCore;
+      col = mix(col, COL_MASK_DEEP, fDeep * 0.52);
+    }
+  }
+  return col;
+}
+
+vec3 catCoatBody(int v, float u, float h, float x) {
+  vec3 cWhite = vec3(255.0, 249.0, 238.0) / 255.0;
+  if (v == 1) {
+    vec3 blue = vec3(105.0, 114.0, 128.0) / 255.0, slate = vec3(72.0, 80.0, 94.0) / 255.0;
+    return mix(blue, slate, smoothstep(2.0, 16.0, h) * 0.3);
+  }
+  if (v == 2) {
+    vec3 ragFur = vec3(253.0, 250.0, 244.0) / 255.0;
+    vec3 ragSaddle = vec3(206.0, 189.0, 166.0) / 255.0, ragMid = vec3(184.0, 165.0, 142.0) / 255.0;
+    float saddle = smoothstep(-4.5, 5.5, h) * smoothstep(0.96, 0.48, u);
+    vec3 sh = mix(ragSaddle, ragMid, smoothstep(3.0, 13.0, h) * 0.6);
+    return mix(ragFur, sh, saddle * 0.92);
+  }
+  if (v == 3 || v == 4) {
+    bool bib = (v == 4);
+    vec3 base = bib ? vec3(245.0, 172.0, 86.0) / 255.0 : vec3(195.0, 197.0, 196.0) / 255.0;
+    vec3 stripe = bib ? vec3(189.0, 96.0, 39.0) / 255.0 : vec3(87.0, 91.0, 99.0) / 255.0;
+    float bands = cos((u * 3.4 + 0.17 * sin(h * 0.19)) * TAU);
+    vec3 backC = mix(base, stripe, smoothstep(0.26, 0.72, bands) * smoothstep(-8.0, 7.0, h));
+    return mix(backC, cWhite, smoothstep(-3.0, -9.0, h) * (bib ? 1.0 : 0.62));
+  }
+  if (v == 5) {
+    vec3 ink = vec3(42.0, 42.0, 47.0) / 255.0, porc = vec3(255.0, 253.0, 247.0) / 255.0;
+    float bib = fadef(11.7 - length(vec2(x, max(0.0, 1.4 - u) * 16.0)));
+    return mix(ink, porc, bib * smoothstep(7.0, -1.0, h));
+  }
+  if (v == 6) {
+    vec3 honey = vec3(247.0, 194.0, 97.0) / 255.0, caramel = vec3(177.0, 108.0, 43.0) / 255.0;
+    return mix(honey, caramel, ribStripes(u, h, x, 3.2));
+  }
+  if (v == 7) {
+    vec3 tawny = vec3(149.0, 118.0, 85.0) / 255.0, umber = vec3(65.0, 49.0, 41.0) / 255.0, oat = vec3(239.0, 212.0, 167.0) / 255.0;
+    float ridge = fadef(2.35 - abs(x)) * smoothstep(5.0, 11.0, h);
+    vec3 base = mix(tawny, oat, smoothstep(-6.0, -14.0, h));
+    return mix(base, umber, max(ridge, ribStripes(u, h, x, 3.8)));
+  }
+  float saddle = smoothstep(-4.0, 13.5, h) * smoothstep(1.12, 0.28, u) * smoothstep(-0.22, 0.22, u);
+  return mix(COL_FUR, COL_SADDLE, saddle * 0.42);
+}
+
+vec3 catCoatLeg(int v, float h, float sitS, int legIdx) {
+  vec3 cWhite = vec3(255.0, 249.0, 238.0) / 255.0;
+  if (v == 1) return mix(vec3(72.0, 80.0, 94.0) / 255.0, vec3(105.0, 114.0, 128.0) / 255.0, smoothstep(0.0, 10.0, h));
+  if (v == 2) return vec3(253.0, 250.0, 244.0) / 255.0;
+  if (v == 3 || v == 4) {
+    vec3 base = (v == 4) ? vec3(245.0, 172.0, 86.0) / 255.0 : vec3(195.0, 197.0, 196.0) / 255.0;
+    vec3 stripe = (v == 4) ? vec3(189.0, 96.0, 39.0) / 255.0 : vec3(87.0, 91.0, 99.0) / 255.0;
+    float band = fadef(1.0 - abs(h - 11.0));
+    return mix(cWhite, mix(base, stripe, band), smoothstep(4.0, 9.0, h));
+  }
+  if (v == 5) return mix(vec3(255.0, 253.0, 247.0) / 255.0, vec3(42.0, 42.0, 47.0) / 255.0, fadef(h - 3.1));
+  if (v == 6) {
+    vec3 honey = vec3(247.0, 194.0, 97.0) / 255.0, caramel = vec3(177.0, 108.0, 43.0) / 255.0;
+    return mix(honey, caramel, fadef(0.95 - min(abs(h - 7.5), abs(h - 13.5))));
+  }
+  if (v == 7) {
+    vec3 tawny = vec3(149.0, 118.0, 85.0) / 255.0, umber = vec3(65.0, 49.0, 41.0) / 255.0;
+    float bands = fadef(1.2 - min(abs(h - 8.0), abs(h - 14.0)));
+    return mix(tawny, umber, max(bands, 0.44 * smoothstep(5.0, 0.0, h)));
+  }
+  float sockCore = legIdx < 2 ? mix(4.6, 5.0, sitS) : mix(4.8, 3.2, sitS);
+  float sockFade = legIdx < 2 ? mix(10.8, 10.6, sitS) : mix(11.2, 7.6, sitS);
+  float fMid = smoothstep(sockFade, sockCore, h);
+  float fDeep = smoothstep(sockCore + 2.4, sockCore - 0.8, h);
+  return mix(mix(COL_FUR, COL_AIRBRUSH, fMid * 0.85), COL_POINT, fDeep);
+}
+
+vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
+  int v = uVariant;
+  if (id == 1) { // PART_TRUNK
+    vec3 r = q - uHipsPos;
+    float uAlong = dot(r, uBodyFwd) * uInvSpan;
+    float hBack = dot(r, uBodyBack);
+    float across = dot(r, uBodySide);
+    return velvet(catCoatBody(v, uAlong, hBack, across), shade, rim);
+  }
+  if (id >= 16) { // PART_TAIL
+    int ti = clamp(id - 16, 0, ${TAIL_SEGS});
+    return velvet(uTailCols[ti], shade, rim);
+  }
+  if (id == 3 || id == 4) { // PART_EAR_L / R
+    int ei = (id == 3) ? 0 : 1;
+    float sgn = (id == 3) ? 1.0 : -1.0;
+    vec3 d = (q - uEarBase[ei]) * uInvHS;
+    float ex = dot(d, uEarSide[ei]) * sgn;
+    float ey = dot(d, uEarUp[ei]);
+    float ez = dot(d, uEarNose[ei]);
+    vec3 col = mix(COL_TAIL_ROOT, COL_POINT, smoothstep(-1.2, 5.2, ey));
+    if (v == 1) col = vec3(72.0, 80.0, 94.0) / 255.0;
+    else if (v == 2) col = vec3(98.0, 84.0, 74.0) / 255.0;
+    else if (v == 3) col = vec3(87.0, 91.0, 99.0) / 255.0;
+    else if (v == 4) col = vec3(189.0, 96.0, 39.0) / 255.0;
+    else if (v == 5) col = vec3(42.0, 42.0, 47.0) / 255.0;
+    else if (v == 6) col = vec3(247.0, 194.0, 97.0) / 255.0;
+    else if (v == 7) col = vec3(65.0, 49.0, 41.0) / 255.0;
+    if (ez > 0.20 && ey > 0.6 && ey < 13.0) {
+      float vv = (12.6 - ey) / 11.2;
+      if (vv > 0.0 && vv < 1.05) {
+        float halfW = 4.0 * pow(clamp(vv, 0.0, 1.0), 0.78);
+        float dEdge = min(halfW - abs(ex - (0.3 - 0.5 * vv)), min((1.0 - vv) * 6.2, vv * 7.2));
+        float fIn = smoothstep(-0.35, 0.55, dEdge) * smoothstep(0.15, 1.05, ez);
+        if (fIn > 0.01) {
+          float innerWarm = smoothstep(0.4, 2.3, dEdge) * smoothstep(0.15, 0.85, vv);
+          vec3 inCol = mix(COL_EARIN, COL_EARIN_WARM, innerWarm * 0.58);
+          if (v == 1) inCol = vec3(196.0, 147.0, 150.0) / 255.0;
+          else if (v == 2) inCol = vec3(248.0, 186.0, 196.0) / 255.0;
+          else if (v == 3 || v == 4) inCol = vec3(234.0, 163.0, 150.0) / 255.0;
+          else if (v == 5) inCol = vec3(180.0, 130.0, 132.0) / 255.0;
+          else if (v == 6) inCol = vec3(230.0, 137.0, 100.0) / 255.0;
+          else if (v == 7) inCol = vec3(197.0, 134.0, 111.0) / 255.0;
+          col = mix(col, inCol, fIn);
+        }
+      }
+    }
+    return velvet(col, shade, rim);
+  }
+  if (id == 2) { // PART_SKULL
+    vec3 d = (q - uHeadPos) * uInvHS;
+    float tx = dot(d, uFaceSide);
+    float ty = dot(d, uFaceUp);
+    float tz = dot(d, uFaceNose);
+    vec3 col = velvet(catCoatHead(v, tx, ty, tz), shade, rim);
+    if (tz > 2.8) {
+      float ax = abs(tx);
+      float cheekAmt = 0.16 + uEyeParam2.z * 0.56;
+      if (ty < -0.6 && ty > -7.6 && ax > 8.0 && ax < 19.2) {
+        vec2 bv = vec2((ax - 12.8) / 3.2, (ty + 3.7) / 1.9);
+        float dB2 = dot(bv, bv);
+        if (dB2 < 1.0) col = mix(col, COL_BLUSH, cheekAmt * (1.0 - dB2) * (1.0 - dB2));
+      }
+      // Eyes
+      float eyeSide = tx >= 0.0 ? 1.0 : -1.0;
+      vec4 eye = tx >= 0.0 ? uEyeL : uEyeR;
+      float ey0 = 1.25 + uEyeParam1.y;
+      float u = (tx - eye.x) * eye.z + (tz - eye.y) * eye.w;
+      float ev = ty - ey0;
+      bool hasIris = (v == 2 || v == 5);
+      vec3 irisCol = (v == 2) ? vec3(124.0, 184.0, 228.0) / 255.0 : vec3(188.0, 168.0, 123.0) / 255.0;
+      if (abs(u) < 4.6 && abs(ev) < 4.6) {
+        float openV = uEyeParam1.z, happyV = uEyeParam1.w, dizzyV = uEyeParam2.x;
+        float rEye = 2.58, invREye = 1.0 / rEye, aaN = aa * invREye;
+        if (dizzyV > 0.25) {
+          float d2 = u * u + ev * ev;
+          if (d2 < 10.24) {
+            float dd = sqrt(d2);
+            float wave = cos(atan(ev, u) * eyeSide - dd * 2.8 + uEyeParam2.w);
+            float fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, dd);
+            col = mix(col, hasIris ? irisCol : COL_EYE, fE);
+          }
+        } else if (openV < 0.30 || happyV > 0.72) {
+          float dirSign = happyV > 0.45 ? 1.0 : -1.0;
+          float spanW = rEye + 0.3;
+          if (abs(u) < spanW + aa) {
+            float un = clamp(u / spanW, -1.0, 1.0);
+            float arcY = dirSign * (0.80 - 1.42 * un * un);
+            float dArc = length(vec2(max(0.0, abs(u) - spanW), ev - arcY));
+            float fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
+            col = mix(col, hasIris ? irisCol : COL_EYE, fE);
+          }
+        } else {
+          float openK = clamp(openV, 0.35, 1.08);
+          float nu = u * invREye, nv = ev / (rEye * openK);
+          float rNorm2 = nu * nu + nv * nv;
+          float rNorm = sqrt(rNorm2);
+          if (hasIris) col = mix(col, irisCol, smoothstep(1.36 + aaN, 1.36 - aaN, rNorm));
+          if (rNorm < 1.0 + aaN * 1.3) {
+            float fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
+            float nzEye = sqrt(max(0.0, 1.0 - min(1.0, rNorm2)));
+            float ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0.0, 1.0);
+            float rimDark = smoothstep(0.72, 0.98, rNorm);
+            vec3 eCol = mix(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1.0 - rimDark * 0.7));
+            float nd2 = ndotl * ndotl;
+            float sheen = nd2 * nd2 * smoothstep(0.95, 0.48, rNorm);
+            eCol = mix(eCol, COL_EYE_MATTE, sheen * 0.86);
+            eCol = mix(eCol, COL_EYE_RIM, rimDark * 0.65);
+            col = mix(col, eCol, fE);
+          }
+        }
+      }
+      // Nose & :3 mouth
+      if (ax < uFaceGeom1.w && ty < 0.2 && ty > -8.0 && tz > 12.0) {
+        float mOpen = uEyeParam2.y;
+        if (mOpen > 0.12) {
+          float dM = length(vec2(tx / 2.1, (ty + 4.1) / (1.8 * mOpen + 0.3)));
+          if (dM < 1.0 + aa * 0.4) {
+            col = mix(col, COL_PINK, smoothstep(1.0 + aa * 0.35, 1.0 - aa * 0.35, dM));
+            col = mix(col, COL_EYE, smoothstep(0.32 + aa * 0.2, 0.32 - aa * 0.2, abs(dM - 1.0)));
+          }
+        }
+        float dxW = ax - uFaceGeom2.x, dyW = ty - uFaceGeom2.y, rW = uFaceGeom2.z;
+        if (dyW <= 0.35 && ax < uFaceGeom2.x + rW + 0.8) {
+          float radW = length(vec2(dxW, min(0.0, dyW)));
+          float dStroke = abs(radW - rW);
+          float capEnd = dyW > 0.0 ? length(vec2(dxW - rW, dyW)) : 99.0;
+          float dMouth = dyW <= 0.0 ? dStroke : min(capEnd, ax < 0.55 ? length(vec2(ax, dyW)) : 99.0);
+          col = mix(col, COL_EYE, smoothstep(0.58 + aa, 0.58 - aa, dMouth));
+        }
+        float dNose = length(vec2(tx * uFaceGeom2.w, (ty + 1.55) / 0.85));
+        vec3 noseCol = (v == 5) ? vec3(199.0, 111.0, 113.0) / 255.0 : COL_EYE;
+        col = mix(col, noseCol, smoothstep(1.0 + aa * 0.7, 1.0 - aa * 0.7, dNose));
+      }
+    }
+    return col;
+  }
+  // Leg or paw tip (id 8..15)
+  int legIdx = (id - 8) & 3;
+  vec3 pc = uPawCenter[legIdx];
+  float upDist = (id >= 12) ? 0.0 : max(0.0, dot(q - pc, uLegUp[legIdx]));
+  vec3 col = catCoatLeg(v, upDist, uSitS, legIdx);
+  if (id >= 12 && uLegSole[legIdx] > 0.20) {
+    vec3 p = q - pc;
+    float ly = dot(p, uPawUp[legIdx]);
+    if (ly < -0.75) {
+      float lx = dot(p, uPawSide[legIdx]);
+      float lz = dot(p, uPawNose[legIdx]);
+      float mainP = (lx * lx) / 4.4 + ((lz + 0.5) * (lz + 0.5)) / 3.6;
+      float toeC  = (lx * lx) / 1.2 + ((lz - 2.9) * (lz - 2.9)) / 1.3;
+      float toeL  = ((lx - 2.1) * (lx - 2.1)) / 1.1 + ((lz - 1.9) * (lz - 1.9)) / 1.2;
+      float toeR  = ((lx + 2.1) * (lx + 2.1)) / 1.1 + ((lz - 1.9) * (lz - 1.9)) / 1.2;
+      float dPad = min(min(mainP, toeC), min(toeL, toeR));
+      if (dPad < 1.08) {
+        col = mix(col, COL_PAD, smoothstep(1.08, 0.82, dPad) * rampf(uLegSole[legIdx], 0.20, 0.52) * 0.88);
+      }
+    }
+  }
+  return velvet(col, shade, rim);
+}
+
+vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
+  int v = uVariant;
+  vec3 col = vec3(255.0, 213.0, 91.0) / 255.0;
+  if (v == 0) { // yellow duckling
+    if (id == 1) col = vec3(255.0, 213.0, 91.0) / 255.0;
+    else if (id == 2) col = vec3(255.0, 226.0, 119.0) / 255.0;
+    else if (id == 3) col = vec3(254.0, 145.0, 57.0) / 255.0;
+    else if (id == 4) col = vec3(43.0, 33.0, 26.0) / 255.0;
+    else if (id == 5) col = vec3(255.0, 236.0, 153.0) / 255.0;
+    else if (id == 6) col = vec3(244.0, 139.0, 51.0) / 255.0;
+    else col = vec3(121.0, 55.0, 40.0) / 255.0;
+  } else if (v == 1) { // whiteDuck
+    if (id == 1) col = vec3(247.0, 243.0, 234.0) / 255.0;
+    else if (id == 2) col = vec3(255.0, 253.0, 246.0) / 255.0;
+    else if (id == 3) col = vec3(255.0, 148.0, 56.0) / 255.0;
+    else if (id == 4) col = vec3(43.0, 33.0, 26.0) / 255.0;
+    else if (id == 5) col = vec3(255.0, 253.0, 247.0) / 255.0;
+    else if (id == 6) col = vec3(244.0, 131.0, 42.0) / 255.0;
+    else col = vec3(121.0, 55.0, 40.0) / 255.0;
+  } else { // mallard
+    vec3 malGreen = vec3(107.0, 174.0, 92.0) / 255.0;
+    vec3 malEyeRing = vec3(222.0, 240.0, 208.0) / 255.0;
+    vec3 malWhite = vec3(250.0, 250.0, 248.0) / 255.0;
+    vec3 malChest = vec3(164.0, 110.0, 73.0) / 255.0;
+    vec3 malGrey = vec3(202.0, 207.0, 214.0) / 255.0;
+    vec3 malYellow = vec3(252.0, 206.0, 68.0) / 255.0;
+    if (id == 2) {
+      vec3 d = q - uHeadPos;
+      float hx = dot(d, uFaceSide), hy = dot(d, uFaceUp), hz = dot(d, uFaceNose);
+      col = malGreen;
+      col = mix(col, malEyeRing, smoothstep(3.9, 3.0, length(vec3(abs(hx) - 10.0, hy, hz - 16.0))));
+      col = mix(col, malWhite, smoothstep(-13.2, -15.0, hy));
+    } else if (id == 3 || id == 6) {
+      col = malYellow;
+    } else if (id == 4) {
+      col = vec3(43.0, 33.0, 26.0) / 255.0;
+    } else if (id == 7) {
+      col = vec3(121.0, 55.0, 40.0) / 255.0;
+    } else if (id == 5) {
+      vec3 d = q - uDuckBodyPos;
+      float bx = dot(d, uDuckBodySide), bz = dot(d, uDuckBodyNose);
+      float tip = min(1.0, smoothstep(13.5, 20.5, abs(bx)) * 0.75 + smoothstep(2.5, -6.5, bz) * 0.9);
+      col = mix(malGrey, malWhite, tip);
+    } else {
+      vec3 d = q - uDuckBodyPos;
+      float by = dot(d, uDuckBodyUp), bz = dot(d, uDuckBodyNose);
+      if (by > 12.2 && bz > -2.0) {
+        col = mix(mix(malChest, malWhite, smoothstep(12.2, 14.2, by)), malGreen, smoothstep(17.0, 19.5, by));
+      } else {
+        float tailW = smoothstep(3.0, -14.5, bz);
+        float bellyF = smoothstep(4.0, -13.0, by) * 0.45;
+        col = mix(malGrey, malWhite, min(1.0, max(tailW, bellyF)));
+        float bandTop = 12.8 - max(0.0, -bz) * 0.25;
+        float bandBot = -1.5 + max(0.0, -bz) * 0.42;
+        float inChest = smoothstep(bandBot - 1.2, bandBot + 1.2, by)
+          * smoothstep(bandTop + 1.2, bandTop - 1.2, by)
+          * smoothstep(-4.5, 2.5, bz);
+        float whiteTop = smoothstep(9.5, 11.6, by) * smoothstep(-3.0, 4.0, bz);
+        col = mix(col, malChest, inChest);
+        col = mix(col, malWhite, whiteTop);
+      }
+    }
+  }
+  return velvet(col, shade, rim);
+}
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 cur = texelFetch(uSoftTex, p, 0);
+  int id = int(cur.y + 0.5);
+  float fs = float(uSamples);
+  float k = 1.0 / fs;
+  float outR = OUTLINE_R * fs;
+  int kRad = int(ceil(outR + 0.75));
+
+  // If empty pixel: gather outer outline from nearby filled silhouette pixels
+  if (id == 0) {
+    float maxA = 0.0;
+    for (int dy = -7; dy <= 7; dy++) {
+      if (dy < -kRad || dy > kRad) continue;
+      for (int dx = -7; dx <= 7; dx++) {
+        if (dx < -kRad || dx > kRad) continue;
+        float dist = length(vec2(float(dx), float(dy)));
+        float a = clamp(outR + 0.5 - dist, 0.0, 1.0);
+        if (a <= maxA) continue;
+        ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
+        if (texelFetch(uSoftTex, q, 0).y > 0.5) maxA = a;
+      }
+    }
+    if (maxA <= 0.004) discard;
+    outColor = vec4(COL_INK * maxA, maxA);
+    return;
+  }
+
+  float qz = cur.x;
+  float qx = (gl_FragCoord.x) * k - ${MODEL_X0.toFixed(1)};
+  float qy = (float(uSize.y) - gl_FragCoord.y) * k - ${MODEL_Y0.toFixed(1)};
+
+  // Reconstruct smooth 3D plush surface normal (note: +qy in Canvas2D is -gl_FragCoord.y!)
+  int nStep = max(2, int(round(2.2 * fs)));
+  float invStepM = fs / float(nStep);
+  vec4 sL = texelFetch(uSoftTex, clamp(p + ivec2(-nStep, 0), ivec2(0), uSize - 1), 0);
+  vec4 sR = texelFetch(uSoftTex, clamp(p + ivec2( nStep, 0), ivec2(0), uSize - 1), 0);
+  vec4 sU = texelFetch(uSoftTex, clamp(p + ivec2(0,  nStep), ivec2(0), uSize - 1), 0);
+  vec4 sD = texelFetch(uSoftTex, clamp(p + ivec2(0, -nStep), ivec2(0), uSize - 1), 0);
+  bool lOk = samePlushGroup(id, int(sL.y + 0.5)) && abs(sL.x - qz) < 6.5;
+  bool rOk = samePlushGroup(id, int(sR.y + 0.5)) && abs(sR.x - qz) < 6.5;
+  bool uOk = samePlushGroup(id, int(sU.y + 0.5)) && abs(sU.x - qz) < 6.5;
+  bool dOk = samePlushGroup(id, int(sD.y + 0.5)) && abs(sD.x - qz) < 6.5;
+  float dzx = invStepM * ((rOk ? sR.x - qz : 0.0) + (lOk ? qz - sL.x : 0.0)) / max(1.0, (rOk ? 1.0 : 0.0) + (lOk ? 1.0 : 0.0));
+  float dzy = invStepM * ((dOk ? sD.x - qz : 0.0) + (uOk ? qz - sU.x : 0.0)) / max(1.0, (dOk ? 1.0 : 0.0) + (uOk ? 1.0 : 0.0));
+  float invN = inversesqrt(dzx * dzx + dzy * dzy + 1.0);
+  float dotNL = (0.26 * dzx + 0.63 * dzy + 0.73) * invN;
+  float shade = dotNL - 0.56;
+  float rimT = 1.0 - invN;
+  float rim = rimT > 0.0 ? rimT * rimT * clamp(0.25 + 0.85 * dotNL, 0.0, 1.0) * 0.22 : 0.0;
+
+  vec3 col;
+  if (id >= 128) {
+    col = velvet(uAccPal[clamp(id - 128, 0, 15)], shade, rim);
+  } else if (uKind == 1) {
+    col = shadeDuckPixel(id, vec3(qx, qy, qz), shade, rim);
+  } else {
+    col = shadeCatPixel(id, vec3(qx, qy, qz), shade, rim, 0.65 * k);
+  }
+
+  // Gather interior crease cast by closer foreground parts onto this occluded background pixel
+  int cRad = int(ceil(1.95 * fs + 0.5));
+  float creaseA = 0.0;
+  for (int dy = -5; dy <= 5; dy++) {
+    if (dy < -cRad || dy > cRad) continue;
+    for (int dx = -5; dx <= 5; dx++) {
+      if (dx < -cRad || dx > cRad) continue;
+      if (dx == 0 && dy == 0) continue;
+      ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
+      vec4 nb = texelFetch(uSoftTex, q, 0);
+      int nid = int(nb.y + 0.5);
+      if (nid == 0 || nid == id || !castsCrease(nid)) continue;
+      float zDiff = nb.x - qz;
+      if (zDiff <= 1.0) continue;
+      float cw = creaseWeight(nid, id, zDiff);
+      if (cw <= 0.02) continue;
+      float distM = length(vec2(float(dx), float(dy))) * k;
+      float baseR = 1.80 * (0.48 + 0.52 * cw);
+      float a = clamp((baseR - distM) * fs + 0.5, 0.0, 1.0) * cw * smoothstep(1.0, 3.0, zDiff);
+      if (a > creaseA) creaseA = a;
+    }
+  }
+  if (creaseA > 0.01) col = mix(col, COL_INK, creaseA);
+
+  // Smooth 1px inner-edge anti-aliasing against dark outline ring
+  bool isEdge =
+    texelFetch(uSoftTex, clamp(p + ivec2(-1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
+    texelFetch(uSoftTex, clamp(p + ivec2( 1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
+    texelFetch(uSoftTex, clamp(p + ivec2(0, -1), ivec2(0), uSize - 1), 0).y < 0.5 ||
+    texelFetch(uSoftTex, clamp(p + ivec2(0,  1), ivec2(0), uSize - 1), 0).y < 0.5;
+  if (isEdge) col = mix(COL_INK, col, 0.65);
+
+  outColor = vec4(col, 1.0);
+}`;
+  function compileShader(gl, type, src) {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      gl.deleteShader(sh);
+      return null;
+    }
+    return sh;
+  }
+  function linkProgram(gl, vsSrc, fsSrc) {
+    const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
+    const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) return null;
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      gl.deleteProgram(prog);
+      return null;
+    }
+    return prog;
+  }
+  function createFbo(gl, w, h, internalFmt, withDepth) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, w, h, 0, gl.RGBA, internalFmt === gl.RGBA32F ? gl.FLOAT : gl.HALF_FLOAT, null);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    let depthRb = null;
+    if (withDepth) {
+      depthRb = gl.createRenderbuffer();
+      gl.bindRenderbuffer(gl.RENDERBUFFER, depthRb);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRb);
+    }
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) {
+      gl.deleteTexture(tex);
+      gl.deleteFramebuffer(fbo);
+      if (depthRb) gl.deleteRenderbuffer(depthRb);
+      return null;
+    }
+    return { fbo, tex, depthRb, w, h };
+  }
+  function createGpuContext(owner) {
+    if (!owner || typeof owner.createElement !== "function") return null;
+    const canvas = owner.createElement("canvas");
+    canvas.width = MODEL_W * 2;
+    canvas.height = MODEL_H * 2;
+    const gl = canvas.getContext("webgl2", {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: false,
+      depth: false,
+      preserveDrawingBuffer: false,
+      powerPreference: "high-performance"
+    });
+    if (!gl) return null;
+    const hasHalf = Boolean(gl.getExtension("EXT_color_buffer_half_float") || gl.getExtension("EXT_color_buffer_float"));
+    if (!hasHalf) return null;
+    const internalFmt = gl.RGBA16F;
+    const pEll = linkProgram(gl, VS_ELLIPSOID, FS_ELLIPSOID);
+    const pSoft = linkProgram(gl, VS_FULL, FS_SOFTEN);
+    const pShade = linkProgram(gl, VS_FULL, FS_SHADE);
+    if (!pEll || !pSoft || !pShade) return null;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const instBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, MAX_PRIMS * FLOATS_PER_PRIM * 4, gl.DYNAMIC_DRAW);
+    const stride2 = FLOATS_PER_PRIM * 4;
+    for (let loc = 1; loc <= 3; loc++) {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, stride2, (loc - 1) * 16);
+      gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+    const emptyVao = gl.createVertexArray();
+    const fbos = /* @__PURE__ */ new Map();
+    const uSoft = {
+      geoTex: gl.getUniformLocation(pSoft, "uGeoTex"),
+      size: gl.getUniformLocation(pSoft, "uSize"),
+      softD: gl.getUniformLocation(pSoft, "uSoftD")
+    };
+    const uNames = [
+      "uSoftTex",
+      "uSize",
+      "uSamples",
+      "uKind",
+      "uVariant",
+      "uAccPal",
+      "uHeadPos",
+      "uFaceSide",
+      "uFaceUp",
+      "uFaceNose",
+      "uInvHS",
+      "uHipsPos",
+      "uBodyFwd",
+      "uBodyBack",
+      "uBodySide",
+      "uInvSpan",
+      "uEarBase",
+      "uEarSide",
+      "uEarUp",
+      "uEarNose",
+      "uPawCenter",
+      "uLegUp",
+      "uPawSide",
+      "uPawUp",
+      "uPawNose",
+      "uLegSole",
+      "uSitS",
+      "uEyeParam1",
+      "uEyeParam2",
+      "uEyeL",
+      "uEyeR",
+      "uFaceGeom1",
+      "uFaceGeom2",
+      "uTailCols",
+      "uDuckBodyPos",
+      "uDuckBodySide",
+      "uDuckBodyUp",
+      "uDuckBodyNose"
+    ];
+    const uShade = {};
+    for (const name of uNames) uShade[name] = gl.getUniformLocation(pShade, name);
+    const accPalBuf = new Float32Array(16 * 3);
+    const tailColsBuf = new Float32Array((TAIL_SEGS + 1) * 3);
+    const earBaseBuf = new Float32Array(6), earSideBuf = new Float32Array(6), earUpBuf = new Float32Array(6), earNoseBuf = new Float32Array(6);
+    const pawCenterBuf = new Float32Array(12), legUpBuf = new Float32Array(12);
+    const pawSideBuf = new Float32Array(12), pawUpBuf = new Float32Array(12), pawNoseBuf = new Float32Array(12);
+    const legSoleBuf = new Float32Array(4);
+    const recorder = {
+      gpu: true,
+      prims: new Float32Array(MAX_PRIMS * FLOATS_PER_PRIM),
+      count: 0,
+      xMin: MODEL_W,
+      xMax: 0,
+      yMin: MODEL_H,
+      yMax: 0
+    };
+    function getFboPair(samples) {
+      let pair = fbos.get(samples);
+      if (pair) return pair;
+      const w = MODEL_W * samples;
+      const h = MODEL_H * samples;
+      const geo = createFbo(gl, w, h, internalFmt, true);
+      const soft = createFbo(gl, w, h, internalFmt, false);
+      if (!geo || !soft) return null;
+      pair = { geo, soft, w, h };
+      fbos.set(samples, pair);
+      return pair;
+    }
+    if (!getFboPair(1)) return null;
+    return {
+      canvas,
+      gl,
+      recorder,
+      beginRecord() {
+        recorder.count = 0;
+        recorder.xMin = MODEL_W;
+        recorder.xMax = 0;
+        recorder.yMin = MODEL_H;
+        recorder.yMax = 0;
+        return recorder;
+      },
+      render(samples, rig, gpuSpec, accPalette) {
+        if (recorder.count === 0) return null;
+        const pair = getFboPair(samples);
+        if (!pair) return null;
+        const { geo, soft, w, h } = pair;
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const softD = max4(1, round3(SOFTEN_R_MODEL2 * samples));
+        const kRad = ceil2(OUTLINE_R_MODEL * samples + 0.75);
+        const padM = ceil2((kRad + softD + 3) / samples);
+        const left = max4(0, floor3(recorder.xMin) - padM);
+        const top = max4(0, floor3(recorder.yMin) - padM);
+        const right = min5(MODEL_W, ceil2(recorder.xMax) + padM);
+        const bottom = min5(MODEL_H, ceil2(recorder.yMax) + padM);
+        const sx = left * samples, sy = top * samples;
+        const sw = (right - left) * samples, sh = (bottom - top) * samples;
+        if (sw <= 0 || sh <= 0) return null;
+        const scX = sx;
+        const scY = h - (sy + sh);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, geo.fbo);
+        gl.viewport(0, 0, w, h);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clearDepth(1);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(scX, scY, sw, sh);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LESS);
+        gl.disable(gl.BLEND);
+        gl.useProgram(pEll);
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, recorder.prims.subarray(0, recorder.count * FLOATS_PER_PRIM));
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, recorder.count);
+        gl.disable(gl.DEPTH_TEST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, soft.fbo);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(scX, scY, sw, sh);
+        gl.useProgram(pSoft);
+        gl.bindVertexArray(emptyVao);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, geo.tex);
+        gl.uniform1i(uSoft.geoTex, 0);
+        gl.uniform2i(uSoft.size, w, h);
+        gl.uniform1i(uSoft.softD, softD);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(scX, scY, sw, sh);
+        gl.useProgram(pShade);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, soft.tex);
+        gl.uniform1i(uShade.uSoftTex, 0);
+        gl.uniform2i(uShade.uSize, w, h);
+        gl.uniform1i(uShade.uSamples, samples);
+        gl.uniform1i(uShade.uKind, gpuSpec.kind === "duck" ? 1 : 0);
+        gl.uniform1i(uShade.uVariant, gpuSpec.variant || 0);
+        if (accPalette && accPalette.length) {
+          const n = min5(16, accPalette.length);
+          for (let i = 0; i < n; i++) {
+            const c32 = accPalette[i];
+            accPalBuf[i * 3] = (c32 & 255) / 255;
+            accPalBuf[i * 3 + 1] = (c32 >> 8 & 255) / 255;
+            accPalBuf[i * 3 + 2] = (c32 >> 16 & 255) / 255;
+          }
+          gl.uniform3fv(uShade.uAccPal, accPalBuf);
+        }
+        if (gpuSpec.kind === "duck") {
+          const h0 = rig.joints.head, ha = rig.axes.head;
+          const b0 = rig.joints.body, ba = rig.axes.body;
+          gl.uniform3f(uShade.uHeadPos, h0.x, h0.y, h0.z);
+          gl.uniform3f(uShade.uFaceSide, ha.side.x, ha.side.y, ha.side.z);
+          gl.uniform3f(uShade.uFaceUp, ha.up.x, ha.up.y, ha.up.z);
+          gl.uniform3f(uShade.uFaceNose, ha.nose.x, ha.nose.y, ha.nose.z);
+          gl.uniform3f(uShade.uDuckBodyPos, b0.x, b0.y, b0.z);
+          gl.uniform3f(uShade.uDuckBodySide, ba.side.x, ba.side.y, ba.side.z);
+          gl.uniform3f(uShade.uDuckBodyUp, ba.up.x, ba.up.y, ba.up.z);
+          gl.uniform3f(uShade.uDuckBodyNose, ba.nose.x, ba.nose.y, ba.nose.z);
+        } else {
+          const p = rig.pose;
+          const face = rig.faceAxes;
+          gl.uniform3f(uShade.uHeadPos, rig.head.x, rig.head.y, rig.head.z);
+          gl.uniform3f(uShade.uFaceSide, face.side.x, face.side.y, face.side.z);
+          gl.uniform3f(uShade.uFaceUp, face.up.x, face.up.y, face.up.z);
+          gl.uniform3f(uShade.uFaceNose, face.nose.x, face.nose.y, face.nose.z);
+          gl.uniform1f(uShade.uInvHS, 1 / rig.headSize);
+          const bodyFwd = xfAxes(rig.bodyAxes, rig.forward);
+          const bodyBack = xfAxes(rig.bodyAxes, rig.back);
+          const bodySide = xfAxes(rig.bodyAxes, rig.across);
+          gl.uniform3f(uShade.uHipsPos, rig.hips.x, rig.hips.y, rig.hips.z);
+          gl.uniform3f(uShade.uBodyFwd, bodyFwd.x, bodyFwd.y, bodyFwd.z);
+          gl.uniform3f(uShade.uBodyBack, bodyBack.x, bodyBack.y, bodyBack.z);
+          gl.uniform3f(uShade.uBodySide, bodySide.x, bodySide.y, bodySide.z);
+          gl.uniform1f(uShade.uInvSpan, 1 / max4(10, rig.spanLen));
+          for (let i = 0; i < 2; i++) {
+            const eb = rig.earBases[i], ef = rig.earFrames[i];
+            earBaseBuf[i * 3] = eb.x;
+            earBaseBuf[i * 3 + 1] = eb.y;
+            earBaseBuf[i * 3 + 2] = eb.z;
+            earSideBuf[i * 3] = ef.side.x;
+            earSideBuf[i * 3 + 1] = ef.side.y;
+            earSideBuf[i * 3 + 2] = ef.side.z;
+            earUpBuf[i * 3] = ef.up.x;
+            earUpBuf[i * 3 + 1] = ef.up.y;
+            earUpBuf[i * 3 + 2] = ef.up.z;
+            earNoseBuf[i * 3] = ef.nose.x;
+            earNoseBuf[i * 3 + 1] = ef.nose.y;
+            earNoseBuf[i * 3 + 2] = ef.nose.z;
+          }
+          gl.uniform3fv(uShade.uEarBase, earBaseBuf);
+          gl.uniform3fv(uShade.uEarSide, earSideBuf);
+          gl.uniform3fv(uShade.uEarUp, earUpBuf);
+          gl.uniform3fv(uShade.uEarNose, earNoseBuf);
+          for (let i = 0; i < 4; i++) {
+            const pc = rig.pawCenters[i], lu = nrm3(sub3(rig.mounts[i], pc), CAM_AXES.up), pa = rig.pawAxes[i];
+            pawCenterBuf[i * 3] = pc.x;
+            pawCenterBuf[i * 3 + 1] = pc.y;
+            pawCenterBuf[i * 3 + 2] = pc.z;
+            legUpBuf[i * 3] = lu.x;
+            legUpBuf[i * 3 + 1] = lu.y;
+            legUpBuf[i * 3 + 2] = lu.z;
+            pawSideBuf[i * 3] = pa.side.x;
+            pawSideBuf[i * 3 + 1] = pa.side.y;
+            pawSideBuf[i * 3 + 2] = pa.side.z;
+            pawUpBuf[i * 3] = pa.up.x;
+            pawUpBuf[i * 3 + 1] = pa.up.y;
+            pawUpBuf[i * 3 + 2] = pa.up.z;
+            pawNoseBuf[i * 3] = pa.nose.x;
+            pawNoseBuf[i * 3 + 1] = pa.nose.y;
+            pawNoseBuf[i * 3 + 2] = pa.nose.z;
+            legSoleBuf[i] = -pa.up.z;
+          }
+          gl.uniform3fv(uShade.uPawCenter, pawCenterBuf);
+          gl.uniform3fv(uShade.uLegUp, legUpBuf);
+          gl.uniform3fv(uShade.uPawSide, pawSideBuf);
+          gl.uniform3fv(uShade.uPawUp, pawUpBuf);
+          gl.uniform3fv(uShade.uPawNose, pawNoseBuf);
+          gl.uniform1fv(uShade.uLegSole, legSoleBuf);
+          const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs4(p.root.roll), 0.6, 0.15);
+          gl.uniform1f(uShade.uSitS, sitS);
+          const lookX = clamp(p.eyes.lookX || 0, -1, 1) * 1.1;
+          const lookY = clamp(p.eyes.lookY || 0, -1, 1) * 0.9;
+          const open = clamp(p.eyes.open == null ? 1 : p.eyes.open, 0, 1.15);
+          const happy = clamp(p.eyes.happy || 0, 0, 1);
+          const dizzy = clamp(p.eyes.dizzy || 0, 0, 1);
+          const mOpen = clamp(p.mouth.open || 0, 0, 1);
+          const blush = clamp(p.mouth.blush || 0, 0, 1);
+          const eyePhase = (p.eyes.phase || 0) * TAU;
+          gl.uniform4f(uShade.uEyeParam1, lookX, lookY, open, happy);
+          gl.uniform4f(uShade.uEyeParam2, dizzy, mOpen, blush, eyePhase);
+          const sideView = 1 - smoothstep(0.08, 0.72, abs4(face.nose.z));
+          const sv2 = sideView * sideView;
+          const invRxMask = 1 / mix(17.2, 90, sv2);
+          const invRxSnout = 1 / mix(10.5, 45, sv2);
+          const maxMouthX = mix(5.2, 9.2, sideView);
+          const wScale = mix(1, 1.55, sideView);
+          gl.uniform4f(uShade.uFaceGeom1, sideView, invRxMask, invRxSnout, maxMouthX);
+          gl.uniform4f(uShade.uFaceGeom2, 1.48 * wScale, -2.05, 1.48 * wScale, 1 / (1.22 * wScale));
+          const eyeXBase = mix(8.1, 17.6, sideView);
+          const ey0 = 1.25 + lookY;
+          const uploadEye = (loc, sgn) => {
+            const ex0 = sgn * eyeXBase + lookX;
+            const ez0 = 19.7 * sqrt5(max4(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
+            const tx0 = ez0, tz0 = -ex0 * (19.7 / 23.4);
+            const inv = 1 / sqrt5(tx0 * tx0 + tz0 * tz0);
+            gl.uniform4f(loc, ex0, ez0, tx0 * inv, tz0 * inv);
+          };
+          uploadEye(uShade.uEyeL, 1);
+          uploadEye(uShade.uEyeR, -1);
+          const tCols = gpuSpec.tailCols;
+          for (let i = 0; i <= TAIL_SEGS; i++) {
+            const c32 = tCols[i];
+            tailColsBuf[i * 3] = (c32 & 255) / 255;
+            tailColsBuf[i * 3 + 1] = (c32 >> 8 & 255) / 255;
+            tailColsBuf[i * 3 + 2] = (c32 >> 16 & 255) / 255;
+          }
+          gl.uniform3fv(uShade.uTailCols, tailColsBuf);
+        }
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.SCISSOR_TEST);
+        return { left, top, right, bottom, sx, sy, sw, sh };
+      }
+    };
+  }
+  function getGpuRenderer(owner) {
+    if (!owner) return null;
+    if (gpuPools.has(owner)) return gpuPools.get(owner);
+    let ctx2 = null;
+    try {
+      ctx2 = createGpuContext(owner);
+    } catch {
+      ctx2 = null;
+    }
+    gpuPools.set(owner, ctx2);
+    if (owner.defaultView) {
+      owner.defaultView.__terryRenderer = { mode: ctx2 ? "gpu" : "cpu" };
+    }
+    return ctx2;
+  }
+
   // src/engine/render/draw.js
-  var { min: min4, max: max3, floor: floor3, ceil: ceil2 } = Math;
+  var { min: min6, max: max5, floor: floor4, ceil: ceil3 } = Math;
   function drawSkeletonOverlay(c, rig) {
     const bone = (a, b, col = "#148aa3") => {
       c.strokeStyle = col;
@@ -881,9 +2243,49 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null) {
     const { pose } = rig;
     const owner = c.canvas.ownerDocument;
-    const dpr = min4(owner.defaultView?.devicePixelRatio || 1, 2);
-    const eff = scale * dpr;
-    const samples = eff < 1.05 ? 1 : eff > 2.25 ? 3 : 2;
+    const win2 = owner.defaultView;
+    const dpr = min6(win2?.devicePixelRatio || 1, 2);
+    const isCoarse = Boolean(win2?.matchMedia?.("(pointer: coarse)")?.matches);
+    const m = c.getTransform ? c.getTransform() : null;
+    const ctxScale = m ? Math.hypot(m.a, m.b) : dpr;
+    const eff = scale * (ctxScale > 0.01 ? ctxScale : dpr);
+    const samples = isCoarse ? eff < 1.85 ? 1 : 2 : eff < 1.05 ? 1 : 2;
+    const gpu = skin.gpuSpec ? getGpuRenderer(owner) : null;
+    if (gpu) {
+      const rec = gpu.beginRecord();
+      skin.build(rec, rig);
+      if (decorate) decorate(rec, rig, skin.material);
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      skin.shadow?.(c, rig, pose);
+      c.restore();
+      const rect = gpu.render(samples, rig, skin.gpuSpec, decorate?.palette);
+      if (rect) {
+        c.save();
+        c.imageSmoothingEnabled = true;
+        c.imageSmoothingQuality = "high";
+        c.drawImage(
+          gpu.canvas,
+          rect.sx,
+          rect.sy,
+          rect.sw,
+          rect.sh,
+          x + (rect.left - MODEL_X0) * scale,
+          y + (rect.top - MODEL_Y0) * scale,
+          (rect.right - rect.left) * scale,
+          (rect.bottom - rect.top) * scale
+        );
+        c.restore();
+        c.save();
+        c.translate(x, y);
+        c.scale(scale, scale);
+        skin.effects?.(c, rig, pose);
+        if (debug) drawSkeletonOverlay(c, rig);
+        c.restore();
+        return rig;
+      }
+    }
     const s = getSurface(samples, owner);
     clearSurface(s);
     skin.build(s, rig);
@@ -897,17 +2299,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       softenSurface(s);
       shadeSurfaceAndOutline(s, rig, material);
       const pad = s.kRad + 2;
-      const left = max3(0, floor3((s.xMin - pad) / samples));
-      const top = max3(0, floor3((s.yMin - pad) / samples));
-      const right = min4(MODEL_W, ceil2((s.xMax + pad + 1) / samples));
-      const bottom = min4(MODEL_H, ceil2((s.yMax + pad + 1) / samples));
+      const left = max5(0, floor4((s.xMin - pad) / samples));
+      const top = max5(0, floor4((s.yMin - pad) / samples));
+      const right = min6(MODEL_W, ceil3((s.xMax + pad + 1) / samples));
+      const bottom = min6(MODEL_H, ceil3((s.yMax + pad + 1) / samples));
       const sx = left * samples, sy = top * samples;
       const sw = (right - left) * samples, sh = (bottom - top) * samples;
       if (sw > 0 && sh > 0) {
-        s.dirtyX0 = max3(0, sx - 2);
-        s.dirtyX1 = min4(s.w - 1, sx + sw + 2);
-        s.dirtyY0 = max3(0, sy - 2);
-        s.dirtyY1 = min4(s.h - 1, sy + sh + 2);
+        s.dirtyX0 = max5(0, sx - 2);
+        s.dirtyX1 = min6(s.w - 1, sx + sw + 2);
+        s.dirtyY0 = max5(0, sy - 2);
+        s.dirtyY1 = min6(s.h - 1, sy + sh + 2);
         s.ctx2d.clearRect(s.dirtyX0, s.dirtyY0, s.dirtyX1 - s.dirtyX0 + 1, s.dirtyY1 - s.dirtyY0 + 1);
         s.ctx2d.putImageData(s.imgData, 0, 0, sx, sy, sw, sh);
         c.save();
@@ -937,7 +2339,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/engine/footwork.js
-  var { sin: sin2, cos: cos2, abs: abs3, PI: PI2, hypot: hypot4 } = Math;
+  var { sin: sin3, cos: cos3, abs: abs5, PI: PI3, hypot: hypot4 } = Math;
   function createFootwork(feet) {
     const count = feet.length;
     const maxActive = Math.max(1, Math.floor(count / 2));
@@ -964,13 +2366,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         }
       },
       plant(pose, worldX, worldZ, totalYaw, travelVx, travelVz, turnRate, dt, lifted) {
-        const sy = sin2(totalYaw), cy = cos2(totalYaw);
+        const sy = sin3(totalYaw), cy = cos3(totalYaw);
         const fwdX = sy, fwdZ = cy;
         const leftX = cy, leftZ = -sy;
         const spd = hypot4(travelVx, travelVz);
-        const pace = spd + 20 * abs3(turnRate);
+        const pace = spd + 20 * abs5(turnRate);
         const dur = clamp(0.16 - pace * 2e-4, 0.09, 0.16);
-        const quiet = spd < 14 && abs3(turnRate) < 0.6;
+        const quiet = spd < 14 && abs5(turnRate) < 0.6;
         let active = 0;
         for (let i = 0; i < count; i++) {
           const f = pose[feet[i]];
@@ -995,7 +2397,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
             const su = smoothstep(0, 1, u);
             leg.homeX = mix(leg.fromX, leg.toX, su);
             leg.homeZ = mix(leg.fromZ, leg.toZ, su);
-            f.y += leg.height * sin2(PI2 * u);
+            f.y += leg.height * sin3(PI3 * u);
             leg.stepping = u < 1;
             leg.planted = !leg.stepping;
             if (leg.stepping) active++;
@@ -1049,7 +2451,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/engine/runtime.js
-  var { min: min5, floor: floor4 } = Math;
+  var { min: min7, floor: floor5 } = Math;
   function defineAnimal({ id, label, pose, skeleton: skeleton2, clips, skin, initial = "idle" }) {
     if (!id || !Object.hasOwn(clips, initial)) throw Error("Missing initial clip: " + id);
     const materialMethods = ["prepare", "samePlushGroup", "creaseWeight", "castsCrease"];
@@ -1103,7 +2505,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function advance(dt) {
       if (!Number.isFinite(dt) || dt < 0) throw RangeError("Expected non-negative elapsed seconds");
       const clip = clips[state.clip];
-      if (state.blend < 1) state.blend = min5(1, state.blend + dt / state.blendDur);
+      if (state.blend < 1) state.blend = min7(1, state.blend + dt / state.blendDur);
       state.clipTime += dt;
       if (!clip.loop && state.clipTime >= clip.duration) {
         const finished = state.clip;
@@ -1127,11 +2529,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     return i / (clip.loop ? clip.frames : clip.frames - 1);
   }
   function frameIndex(clip, progress) {
-    return min5(clip.frames - 1, floor4(progress * (clip.loop ? clip.frames : clip.frames - 1) + 1e-8));
+    return min7(clip.frames - 1, floor5(progress * (clip.loop ? clip.frames : clip.frames - 1) + 1e-8));
   }
 
   // src/app/studio.js
-  var { abs: abs4, min: min6, round: round3 } = Math;
+  var { abs: abs6, min: min8, round: round4 } = Math;
   var DIRS = [
     ["下", 0],
     ["右下", 45],
@@ -1182,10 +2584,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function setStudioYaw2(deg, doRender = true) {
       const norm = (deg % 360 + 360) % 360;
       studio2.yawDeg = norm;
-      const disp = round3(norm) % 360;
+      const disp = round4(norm) % 360;
       let exactIdx = -1, nearIdx = 0, bestDiff = 999;
       DIRS.forEach(([, d], i) => {
-        const diff = min6(abs4(norm - d), 360 - abs4(norm - d));
+        const diff = min8(abs6(norm - d), 360 - abs6(norm - d));
         if (diff < bestDiff) {
           bestDiff = diff;
           nearIdx = i;
@@ -1246,7 +2648,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const narrow = width <= 700;
       const cx = narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
       const cy = narrow ? height * 0.39 : height * 0.58;
-      const sc = min6(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
+      const sc = min8(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
       ctx2.save();
       ctx2.strokeStyle = "#9da9bf";
       ctx2.lineWidth = 1.5;
@@ -1260,16 +2662,18 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const frameIdx = frameIndex(def, studio2.progress);
       el("frameInfo").textContent = `${frameIdx + 1} / ${def.frames}`;
       el("clipMeta").textContent = `${def.duration.toFixed(2)}s · ${def.loop ? "循环" : "单次"}`;
-      el("scrub").value = round3(studio2.progress * 1e3);
+      el("scrub").value = round4(studio2.progress * 1e3);
     }
     return { studio: studio2, switchAnimal, setStudioYaw: setStudioYaw2, advance, draw };
   }
 
   // src/toys/tennis-draw.js
   var radius = 20.5;
-  var seam = new Path2D(
-    "M-18 -16 C-3 -10 -3 10 -18 16 M18 -16 C3 -10 3 10 18 16"
-  );
+  var seam = null;
+  function getSeam() {
+    if (!seam) seam = new Path2D("M-18 -16 C-3 -10 -3 10 -18 16 M18 -16 C3 -10 3 10 18 16");
+    return seam;
+  }
   var nap = Array.from({ length: 145 }, (_, i) => {
     const a = i * 2.399963, r = radius * Math.sqrt((i + 0.5) / 145);
     return { x: Math.cos(a) * r, y: Math.sin(a) * r, light: i % 2 };
@@ -1278,9 +2682,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     c.save();
     c.translate(x, y);
     c.scale(scale, scale);
-    c.fillStyle = "#2e231d";
+    c.fillStyle = "#66755d";
     c.beginPath();
-    c.arc(0, 0, radius + OUTLINE_R_MODEL, 0, TAU);
+    c.arc(0, 0, radius + OUTLINE_R_MODEL * 0.72, 0, TAU);
     c.fill();
     c.beginPath();
     c.arc(0, 0, radius, 0, TAU);
@@ -1293,12 +2697,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       c.fillStyle = fiber.light ? "#ffffbf64" : "#64832740";
       c.fillRect(fiber.x, fiber.y, 0.8, 1.1);
     }
+    const s = getSeam();
     c.lineWidth = 5;
     c.strokeStyle = "#6f8c2780";
-    c.stroke(seam);
+    c.stroke(s);
     c.lineWidth = 3.6;
     c.strokeStyle = "#ffffef";
-    c.stroke(seam);
+    c.stroke(s);
     c.restore();
     const light = c.createRadialGradient(-7, -8, 2, 0, 0, radius);
     light.addColorStop(0, "#ffffa885");
@@ -1311,7 +2716,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/playground/draw.js
-  var { min: min7 } = Math;
+  var { min: min9 } = Math;
   function drawPlayground(ctx2, scene2, showBones, decorate) {
     const { world: world2, animal, actor, pose: livePose } = scene2;
     const { ripple, simTime, scale, toy: toy2, dragId } = world2;
@@ -1328,12 +2733,23 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       ctx2.stroke();
       ctx2.restore();
     }
-    const bScale = min7(1.08, scale * 0.86);
+    const bScale = min9(1.08, scale * 0.86);
     const liftY = dragId !== null ? 6 * bScale : 0;
-    ctx2.fillStyle = dragId !== null ? "#67502912" : "#67502922";
+    const sRx = 27 * bScale * (dragId !== null ? 0.86 : 1);
+    const sRy = 8.5 * bScale;
+    const sAlpha = dragId !== null ? 0.26 : 0.46;
+    ctx2.save();
+    ctx2.translate(toy2.x - 3 * bScale, toy2.y + 20 * bScale);
+    ctx2.scale(sRx, sRy);
+    const sg = ctx2.createRadialGradient(0, 0, 0, 0, 0, 1);
+    sg.addColorStop(0, `rgba(54, 34, 18, ${sAlpha})`);
+    sg.addColorStop(0.55, `rgba(54, 34, 18, ${sAlpha * 0.56})`);
+    sg.addColorStop(1, "rgba(54, 34, 18, 0)");
+    ctx2.fillStyle = sg;
     ctx2.beginPath();
-    ctx2.ellipse(toy2.x, toy2.y + 20 * bScale, 22 * bScale * (dragId !== null ? 0.88 : 1), 5 * bScale, 0, 0, TAU);
+    ctx2.arc(0, 0, 1, 0, TAU);
     ctx2.fill();
+    ctx2.restore();
     const ballGroundY = toy2.y + 17 * scale;
     if (ballGroundY < actor.y) {
       drawTennisBall(ctx2, toy2.x, toy2.y - liftY, bScale, toy2.spin);
@@ -1342,232 +2758,6 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       animal.draw(ctx2, actor.x, actor.y, scale, livePose, showBones, decorate);
       drawTennisBall(ctx2, toy2.x, toy2.y - liftY, bScale, toy2.spin);
     }
-  }
-
-  // src/animals/cat/skeleton.js
-  var { sin: sin3, cos: cos3, sqrt: sqrt3, abs: abs5, min: min8, max: max4, PI: PI3, hypot: hypot5 } = Math;
-  var TAIL_SEGS = 28;
-  var TAIL_LEN = 48;
-  var limbs = [
-    { name: "legFL", front: true, sign: 1 },
-    { name: "legFR", front: true, sign: -1 },
-    { name: "legBL", front: false, sign: 1 },
-    { name: "legBR", front: false, sign: -1 }
-  ];
-  var felineSkeleton = {
-    constrain: constrainCat,
-    bones: [
-      { id: "pelvis", parent: "root", point: (r) => r.pelvis },
-      { id: "spine", parent: "pelvis", point: (r) => r.spine },
-      { id: "chest", parent: "spine", point: (r) => r.chest },
-      { id: "neck", parent: "chest", point: (r) => r.neck },
-      { id: "head", parent: "neck", point: (r) => r.head, frame: (r) => r.faceAxes },
-      ...["earL", "earR"].map((id) => ({ id, parent: "head", point: (r) => r[id].tip, color: "#d96b38" })),
-      ...limbs.flatMap(({ name, front }) => [
-        { id: name, parent: front ? "chest" : "pelvis", point: (r) => r.legs[name].hip },
-        { id: name + "Knee", parent: name, point: (r) => r.legs[name].knee },
-        { id: name + "Paw", parent: name + "Knee", point: (r) => r.legs[name].paw },
-        { id: name + "Toe", parent: name + "Paw", point: (r) => r.legs[name].foot, frame: (r) => r.pawAxes[r.legs[name].idx] },
-        { id: name + "Floor", parent: name + "Paw", point: (r) => r.legs[name].floor, contact: name, markerOnly: true }
-      ]),
-      ...Array.from({ length: TAIL_SEGS + 1 }, (_, i) => ({
-        id: "tail" + i,
-        parent: i ? "tail" + (i - 1) : "pelvis",
-        point: (r) => r.tail[i],
-        color: "#9b59b6",
-        markerOnly: i === 0
-      }))
-    ]
-  };
-  function constrainCat(pose, { rt, squish, wide, piv, bodyAxes, center0, place0 }) {
-    let hips = place0(pose.pelvis);
-    let chest = place0(pose.chest);
-    const rolled = ramp(abs5(rt.roll), 0.45, 1.45);
-    const floorMin = 8.5 + 5 * rolled;
-    const minH = min8(dot3(hips, CAM_AXES.up), dot3(chest, CAM_AXES.up));
-    const lift = max4(0, floorMin + rt.y - minH);
-    const liftVec = mul3(CAM_AXES.up, lift);
-    const center = add3(center0, liftVec);
-    hips = add3(hips, liftVec);
-    chest = add3(chest, liftVec);
-    const place = (q) => add3(center, xfAxesXYZ(bodyAxes, q.x * wide, (q.y - piv) * squish, q.z * wide));
-    const dSpan = sub3(pose.chest, pose.pelvis);
-    const spanLen = max4(1, len3(dSpan));
-    const forward = nrm3(dSpan, V3(0, 0, 1));
-    const stand = ramp(forward.y, 0.08, 0.84);
-    const flat = nrm3(V3(dSpan.x, 0, max4(dSpan.z, 9 + 5 * stand)), V3(0, 0, 1));
-    const across = cross3(V3(0, 1, 0), flat);
-    const back = nrm3(cross3(forward, across), V3(0, 1, 0));
-    const arch = mix(clamp(1.5 + 0.16 * (27 - spanLen), -0.8, 3.8), -2.4, rolled);
-    const spineLocal = add3(lerp3(pose.pelvis, pose.chest, 0.5), back, arch);
-    const spine = place(spineLocal);
-    const hd = pose.head;
-    const faceAxes = turnAxes(bodyAxes, hd.yaw, hd.pitch, -hd.roll);
-    const headSize = 1.06;
-    let head = place(lerp3(pose.chest, V3(hd.x, hd.y, hd.z), 0.86));
-    const headAlt = dot3(head, CAM_AXES.up) - rt.y;
-    const rSide = dot3(faceAxes.side, CAM_AXES.up) * 23;
-    const rNose = dot3(faceAxes.nose, CAM_AXES.up) * 18.6;
-    const rUp = dot3(faceAxes.up, CAM_AXES.up) * 17.6;
-    const headBottom = hypot5(rSide, rNose, rUp) * headSize * 0.9;
-    if (headAlt < headBottom) {
-      head = add3(head, CAM_AXES.up, headBottom - headAlt);
-    }
-    const legs = {};
-    const mounts = [], knees = [], paws = [], pawCenters = [], pawAxes = [], curls = [], footTargets = [];
-    for (const [idx, { name, front: isFront, sign }] of limbs.entries()) {
-      const targetFoot = pose[name];
-      const twist = isFront ? pose.chest.roll || 0 : pose.pelvis.roll || 0;
-      const widthL = sign * (isFront ? 8.2 : 8.8 + 1.8 * stand);
-      const dropL = isFront ? 4.4 + 0.8 * stand : 4.2 - 3.4 * stand;
-      const baseJ = isFront ? pose.chest : pose.pelvis;
-      const jointL = add3(
-        add3(
-          add3(baseJ, flat, isFront ? 1.5 + 8.5 * stand : -2.4 + 3 * stand),
-          across,
-          widthL * cos3(twist) + dropL * sin3(twist)
-        ),
-        V3(0, 1, 0),
-        widthL * sin3(twist) - dropL * cos3(twist)
-      );
-      const ankleL = V3(targetFoot.x, targetFoot.y + 4.2, targetFoot.z);
-      const ray = sub3(ankleL, jointL);
-      const axis = nrm3(ray, V3(0, -1, 0));
-      const fullSpan = isFront ? 17.2 : 17.8;
-      const horiz = dot3(axis, across);
-      const bend = add3(
-        add3(mul3(flat, isFront ? -1 : mix(-0.65, 0.35, rolled)), across, sign * (0.26 + 0.22 * rolled)),
-        V3(0, 1, 0),
-        (isFront ? -1 : 1) * 0.65 * horiz * horiz
-      );
-      const mountP = place(jointL);
-      const kneeP = place(softKnee(jointL, ankleL, bend, mul3(across, sign), fullSpan, isFront ? 2.5 : 1.7));
-      const pawP = place(ankleL);
-      const curl = clamp(targetFoot.curl || 0, 0, 1);
-      const ahead = xfAxes(bodyAxes, cross3(across, V3(0, 1, 0)));
-      const swingAir = ramp(targetFoot.y, 2, 12);
-      const softDroop = nrm3(add3(ahead, bodyAxes.up, -0.56), ahead);
-      const deepTuck = nrm3(add3(mul3(bodyAxes.up, -1), ahead, 0.24), ahead);
-      let dir = nrm3(lerp3(ahead, softDroop, clamp(curl * 1.1 + swingAir * 0.2, 0, 0.82)), ahead);
-      if (curl > 0.48) {
-        dir = nrm3(lerp3(dir, deepTuck, ramp(curl, 0.48, 0.95) * 0.76), dir);
-      }
-      const px = nrm3(cross3(bodyAxes.up, dir), bodyAxes.side);
-      const py = nrm3(cross3(dir, px), bodyAxes.up);
-      const pCenter = add3(add3(pawP, dir, 1.5), bodyAxes.up, -0.2);
-      const pFrame = makeAxes(px, py, dir);
-      mounts[idx] = mountP;
-      knees[idx] = kneeP;
-      paws[idx] = pawP;
-      pawCenters[idx] = pCenter;
-      pawAxes[idx] = pFrame;
-      curls[idx] = curl;
-      footTargets[idx] = targetFoot;
-      legs[name] = {
-        name,
-        idx,
-        side: sign,
-        isFront,
-        hip: mountP,
-        knee: kneeP,
-        paw: pawP,
-        foot: pCenter,
-        floor: place(V3(targetFoot.x, targetFoot.y, targetFoot.z))
-      };
-    }
-    const tl = pose.tail;
-    const heading = -(tl.side || 0);
-    const rise = tl.lift || 0;
-    const course = add3(mul3(across, sin3(heading)), flat, -cos3(heading));
-    let right = add3(mul3(across, cos3(heading)), flat, sin3(heading));
-    let aim = add3(mul3(course, cos3(rise)), V3(0, 1, 0), sin3(rise));
-    let up = add3(mul3(V3(0, 1, 0), cos3(rise)), course, -sin3(rise));
-    const tailRootL = add3(
-      add3(add3(pose.pelvis, flat, -(2.5 + 6.5 * stand)), forward, -(8.5 + stand)),
-      back,
-      2.5 * (1 - stand)
-    );
-    let pt = place(tailRootL);
-    const groundW = clamp(tl.ground == null ? 1 : tl.ground, 0, 1);
-    const floor0 = 3.2 + rt.y;
-    const alt0 = dot3(pt, CAM_AXES.up);
-    if (groundW > 0 && alt0 < floor0) {
-      pt = add3(pt, CAM_AXES.up, groundW * (floor0 - alt0));
-    }
-    const tailPts = [pt];
-    const step = TAIL_LEN / TAIL_SEGS;
-    let flatMotion = nrm3(reject3(xfAxes(bodyAxes, aim), CAM_AXES.up), mul3(bodyAxes.nose, -1));
-    for (let j = 1; j <= TAIL_SEGS; j++) {
-      const u = (j - 0.5) / TAIL_SEGS;
-      const riseAt = tl.riseAt == null ? 0.1 : tl.riseAt;
-      const riseBell = sin3(PI3 * clamp((u - riseAt) / max4(0.2, 0.86 - riseAt), 0, 1));
-      const hookOut = smoothstep(mix(0.56, 0.8, riseAt), 0.98, u);
-      const sPitch = (tl.tipUp || 0) * riseBell * 1.65 - (tl.sHook || 0) * hookOut * 2.15;
-      const upRate = ((tl.curlUp || 0) + sPitch) / TAIL_SEGS;
-      const waveTurn = (-(tl.curlSide || 0) + 3.4 * (tl.wave || 0) * cos3((tl.phase || 0) - u * 3.6)) / TAIL_SEGS;
-      let next = nrm3(add3(add3(aim, up, upRate), right, waveTurn), aim);
-      let move = xfAxes(bodyAxes, nrm3(lerp3(aim, next, 1.45), aim));
-      const vUp = dot3(move, CAM_AXES.up);
-      const curH = dot3(pt, CAM_AXES.up);
-      const minY = rt.y + mix(3.1, 3.5, u);
-      let hitFloor = false;
-      if (groundW > 0 && curH + vUp * step < minY) {
-        hitFloor = true;
-        const dy = clamp((minY - curH) / step, -1, 1);
-        let plane = nrm3(reject3(move, CAM_AXES.up), flatMotion);
-        if (dot3(plane, flatMotion) < 0) plane = flatMotion;
-        const glided = add3(mul3(plane, sqrt3(max4(0, 1 - dy * dy))), CAM_AXES.up, dy);
-        move = nrm3(lerp3(move, glided, groundW), move);
-        next = nrm3(invAxes(bodyAxes, move), aim);
-      }
-      flatMotion = nrm3(reject3(move, CAM_AXES.up), flatMotion);
-      pt = add3(pt, move, step);
-      tailPts.push(pt);
-      if (hitFloor) {
-        const flatRight = nrm3(cross3(next, V3(0, 1, 0)), right);
-        right = nrm3(lerp3(nrm3(reject3(right, next), right), flatRight, groundW), right);
-      } else {
-        right = nrm3(reject3(right, next), right);
-      }
-      up = nrm3(cross3(right, next), up);
-      aim = next;
-    }
-    const earTip = (sign) => {
-      const ep = sign > 0 ? pose.earL : pose.earR;
-      const fold = ep.pitch || 0, sp = ep.splay || 0;
-      const eAx = turnAxes(faceAxes, 0, fold, -sp * sign);
-      return add3(head, xfAxesXYZ(eAx, sign * 13.8 * headSize, 27.5 * headSize, -0.8 * headSize));
-    };
-    return {
-      pose,
-      center,
-      hips,
-      chest,
-      spine,
-      head,
-      pelvis: hips,
-      neck: lerp3(chest, head, 0.45),
-      bodyAxes,
-      faceAxes,
-      forward,
-      across,
-      back,
-      spanLen,
-      stand,
-      rolled,
-      headSize,
-      mounts,
-      knees,
-      paws,
-      pawCenters,
-      pawAxes,
-      curls,
-      footTargets,
-      legs,
-      tail: tailPts,
-      earL: { tip: earTip(1) },
-      earR: { tip: earTip(-1) }
-    };
   }
 
   // src/animals/cat/palette.js
@@ -1598,7 +2788,22 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   var COL_PAD = packRGBA(132, 92, 82);
 
   // src/animals/cat/effects.js
-  var { sin: sin4, cos: cos4, abs: abs6, min: min9, max: max5, PI: PI4, round: round4 } = Math;
+  var { sin: sin4, cos: cos4, abs: abs7, min: min10, max: max6, PI: PI4, round: round5 } = Math;
+  function softEllipse(c, x, y, rx, ry, alpha) {
+    if (rx < 1 || ry < 1 || alpha <= 5e-3) return;
+    c.save();
+    c.translate(x, y);
+    c.scale(rx, ry);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, `rgba(54, 34, 18, ${alpha.toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(54, 34, 18, ${(alpha * 0.56).toFixed(3)})`);
+    g.addColorStop(1, "rgba(54, 34, 18, 0)");
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(0, 0, 1, 0, TAU);
+    c.fill();
+    c.restore();
+  }
   function drawGroundShadow(c, rig, pose) {
     const sh = pose.shadow || { alpha: 1, scale: 1 };
     if (sh.alpha <= 0.02) return;
@@ -1606,29 +2811,21 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const la = dot3(a, CAM_AXES.up), lb = dot3(b, CAM_AXES.up);
     const x1 = a.x + la * 0.14, y1 = SE * (dot3(a, CAM_AXES.nose) + la * 0.06);
     const x2 = b.x + lb * 0.14, y2 = SE * (dot3(b, CAM_AXES.nose) + lb * 0.06);
-    const alt = max5(0, min9(la, lb) - 20);
+    const alt = max6(0, min10(la, lb) - 20);
     const shrink = (sh.scale || 1) / (1 + alt * 0.012);
-    const cx = (x1 + x2) * 0.5, cy = (y1 + y2) * 0.5 + 1.4;
-    const rx = abs6(x1 - x2) * 0.5 + 20.5 * shrink;
-    const ry = abs6(y1 - y2) * 0.5 + 7.4 * shrink;
-    const baseA = 0.105 * (sh.alpha || 1) * shrink;
-    c.save();
-    c.fillStyle = `rgba(48, 36, 30, ${baseA.toFixed(3)})`;
-    c.beginPath();
-    c.ellipse(cx, cy, max5(4, rx), max5(2, ry), 0, 0, TAU);
-    c.fill();
-    c.fillStyle = `rgba(48, 36, 30, ${(baseA * 0.78).toFixed(3)})`;
+    const cx = (x1 + x2) * 0.5 - 3.5, cy = (y1 + y2) * 0.5 + 2;
+    const rx = abs7(x1 - x2) * 0.5 + 26 * shrink;
+    const ry = abs7(y1 - y2) * 0.5 + 10.5 * shrink;
+    const baseA = 0.42 * (sh.alpha || 1) * shrink;
+    softEllipse(c, cx, cy, max6(6, rx), max6(3, ry), baseA);
     for (let k = 0; k < 4; k++) {
       const ft = rig.pawCenters[k];
       const fh = dot3(ft, CAM_AXES.up) - pose.root.y;
       if (fh > 12) continue;
       const kw = 1 - clamp((fh - 3) / 9, 0, 1);
-      const fx = ft.x, fy = SE * dot3(ft, CAM_AXES.nose) + 0.8;
-      c.beginPath();
-      c.ellipse(fx, fy, 6.8 * kw, 2.7 * kw, 0, 0, TAU);
-      c.fill();
+      const fx = ft.x - 1, fy = SE * dot3(ft, CAM_AXES.nose) + 1;
+      softEllipse(c, fx, fy, 9.5 * kw, 4.2 * kw, baseA * 0.68);
     }
-    c.restore();
   }
   function drawFX(c, rig, pose) {
     const fx = pose.fx;
@@ -1639,7 +2836,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       for (let i = 0; i < 3; i++) {
         const t = frac((fx.phase || 0) + i / 3);
         c.globalAlpha = fx.zzz * sin4(PI4 * t);
-        c.font = `700 ${round4(10 + 8 * t)}px "Trebuchet MS",sans-serif`;
+        c.font = `700 ${round5(10 + 8 * t)}px "Trebuchet MS",sans-serif`;
         c.fillText("Z", hx + 18 + 15 * t + sin4(t * TAU) * 2.5, hy - 18 - 32 * t);
       }
       c.restore();
@@ -1669,11 +2866,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       c.fillStyle = "#F28B94";
       for (let i = 0; i < 3; i++) {
         const t = frac((fx.phase || 0) * 0.72 + i / 3);
-        const fade = sin4(PI4 * t);
-        if (fade <= 0.18) continue;
+        const fade2 = sin4(PI4 * t);
+        if (fade2 <= 0.18) continue;
         const side = i === 0 ? -18 : i === 1 ? 20 : 6;
-        c.globalAlpha = fx.hearts * (fade - 0.18) * 1.15;
-        c.font = `700 ${round4((11 + 6 * fade) * 0.6)}px sans-serif`;
+        c.globalAlpha = fx.hearts * (fade2 - 0.18) * 1.15;
+        c.font = `700 ${round5((11 + 6 * fade2) * 0.6)}px sans-serif`;
         c.fillText("♥", hx + side + sin4(t * TAU + i) * 3, hy - 20 - 20 * t);
       }
       c.restore();
@@ -1721,7 +2918,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   var PART_TAIL = 16;
 
   // src/animals/cat/material.js
-  var { cos: cos5, sqrt: sqrt4, abs: abs7, min: min10, max: max6, hypot: hypot6, atan2: atan22, pow: pow2 } = Math;
+  var { cos: cos5, sqrt: sqrt6, abs: abs8, min: min11, max: max7, hypot: hypot5, atan2: atan22, pow } = Math;
   function creaseWeight(id, nb, dz) {
     if (nb === 0 || id === nb) return 0;
     if (id === PART_EAR_L || id === PART_EAR_R || nb === PART_EAR_L || nb === PART_EAR_R) return 0;
@@ -1755,7 +2952,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const blush = clamp(p.mouth.blush || 0, 0, 1);
     const legSole = [0, 1, 2, 3].map((i) => -rig.pawAxes[i].up.z);
     const legUp = [0, 1, 2, 3].map((i) => nrm3(sub3(rig.mounts[i], rig.pawCenters[i]), CAM_AXES.up));
-    const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs7(p.root.roll), 0.6, 0.15);
+    const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs8(p.root.roll), 0.6, 0.15);
     const tailCols = new Uint32Array(TAIL_SEGS + 1);
     for (let i = 0; i <= TAIL_SEGS; i++) {
       tailCols[i] = coat ? coat.tail(i / TAIL_SEGS) : blend32(COL_TAIL_ROOT, COL_POINT, smoothstep(0, 0.52, i / TAIL_SEGS));
@@ -1763,8 +2960,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const bodyFwd = xfAxes(rig.bodyAxes, rig.forward);
     const bodyBack = xfAxes(rig.bodyAxes, rig.back);
     const bodySide = xfAxes(rig.bodyAxes, rig.across);
-    const invSpan = 1 / max6(10, rig.spanLen);
-    const sideView = 1 - smoothstep(0.08, 0.72, abs7(face.nose.z));
+    const invSpan = 1 / max7(10, rig.spanLen);
+    const sideView = 1 - smoothstep(0.08, 0.72, abs8(face.nose.z));
     const sv2 = sideView * sideView;
     const invRxMask = 1 / mix(17.2, 90, sv2);
     const invRxSnout = 1 / mix(10.5, 45, sv2);
@@ -1776,9 +2973,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const ey0 = 1.25 + lookY;
     const makeEye = (sign) => {
       const ex0 = sign * eyeXBase + lookX;
-      const ez0 = 19.7 * sqrt4(max6(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
+      const ez0 = 19.7 * sqrt6(max7(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
       const tx0 = ez0, tz0 = -ex0 * (19.7 / 23.4);
-      const inv = 1 / sqrt4(tx0 * tx0 + tz0 * tz0);
+      const inv = 1 / sqrt6(tx0 * tx0 + tz0 * tz0);
       return { ex0, ez0, tanX: tx0 * inv, tanZ: tz0 * inv };
     };
     const eyeL = makeEye(1), eyeR = makeEye(-1);
@@ -1799,7 +2996,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           col = coat.body(uAlong, hBack, across);
         } else if (saddle > 0.01) col = blend32(COL_FUR, COL_SADDLE, saddle * 0.42);
       } else if (id >= PART_TAIL) {
-        col = tailCols[min10(TAIL_SEGS, id - PART_TAIL)];
+        col = tailCols[min11(TAIL_SEGS, id - PART_TAIL)];
       } else if (id === PART_EAR_L || id === PART_EAR_R) {
         const eIdx = id === PART_EAR_L ? 0 : 1;
         const eAxes = rig.earFrames[eIdx];
@@ -1814,8 +3011,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           const v = (12.6 - ey) / 11.2;
           if (v > 0 && v < 1.05) {
             const centerEx = 0.3 - 0.5 * v;
-            const halfW = 4 * pow2(clamp(v, 0, 1), 0.78);
-            const dEdge = min10(halfW - abs7(ex - centerEx), (1 - v) * 6.2, v * 7.2);
+            const halfW = 4 * pow(clamp(v, 0, 1), 0.78);
+            const dEdge = min11(halfW - abs8(ex - centerEx), (1 - v) * 6.2, v * 7.2);
             const fIn = smoothstep(-0.35, 0.55, dEdge) * smoothstep(0.15, 1.05, ez);
             if (fIn > 0.01) {
               const innerWarm = smoothstep(0.4, 2.3, dEdge) * smoothstep(0.15, 0.85, v);
@@ -1832,15 +3029,15 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         if (coat) {
           col = coat.head(tx, ty, tz);
         } else if (tz > 0.6) {
-          const mx = tx * invRxMask, my = (ty + 0.9) * (1 / 12.2), mz = max6(0, 14.2 - tz) * (1 / 11.6);
-          const rMask = sqrt4(mx * mx + my * my + mz * mz);
+          const mx = tx * invRxMask, my = (ty + 0.9) * (1 / 12.2), mz = max7(0, 14.2 - tz) * (1 / 11.6);
+          const rMask = sqrt6(mx * mx + my * my + mz * mz);
           const fHalo = smoothstep(1.26, 0.84, rMask) * smoothstep(0.6, 3.2, tz);
           if (fHalo > 5e-3) {
             col = blend32(COL_FUR, COL_AIRBRUSH, fHalo * 0.82);
             const fCore = smoothstep(1.06, 0.76, rMask);
             col = blend32(col, COL_MASK, fCore);
-            const sx = tx * invRxSnout, sy = (ty + 1.8) * (1 / 7.6), sz = max6(0, 15.6 - tz) * (1 / 8.5);
-            const rSnout = sqrt4(sx * sx + sy * sy + sz * sz);
+            const sx = tx * invRxSnout, sy = (ty + 1.8) * (1 / 7.6), sz = max7(0, 15.6 - tz) * (1 / 8.5);
+            const rSnout = sqrt6(sx * sx + sy * sy + sz * sz);
             const fDeep = smoothstep(1.15, 0.32, rSnout) * fCore;
             if (fDeep > 0.01) col = blend32(col, COL_MASK_DEEP, fDeep * 0.52);
           }
@@ -1848,7 +3045,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         col = velvet32(col, shade, rim);
         skipVelvet = true;
         if (tz > 2.8) {
-          const ax = abs7(tx);
+          const ax = abs8(tx);
           if (ty < -0.6 && ty > -7.6 && ax > 8 && ax < 19.2) {
             const bx = (ax - 12.8) * (1 / 3.2), by = (ty + 3.7) * (1 / 1.9);
             const dB2 = bx * bx + by * by;
@@ -1861,11 +3058,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           const eye = tx >= 0 ? eyeL : eyeR;
           const u = (tx - eye.ex0) * eye.tanX + (tz - eye.ez0) * eye.tanZ;
           const v = ty - ey0;
-          if (abs7(u) < 4.6 && abs7(v) < 4.6) {
+          if (abs8(u) < 4.6 && abs8(v) < 4.6) {
             if (dizzy > 0.25) {
               const d2 = u * u + v * v;
               if (d2 < 10.24) {
-                const d = sqrt4(d2);
+                const d = sqrt6(d2);
                 const wave = cos5(atan22(v, u) * eyeSide - d * 2.8 + eyePhase);
                 const fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, d);
                 if (fE > 0.02) col = blend32(col, coat?.iris ?? COL_EYE, fE);
@@ -1873,25 +3070,25 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
             } else if (open < 0.3 || happy > 0.72) {
               const dirSign = happy > 0.45 ? 1 : -1;
               const spanW = rEye + 0.3;
-              if (abs7(u) < spanW + aa) {
+              if (abs8(u) < spanW + aa) {
                 const un = clamp(u / spanW, -1, 1);
                 const arcY = dirSign * (0.8 - 1.42 * un * un);
-                const du = max6(0, abs7(u) - spanW), dv = v - arcY;
-                const dArc = sqrt4(du * du + dv * dv);
+                const du = max7(0, abs8(u) - spanW), dv = v - arcY;
+                const dArc = sqrt6(du * du + dv * dv);
                 const fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
                 if (fE > 0.02) col = blend32(col, coat?.iris ?? COL_EYE, fE);
               }
             } else {
               const nu = u * invREye, nv = v * invRyEye;
               const rNorm2 = nu * nu + nv * nv;
-              const rNorm = sqrt4(rNorm2);
+              const rNorm = sqrt6(rNorm2);
               if (coat?.iris) {
                 const iris = smoothstep(1.36 + aaN, 1.36 - aaN, rNorm);
                 col = blend32(col, coat.iris, iris);
               }
               if (rNorm < 1 + aaN * 1.3) {
                 const fE = smoothstep(1 + aaN, 1 - aaN, rNorm);
-                const nzEye = sqrt4(max6(0, 1 - min10(1, rNorm2)));
+                const nzEye = sqrt6(max7(0, 1 - min11(1, rNorm2)));
                 const ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0, 1);
                 const rimDark = smoothstep(0.72, 0.98, rNorm);
                 let eCol = blend32(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1 - rimDark * 0.7));
@@ -1911,27 +3108,27 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
             if (mOpen > 0.12) {
               const my = (ty + 4.1) / (1.8 * mOpen + 0.3);
               const mx = tx * (1 / 2.1);
-              const dM = sqrt4(mx * mx + my * my);
+              const dM = sqrt6(mx * mx + my * my);
               if (dM < 1 + aa * 0.4) {
                 const fM = smoothstep(1 + aa * 0.35, 1 - aa * 0.35, dM);
                 col = blend32(col, COL_PINK, fM);
-                const dRim = abs7(dM - 1);
+                const dRim = abs8(dM - 1);
                 const fR = smoothstep(0.32 + aa * 0.2, 0.32 - aa * 0.2, dRim);
                 col = blend32(col, COL_EYE, fR);
               }
             }
             const dxW = ax - cxW, dyW = ty - cyW;
             if (dyW <= 0.35 && ax < cxW + rW + 0.8) {
-              const mdy = min10(0, dyW);
-              const radW = sqrt4(dxW * dxW + mdy * mdy);
-              const dStroke = abs7(radW - rW);
-              const capEnd = dyW > 0 ? sqrt4((dxW - rW) * (dxW - rW) + dyW * dyW) : 99;
-              const dMouth = dyW <= 0 ? dStroke : min10(capEnd, ax < 0.55 ? sqrt4(ax * ax + dyW * dyW) : 99);
+              const mdy = min11(0, dyW);
+              const radW = sqrt6(dxW * dxW + mdy * mdy);
+              const dStroke = abs8(radW - rW);
+              const capEnd = dyW > 0 ? sqrt6((dxW - rW) * (dxW - rW) + dyW * dyW) : 99;
+              const dMouth = dyW <= 0 ? dStroke : min11(capEnd, ax < 0.55 ? sqrt6(ax * ax + dyW * dyW) : 99);
               const fW = smoothstep(0.58 + aa, 0.58 - aa, dMouth);
               if (fW > 0.02) col = blend32(col, COL_EYE, fW);
             }
             const nx = tx * invNoseX, ny = (ty + 1.55) * (1 / 0.85);
-            const dNose = sqrt4(nx * nx + ny * ny);
+            const dNose = sqrt6(nx * nx + ny * ny);
             const fN = smoothstep(1 + aa * 0.7, 1 - aa * 0.7, dNose);
             if (fN > 0.02) col = blend32(col, coat?.nose ?? COL_EYE, fN);
           }
@@ -1940,7 +3137,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         const legIdx = id - PART_LEG & 3;
         const pc = rig.pawCenters[legIdx];
         const lu = legUp[legIdx];
-        const upDist = id >= PART_TIP ? 0 : max6(0, (qx - pc.x) * lu.x + (qy - pc.y) * lu.y + (qz - pc.z) * lu.z);
+        const upDist = id >= PART_TIP ? 0 : max7(0, (qx - pc.x) * lu.x + (qy - pc.y) * lu.y + (qz - pc.z) * lu.z);
         const sockCore = legIdx < 2 ? mix(4.6, 5, sitS) : mix(4.8, 3.2, sitS);
         const sockFade = legIdx < 2 ? mix(10.8, 10.6, sitS) : mix(11.2, 7.6, sitS);
         const fMid = smoothstep(sockFade, sockCore, upDist);
@@ -1958,7 +3155,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
             const toeC = lx * lx / 1.2 + (lz - 2.9) * (lz - 2.9) / 1.3;
             const toeL = (lx - 2.1) * (lx - 2.1) / 1.1 + (lz - 1.9) * (lz - 1.9) / 1.2;
             const toeR = (lx + 2.1) * (lx + 2.1) / 1.1 + (lz - 1.9) * (lz - 1.9) / 1.2;
-            const dPad = min10(mainP, toeC, toeL, toeR);
+            const dPad = min11(mainP, toeC, toeL, toeR);
             if (dPad < 1.08) {
               const fPad = smoothstep(1.08, 0.82, dPad) * ramp(legSole[legIdx], 0.2, 0.52) * 0.88;
               col = blend32(col, COL_PAD, fPad);
@@ -1979,28 +3176,42 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/animals/cat/geometry.js
-  var { sin: sin5, cos: cos6, sqrt: sqrt5, abs: abs8, max: max7, pow: pow3 } = Math;
+  var { sin: sin5, cos: cos6, sqrt: sqrt7, abs: abs9, max: max8, pow: pow2 } = Math;
   var cheeks = { radius: 8.2, accepts: (id) => id === PART_SKULL };
   function addPlushRound(s, rig, center, r, part) {
     const y = dot3(center, CAM_AXES.up) - rig.pose.root.y;
     if (y < r - 0.3 && part < PART_TAIL) {
       const f = clamp(y / r, 0.28, 1);
-      const rw = r * pow3(f, 0.24);
+      const rw = r * pow2(f, 0.24);
       addOval(s, center, CAM_AXES, rw, r * f, rw, part);
     } else {
       addBall(s, center, r, part);
     }
   }
+  function catmullRom(p0, p1, p2, p3, t) {
+    const t2 = t * t, t3 = t2 * t;
+    const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+    return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), z: f(p0.z, p1.z, p2.z, p3.z) };
+  }
   function buildCatSurface(s, rig, coat) {
     const p = rig.pose;
     const { joints, axes } = rig;
     const stand = rig.stand;
+    const ctrlPts = Array.from({ length: TAIL_BONES + 1 }, (_, b) => joints["tail" + b]);
     for (let i = 0; i <= TAIL_SEGS; i++) {
       const u = i / TAIL_SEGS;
-      const r = mix(2.85, 3.45, pow3(u, 0.65)) * (coat?.tailWidth ?? 1);
-      addBall(s, joints["tail" + i], r, PART_TAIL + i);
+      const f = u * TAIL_BONES;
+      const b = Math.min(TAIL_BONES - 1, f | 0);
+      const t = f - b;
+      const p0 = ctrlPts[Math.max(0, b - 1)];
+      const p1 = ctrlPts[b];
+      const p2 = ctrlPts[Math.min(TAIL_BONES, b + 1)];
+      const p3 = ctrlPts[Math.min(TAIL_BONES, b + 2)];
+      const pt = catmullRom(p0, p1, p2, p3, t);
+      const r = mix(2.85, 3.45, pow2(u, 0.65)) * (coat?.tailWidth ?? 1);
+      addBall(s, pt, r, PART_TAIL + i);
     }
-    const wScale = clamp(pow3(26.5 / rig.spanLen, 0.24), 0.94, 1.14) * (coat?.bodyWidth ?? 1);
+    const wScale = clamp(pow2(26.5 / rig.spanLen, 0.24), 0.94, 1.14) * (coat?.bodyWidth ?? 1);
     const ha = (15.2 + 4.4 * stand) * wScale;
     const waist = (15 + 4.4 * stand + 1.8 * rig.rolled) * wScale;
     const shoulder = (14.4 + 1.4 * stand) * wScale;
@@ -2019,7 +3230,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     for (let i = 1; i < 14; i++) {
       const t = i / 14;
       const c = bez3(joints.chest, neckCtrl, joints.head, t);
-      const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt5(t));
+      const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt7(t));
       addPlushRound(s, rig, c, r, PART_TRUNK);
       bodyBalls.push({ c, r });
     }
@@ -2030,7 +3241,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         addBall(s, add3(scruffBase, axes.root.up, u * 7.5 * scruff), mix(7.6, 4, u) * scruff, PART_TRUNK);
       }
     }
-    const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs8(p.root.roll), 0.6, 0.15);
+    const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs9(p.root.roll), 0.6, 0.15);
     for (const [i, { name, front: isFront }] of limbs.entries()) {
       const slim = isFront ? sitSlim : 1;
       const anchor = isFront ? joints.chest : joints.pelvis;
@@ -2039,7 +3250,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const hinge = joints[name + "Knee"];
       const rThigh = (isFront ? 9.8 + 0.6 * stand : 11.2 + 1.4 * stand) * slim;
       const rElbow = (isFront ? 6.3 : 7.1 + 0.8 * stand) * slim;
-      const steps = max7(14, len3(sub3(b, a)) * 0.85 | 0);
+      const steps = max8(14, len3(sub3(b, a)) * 0.85 | 0);
       for (let j = 0; j <= steps; j++) {
         const t = j / steps;
         const r = mix(mix(rThigh, rElbow, t), mix(rElbow, 4.9 * slim, t), t);
@@ -2047,7 +3258,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
       addOval(s, joints[name + "Toe"], axes[name + "Toe"], 5.1 * slim, 4.5 * slim, 6.5 * slim, PART_TIP + i);
     }
-    const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs8(p.root.roll), 0.6, 0.15);
+    const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs9(p.root.roll), 0.6, 0.15);
     if (sitAmt > 0.02) {
       for (const side of [1, -1]) {
         const hMid = add3(add3(add3(joints.pelvis, axes.root.side, side * 11.4 * sitAmt), CAM_AXES.up, -3.5 * sitAmt), axes.root.nose, 3.5 * sitAmt);
@@ -2082,8 +3293,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       for (let n = 0; n <= 16; n++) {
         const u = n / 16;
         const height = 15.2 * (1 - u) * (coat?.earHeight ?? 1);
-        const fan = 1 - pow3(1 - u, 1.55);
-        const radW = es * (2.2 + 7 * pow3(fan, 0.85));
+        const fan = 1 - pow2(1 - u, 1.55);
+        const radW = es * (2.2 + 7 * pow2(fan, 0.85));
         const lx = 13.4 - fan * 1.3 + height * sin5(splay);
         const ly = 13.4 + height * cos6(splay) * cos6(fold);
         const lz = -0.6 - height * sin5(fold);
@@ -2096,7 +3307,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/engine/gait.js
-  var { sin: sin6, PI: PI5, pow: pow4 } = Math;
+  var { sin: sin6, PI: PI5, pow: pow3 } = Math;
   function walkFoot(q, stride2, duty, liftH) {
     q = frac(q);
     const half = stride2 * duty * 0.5;
@@ -2106,8 +3317,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const w = (q - duty) / (1 - duty);
     const s = stride2 * (1 - duty) * 0.3;
     const z = half * (6 * w * w - 4 * w * w * w - 1) - s * w * (1 - w) * (1 - 2 * w);
-    const y = liftH * pow4(sin6(PI5 * pow4(w, 0.82)), 1.22);
-    const curl = pow4(sin6(PI5 * smoothstep(0, 0.82, w)), 1.4);
+    const y = liftH * pow3(sin6(PI5 * pow3(w, 0.82)), 1.22);
+    const curl = pow3(sin6(PI5 * smoothstep(0, 0.82, w)), 1.4);
     return { z, y, curl, swing: sin6(PI5 * w) };
   }
   function runFoot(q, zFront, zBack, duty, liftH, isFront) {
@@ -2122,13 +3333,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const kick = -sin6(PI5 * smoothstep(0, 0.38, w)) * 3.8;
       const reach = sin6(PI5 * smoothstep(0.55, 1, w)) * 3.4;
       z = mix(zBack, zFront, smoothstep(0.06, 0.94, w)) + kick + reach;
-      y = liftH * pow4(sin6(PI5 * pow4(w, 0.82)), 1.15);
-      curl = pow4(sin6(PI5 * smoothstep(0, 0.72, w)), 1.4);
+      y = liftH * pow3(sin6(PI5 * pow3(w, 0.82)), 1.15);
+      curl = pow3(sin6(PI5 * smoothstep(0, 0.72, w)), 1.4);
     } else {
       const kick = -sin6(PI5 * smoothstep(0, 0.45, w)) * 6.8;
       z = mix(zBack, zFront, smoothstep(0.14, 0.95, w)) + kick;
-      y = liftH * pow4(sin6(PI5 * pow4(w, 0.78)), 1.15);
-      curl = pow4(sin6(PI5 * smoothstep(0.18, 0.82, w)), 1.5);
+      y = liftH * pow3(sin6(PI5 * pow3(w, 0.78)), 1.15);
+      curl = pow3(sin6(PI5 * smoothstep(0.18, 0.82, w)), 1.5);
     }
     return { z, y, curl, stance: 0 };
   }
@@ -2243,7 +3454,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }, ["root.yaw", "root.pitch", "root.roll", "head.yaw", "tail.phase"], "tail");
 
   // src/animals/cat/locomotion.js
-  var { max: max8, pow: pow5 } = Math;
+  var { max: max9, pow: pow4 } = Math;
   var STAND = (spec) => Pose.merge(Pose.make({
     pelvis: { y: 23.2, z: -13.8 },
     chest: { y: 24.6, z: 12.2 },
@@ -2322,8 +3533,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function clipRun(q) {
     const p = STAND();
     const stretch = cosC(q - 0.37);
-    const extAir = pow5(max8(0, cosC(q - 0.36)), 1.5);
-    const gathAir = pow5(max8(0, cosC(q - 0.85)), 1.9);
+    const extAir = pow4(max9(0, cosC(q - 0.36)), 1.5);
+    const gathAir = pow4(max9(0, cosC(q - 0.85)), 1.9);
     const flight = clamp(extAir * 1 + gathAir * 0.45, 0, 1);
     for (const name in RUN_OFF) {
       const isF = name[3] === "F";
@@ -2364,7 +3575,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/animals/cat/rest.js
-  var { sin: sin7, PI: PI6, pow: pow6 } = Math;
+  var { sin: sin7, PI: PI6, pow: pow5 } = Math;
   var SIT_BASE = Pose.make({
     pelvis: { y: 13, z: -5.5 },
     chest: { y: 28.5, z: 3.2 },
@@ -2469,7 +3680,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function addHeadShake(p, q, a, b, cycles) {
     if (q <= a || q >= b) return;
     const w = (q - a) / (b - a);
-    const env = pow6(sin7(PI6 * w), 1.2);
+    const env = pow5(sin7(PI6 * w), 1.2);
     const s0 = sinC(cycles * w), s1 = sinC(cycles * w - 0.16);
     p.head.roll += 16 * DEG * env * s0;
     p.head.yaw += 13 * DEG * env * s0;
@@ -2500,7 +3711,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/animals/cat/interaction.js
-  var { sin: sin8, cos: cos7, abs: abs9, max: max9, PI: PI7 } = Math;
+  var { sin: sin8, cos: cos7, abs: abs10, max: max10, PI: PI7 } = Math;
   var pounceSeq = (() => {
     const crouch = Pose.over(IDLE_0, {
       pelvis: { y: 24.5, z: -14.5 },
@@ -2629,10 +3840,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const p = Pose.clone(IDLE_0);
     const active = hold4(q, 0.05, 0.16, 0.84, 0.96);
     const wave = sinC(q * 4);
-    const left = max9(0, wave), right = max9(0, -wave);
+    const left = max10(0, wave), right = max10(0, -wave);
     p.pelvis.y = 25.5 + 1.8 * active;
-    p.chest.y = 18.5 - 2 * active + 1.4 * abs9(wave);
-    p.head.y = 37.5 - 2.2 * active + 1.2 * abs9(wave);
+    p.chest.y = 18.5 - 2 * active + 1.4 * abs10(wave);
+    p.head.y = 37.5 - 2.2 * active + 1.2 * abs10(wave);
     p.head.z = 21.8;
     p.head.pitch = 10 * DEG * active;
     p.head.roll = 9 * DEG * wave * active;
@@ -2674,7 +3885,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/animals/cat/actions.js
-  var { sin: sin9, cos: cos8, max: max10, PI: PI8, pow: pow7 } = Math;
+  var { sin: sin9, cos: cos8, max: max11, PI: PI8, pow: pow6 } = Math;
   function mirrorPose(p) {
     const m = Pose.clone(p);
     m.earL = Object.assign({}, p.earR);
@@ -2726,7 +3937,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       l.x = ox * cy - oz * sy;
       l.z = oz * cy + ox * sy;
     }
-    p.fx.impactL = q < PAW_HIT ? 0 : pow7(clamp(1 - (q - PAW_HIT) / 0.34), 1.4);
+    p.fx.impactL = q < PAW_HIT ? 0 : pow6(clamp(1 - (q - PAW_HIT) / 0.34), 1.4);
     return p;
   }
   function clipPawRight(q) {
@@ -2743,8 +3954,29 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   })();
   function clipPawBoth(q) {
     const p = pawBothSeq(q);
-    p.fx.impactL = p.fx.impactR = q < PAW_HIT ? 0 : pow7(clamp(1 - (q - PAW_HIT) / 0.34), 1.4);
+    p.fx.impactL = p.fx.impactR = q < PAW_HIT ? 0 : pow6(clamp(1 - (q - PAW_HIT) / 0.34), 1.4);
     return p;
+  }
+  function clipEat(q) {
+    const munch = sin9(q * TAU * 3);
+    const dip = 0.5 - 0.5 * cos8(q * TAU);
+    return Pose.over(IDLE_0, {
+      pelvis: { y: 16.5, z: -13.5 },
+      chest: { y: 15.2 - dip * 0.5, z: 12.5 },
+      head: { y: 18.2 - dip * 1.4 + munch * 0.6, z: 27.2 + dip * 0.8, pitch: (38 + dip * 4 - munch * 2.5) * DEG, roll: sin9(q * TAU) * 1.5 * DEG },
+      earL: { pitch: 12 * DEG, splay: 4 * DEG },
+      earR: { pitch: 12 * DEG, splay: 4 * DEG },
+      legFL: { x: 8.6, y: 0, z: 16.5 },
+      legFR: { x: -8.6, y: 0, z: 16.5 },
+      legBL: { x: 8.8, y: 0, z: -14.5 },
+      legBR: { x: -8.8, y: 0, z: -14.5 },
+      tail: { lift: 22 * DEG, side: sin9(q * TAU) * 8 * DEG, curlSide: sin9(q * TAU) * 10 * DEG },
+      mouth: { open: max11(0, munch) * 0.24 },
+      eyes: { open: 0.78 }
+    });
+  }
+  function clipDrink(q) {
+    return clipEat(q);
   }
   var stretchSeq = (() => {
     const bow2 = Pose.over(IDLE_0, {
@@ -2806,7 +4038,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       l.x = ox * cos8(ang) + oz * sin9(ang);
       l.z = oz * cos8(ang) - ox * sin9(ang);
       l.y += liftH * weight * lift;
-      l.curl = max10(l.curl, 0.8 * weight * curl);
+      l.curl = max11(l.curl, 0.8 * weight * curl);
     }
   }
   function clipPurr360(q) {
@@ -2896,7 +4128,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const p = Pose.clone(ROLL_BASE);
     const ang = TAU * q;
     p.root.pitch = ang;
-    const g = pow7(0.5 + 0.5 * cos8(ang - 130 * DEG), 1.5);
+    const g = pow6(0.5 + 0.5 * cos8(ang - 130 * DEG), 1.5);
     p.earL.pitch = p.earR.pitch = (10 + 55 * g) * DEG;
     p.root.y = 2.2 * g;
     return p;
@@ -2923,7 +4155,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     meow: { label: "喵叫", duration: 1.1, loop: false, frames: 28, pose: clipMeow, next: "idle" },
     purr360: { label: "转圈呼噜", duration: 2.6, loop: false, frames: 40, pose: clipPurr360, next: "idle" },
     spinFall: { label: "转晕仰肚", duration: 3.6, loop: false, frames: 48, pose: clipSpinFall, next: "idle" },
-    roll: { label: "打滚", duration: 0.64, loop: true, frames: 24, pose: clipRoll }
+    roll: { label: "打滚", duration: 0.64, loop: true, frames: 24, pose: clipRoll },
+    drink: { label: "喝水", duration: 1.5, loop: true, frames: 24, pose: clipDrink },
+    eat: { label: "吃粮", duration: 1.4, loop: true, frames: 24, pose: clipEat }
   };
 
   // src/animals/cat/coats.js
@@ -2946,9 +4180,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     leg: (h) => blend32(slate, blue, smoothstep(0, 10, h)),
     tail: (u) => blend32(blue, slate, u)
   };
-  var ragFur = packRGBA(253, 250, 244), ragSaddle = packRGBA(206, 189, 166), ragSaddleMid = packRGBA(184, 165, 142);
-  var ragMask = packRGBA(138, 120, 106), ragDeep = packRGBA(98, 84, 74);
-  var ragEarPink = packRGBA(248, 186, 196), ragBlue = packRGBA(124, 184, 228);
+  var ragFur = packRGBA(253, 250, 244);
+  var ragSaddle = packRGBA(206, 189, 166);
+  var ragSaddleMid = packRGBA(184, 165, 142);
+  var ragMask = packRGBA(138, 120, 106);
+  var ragDeep = packRGBA(98, 84, 74);
+  var ragEarPink = packRGBA(248, 186, 196);
+  var ragBlue = packRGBA(124, 184, 228);
   var ragdoll = {
     bodyWidth: 1.08,
     cheeks: 1.045,
@@ -2969,6 +4207,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const chinWhite = smoothstep(-8, -13.5, y);
       return blend32(hood, ragFur, Math.max(capsule, lowerWhite, chinWhite));
     },
+    // Pure white chest bib, belly & lower flanks; warm light sandy-taupe saddle across the back & mid-sides
     body: (u, h) => {
       const saddle = smoothstep(-4.5, 5.5, h) * smoothstep(0.96, 0.48, u);
       const shade = blend32(ragSaddle, ragSaddleMid, smoothstep(3, 13, h) * 0.6);
@@ -3096,56 +4335,108 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   var personalities = {
     siamese: {
       label: "粘人话痨",
-      talkative: 0.9, playful: 0.66, lazy: 0.36,
-      ballDrive: 0.68, ballDecay: 0.085, ballThreshold: 0.25,
-      idleMin: 3.2, idleMax: 6.4
+      talkative: 0.9,
+      playful: 0.66,
+      lazy: 0.36,
+      rollChance: 0.04,
+      ballDrive: 0.68,
+      ballDecay: 0.085,
+      ballThreshold: 0.25,
+      idleMin: 3.2,
+      idleMax: 6.4
     },
     british: {
       label: "佛系稳重",
-      talkative: 0.24, playful: 0.28, lazy: 0.86,
-      ballDrive: 0.36, ballDecay: 0.16, ballThreshold: 0.36,
-      idleMin: 6, idleMax: 10.5
+      talkative: 0.24,
+      playful: 0.28,
+      lazy: 0.86,
+      rollChance: 0.02,
+      ballDrive: 0.36,
+      ballDecay: 0.16,
+      ballThreshold: 0.36,
+      idleMin: 6,
+      idleMax: 10.5
     },
     silver: {
       label: "活力运动",
-      talkative: 0.44, playful: 0.88, lazy: 0.28,
-      ballDrive: 0.9, ballDecay: 0.055, ballThreshold: 0.2,
-      idleMin: 3, idleMax: 5.8
+      talkative: 0.44,
+      playful: 0.88,
+      lazy: 0.28,
+      rollChance: 0.05,
+      ballDrive: 0.9,
+      ballDecay: 0.055,
+      ballThreshold: 0.2,
+      idleMin: 3,
+      idleMax: 5.8
     },
     ragdoll: {
       label: "温柔粘人",
-      talkative: 0.56, playful: 0.4, lazy: 0.72,
-      ballDrive: 0.44, ballDecay: 0.135, ballThreshold: 0.33,
-      idleMin: 5, idleMax: 8.8
+      talkative: 0.56,
+      playful: 0.4,
+      lazy: 0.72,
+      rollChance: 0.03,
+      ballDrive: 0.44,
+      ballDecay: 0.135,
+      ballThreshold: 0.33,
+      idleMin: 5,
+      idleMax: 8.8
     },
     ginger: {
       label: "慵懒干饭",
-      talkative: 0.52, playful: 0.44, lazy: 0.82,
-      ballDrive: 0.48, ballDecay: 0.14, ballThreshold: 0.34,
-      idleMin: 5.2, idleMax: 9
+      talkative: 0.52,
+      playful: 0.44,
+      lazy: 0.82,
+      rollChance: 0.05,
+      ballDrive: 0.48,
+      ballDecay: 0.14,
+      ballThreshold: 0.34,
+      idleMin: 5.2,
+      idleMax: 9
     },
     tuxedo: {
       label: "神经质戏精",
-      talkative: 0.82, playful: 0.95, lazy: 0.22,
-      ballDrive: 0.92, ballDecay: 0.06, ballThreshold: 0.18,
-      idleMin: 2.4, idleMax: 5
+      talkative: 0.82,
+      playful: 0.95,
+      lazy: 0.22,
+      rollChance: 0.16,
+      ballDrive: 0.92,
+      ballDecay: 0.06,
+      ballThreshold: 0.18,
+      idleMin: 2.4,
+      idleMax: 5
     },
     golden: {
       label: "甜美温和",
-      talkative: 0.6, playful: 0.58, lazy: 0.52,
-      ballDrive: 0.58, ballDecay: 0.1, ballThreshold: 0.28,
-      idleMin: 4.2, idleMax: 7.6
+      talkative: 0.6,
+      playful: 0.58,
+      lazy: 0.52,
+      rollChance: 0.04,
+      ballDrive: 0.58,
+      ballDecay: 0.1,
+      ballThreshold: 0.28,
+      idleMin: 4.2,
+      idleMax: 7.6
     },
     lihua: {
       label: "敏锐猎手",
-      talkative: 0.26, playful: 0.92, lazy: 0.24,
-      ballDrive: 0.95, ballDecay: 0.048, ballThreshold: 0.16,
-      idleMin: 2.8, idleMax: 5.6
+      talkative: 0.26,
+      playful: 0.92,
+      lazy: 0.24,
+      rollChance: 0.03,
+      ballDrive: 0.95,
+      ballDecay: 0.048,
+      ballThreshold: 0.16,
+      idleMin: 2.8,
+      idleMax: 5.6
     }
   };
 
   // src/animals/cat/index.js
   function cat(id, label, coat) {
+    const tailCols = new Uint32Array(TAIL_SEGS + 1);
+    for (let i = 0; i <= TAIL_SEGS; i++) {
+      tailCols[i] = coat ? coat.tail(i / TAIL_SEGS) : blend32(COL_TAIL_ROOT, COL_POINT, smoothstep(0, 0.52, i / TAIL_SEGS));
+    }
     return Object.assign(defineAnimal({
       id,
       label,
@@ -3156,7 +4447,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         build: (surface, rig) => buildCatSurface(surface, rig, coat),
         material: fur(coat),
         shadow: drawGroundShadow,
-        effects: drawFX
+        effects: drawFX,
+        gpuSpec: { kind: "cat", variant: CAT_COAT_IDS[id] ?? 0, tailCols }
       }
     }), { personality: personalities[id] });
   }
@@ -3173,16 +4465,45 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   ];
 
   // src/animals/cat/dynamics.js
-  var { cos: cos9, abs: abs10, min: min11, max: max11 } = Math;
+  var { sin: sin10, cos: cos9, abs: abs11, min: min12, max: max12 } = Math;
   function updateDynamics(cat2, dt, { random, scale, moved, prevSpeed, maxWalk, maxTurn, yawErr, isSwiping, target, heading, isSleeping }) {
-    const decel = max11(0, (prevSpeed - cat2.speed) / max11(dt, 1e-3));
+    const decel = max12(0, (prevSpeed - cat2.speed) / max12(dt, 1e-3));
     cat2.brakeTilt = mix(cat2.brakeTilt, clamp(decel / (1850 * scale), 0, 1), follow(12, dt));
     cat2.bankRoll = mix(cat2.bankRoll, clamp(cat2.turnRate / maxTurn, -1, 1), follow(10, dt));
-    const wantLead = clamp(yawErr * 0.45 + cat2.turnRate * 0.04, -0.52, 0.52) * ramp(abs10(cat2.turnRate) + abs10(yawErr) * 2, 0.25, 1.8);
+    const wantLead = clamp(yawErr * 0.45 + cat2.turnRate * 0.04, -0.52, 0.52) * ramp(abs11(cat2.turnRate) + abs11(yawErr) * 2, 0.25, 1.8);
     cat2.turnLead = mix(cat2.turnLead, wantLead, follow(14, dt));
-    cat2.tailTorque += ((cat2.turnRate * 0.075 - cat2.tailSpring) * 180 - cat2.tailTorque * 16) * dt;
-    cat2.tailSpring = clamp(cat2.tailSpring + cat2.tailTorque * dt, -0.75, 0.75);
-    const accelImp = clamp((cat2.speed - cat2.prevSpeed) / max11(8e-3, dt) * 35e-5, -0.25, 0.25) + (isSwiping && cat2.clipTime < 0.05 ? 0.22 : 0);
+    cat2.tailTime = (cat2.tailTime || 0) + dt;
+    const accel = (cat2.speed - cat2.prevSpeed) / max12(8e-3, dt);
+    const accelNorm = clamp(accel / (1400 * max12(0.4, scale)), -1, 1);
+    const speedRatio = clamp(cat2.speed / max12(1, maxWalk * 2), 0, 1);
+    const gaitBounce = speedRatio * sin10(cat2.gaitPhase * 2 * TAU) * (0.14 + 0.16 * cat2.gaitMix);
+    const swipeKick = isSwiping && cat2.clipTime < 0.08 ? 0.28 : 0;
+    const calmLife = isSleeping ? 0 : 0.045 + 0.04 * (cat2.personality?.playful ?? 0.5);
+    const idleWave = calmLife * (sin10(cat2.tailTime * 2.15) + 0.45 * sin10(cat2.tailTime * 3.7 + 1.1));
+    const baseSideDrive = -cat2.turnRate * 0.095 + cat2.bankRoll * 0.12;
+    const baseUpDrive = -accelNorm * 0.26 + cat2.brakeTilt * 0.24 + gaitBounce + swipeKick;
+    const sideArr = cat2.tailChainSide;
+    const sideVel = cat2.tailChainSideVel;
+    const upArr = cat2.tailChainUp;
+    const upVel = cat2.tailChainUpVel;
+    const subSteps = dt > 0.025 ? 2 : 1;
+    const h = dt / subSteps;
+    for (let s = 0; s < subSteps; s++) {
+      for (let b = 0; b < TAIL_BONES; b++) {
+        const fracB = b / max12(1, TAIL_BONES - 1);
+        const k = mix(205, 72, fracB);
+        const c = mix(14.5, 5, fracB);
+        const tipSway = fracB * fracB * idleWave;
+        const targetSide = b === 0 ? baseSideDrive : sideArr[b - 1] * 1.1 + tipSway;
+        const targetUp = b === 0 ? baseUpDrive : upArr[b - 1] * 1.06 + fracB * 0.03 * sin10(cat2.tailTime * 1.6);
+        sideVel[b] += ((targetSide - sideArr[b]) * k - sideVel[b] * c) * h;
+        sideArr[b] = clamp(sideArr[b] + sideVel[b] * h, -0.58, 0.58);
+        upVel[b] += ((targetUp - upArr[b]) * k - upVel[b] * c) * h;
+        upArr[b] = clamp(upArr[b] + upVel[b] * h, -0.42, 0.42);
+      }
+    }
+    cat2.tailSpring = clamp(-sideArr[1] * 1.4, -0.75, 0.75);
+    const accelImp = clamp(accel * 35e-5, -0.25, 0.25) + (isSwiping && cat2.clipTime < 0.05 ? 0.22 : 0);
     cat2.prevSpeed = cat2.speed;
     cat2.earVel += (-cat2.earSpring * 220 - cat2.earVel * 15 + accelImp * 38) * dt;
     cat2.earSpring = clamp(cat2.earSpring + cat2.earVel * dt, -0.32, 0.32);
@@ -3213,9 +4534,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const targetMix = smoothstep(maxWalk * 0.85, maxWalk * 2.1, cat2.speed);
     cat2.gaitMix = mix(cat2.gaitMix, targetMix, follow(targetMix > cat2.gaitMix ? 7 : 6, dt));
     const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat2.gaitMix) * scale * (1 - 0.22 * cos9(cat2.yaw) ** 2);
-    if (moved > 0.01) cat2.gaitPhase = frac(cat2.gaitPhase + moved / max11(10, stridePx));
-    const ax = clamp((cat2.travelVx - cat2.prevVx) / max11(0.016, dt), -2400, 2400);
-    const az = clamp((cat2.travelVz - cat2.prevVz) / max11(0.016, dt), -2400, 2400);
+    if (moved > 0.01) cat2.gaitPhase = frac(cat2.gaitPhase + moved / max12(10, stridePx));
+    const ax = clamp((cat2.travelVx - cat2.prevVx) / max12(0.016, dt), -2400, 2400);
+    const az = clamp((cat2.travelVz - cat2.prevVz) / max12(0.016, dt), -2400, 2400);
     cat2.prevVx = cat2.travelVx;
     cat2.prevVz = cat2.travelVz;
     if (cat2.grabbed || cat2.lift > 0.5) {
@@ -3247,12 +4568,15 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       p.head.pitch += cat2.brakeTilt * 7 * DEG;
       p.legFL.z += cat2.brakeTilt * 3.5;
       p.legFR.z += cat2.brakeTilt * 3.5;
-      p.tail.lift += cat2.brakeTilt * 14 * DEG;
-      p.tail.side -= cat2.tailSpring * 0.85;
-      p.tail.curlSide -= cat2.tailSpring * 1.45;
+      p.tail.lift += cat2.brakeTilt * 10 * DEG;
+    }
+    const tailFlexScale = cat2.clip === "sleep" || cat2.clip === "lieDown" || cat2.clip === "spinFall" ? 0 : cat2.clip === "roll" || cat2.clip === "stretch" ? 0.35 : cat2.clip === "sit" || cat2.clip === "pet" ? 0.65 : 1;
+    if (tailFlexScale > 0 && cat2.tailChainSide) {
+      p.tail.flexSide = cat2.tailChainSide.map((v) => v * tailFlexScale);
+      p.tail.flexUp = cat2.tailChainUp.map((v) => v * tailFlexScale);
     }
     const quietIdle = cat2.clip === "idle" && cat2.blend >= 0.99 && !cat2.following && !cat2.grabbed && cat2.lift <= 0.5 && cat2.speed < 2 * scale;
-    const invScale = 1 / max11(0.35, scale);
+    const invScale = 1 / max12(0.35, scale);
     footwork.plant(
       p,
       cat2.x * invScale,
@@ -3266,7 +4590,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     );
     if (cat2.lift > 0.01) {
       const air = smoothstep(0, 18, cat2.lift);
-      const cy = Math.cos(cat2.yaw), sy = Math.sin(cat2.yaw);
+      const cy = cos9(cat2.yaw), sy = sin10(cat2.yaw);
       const swFwd = cat2.swingX * sy + cat2.swingZ * cy;
       const swSide = cat2.swingX * cy - cat2.swingZ * sy;
       const tailSide = cat2.tailSwingX * cy - cat2.swingZ * sy;
@@ -3318,10 +4642,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         }
       }
       if (cat2.clip !== "pet" && cat2.meowTime < 0 && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat2.blinkTimer >= cat2.nextBlink) {
-        const bu = clamp((cat2.blinkTimer - cat2.nextBlink) / max11(0.08, cat2.blinkDur));
-        const dip = cat2.blinkKind === 1 ? max11(bump(bu, 0.24, 0.22), bump(bu, 0.76, 0.22)) : cat2.blinkKind === 2 ? hold4(bu, 0, 0.35, 0.65, 1) : bump(bu, 0.48, 0.48);
-        p.eyes.open = min11(p.eyes.open, 1 - 0.95 * dip);
-        if (cat2.blinkKind === 2) p.eyes.happy = max11(p.eyes.happy, 0.45 * dip);
+        const bu = clamp((cat2.blinkTimer - cat2.nextBlink) / max12(0.08, cat2.blinkDur));
+        const dip = cat2.blinkKind === 1 ? max12(bump(bu, 0.24, 0.22), bump(bu, 0.76, 0.22)) : cat2.blinkKind === 2 ? hold4(bu, 0, 0.35, 0.65, 1) : bump(bu, 0.48, 0.48);
+        p.eyes.open = min12(p.eyes.open, 1 - 0.95 * dip);
+        if (cat2.blinkKind === 2) p.eyes.happy = max12(p.eyes.happy, 0.45 * dip);
       }
       if (cat2.meowTime >= 0 && cat2.clip !== "meow") {
         const q = clamp(cat2.meowTime / 1.1);
@@ -3333,10 +4657,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         p.earL.splay += 10 * DEG * call;
         p.earR.splay += 10 * DEG * call;
         p.eyes.open = mix(p.eyes.open, 0.2, call);
-        p.eyes.happy = max11(p.eyes.happy, 0.9 * call);
-        p.mouth.open = max11(p.mouth.open, 0.9 * call);
-        p.mouth.blush = max11(p.mouth.blush, 0.5 * call);
-        p.fx.meow = max11(p.fx.meow, win(q, 0.22, 0.78, 0.1));
+        p.eyes.happy = max12(p.eyes.happy, 0.9 * call);
+        p.mouth.open = max12(p.mouth.open, 0.9 * call);
+        p.mouth.blush = max12(p.mouth.blush, 0.5 * call);
+        p.fx.meow = max12(p.fx.meow, win(q, 0.22, 0.78, 0.1));
         p.fx.phase = q;
       }
     }
@@ -3344,14 +4668,14 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/engine/motion.js
-  var { sin: sin10, cos: cos10, sqrt: sqrt6, abs: abs11, min: min12, max: max12 } = Math;
+  var { sin: sin11, cos: cos10, sqrt: sqrt8, abs: abs12, min: min13, max: max13 } = Math;
   function steer(actor, dt, config, input) {
     const { heading, canMove, aim, dist, stopDist, scale, speedFactor, bounds, externalMotion } = input;
     const { maxTurn, walk, run: run2, accelerate, brake, decelerate, near, far } = config;
     let wantedYaw = actor.yaw;
     if (canMove && (actor.following || aim)) wantedYaw = heading;
     const yawErr = wrapAngle(wantedYaw - actor.yaw);
-    const turnActive = canMove && (actor.following || aim && abs11(yawErr) > 6 * DEG);
+    const turnActive = canMove && (actor.following || aim && abs12(yawErr) > 6 * DEG);
     const desiredTurn = turnActive ? clamp(yawErr * 7.2, -maxTurn, maxTurn) : 0;
     actor.turnRate = mix(actor.turnRate, desiredTurn, follow(14, dt));
     actor.yaw = wrapAngle(actor.yaw + actor.turnRate * dt);
@@ -3359,17 +4683,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const maxRun = run2 * scale * speedFactor;
     const runFactor = smoothstep(near * scale, far * scale, dist);
     const speedCap = mix(maxWalk, maxRun, runFactor);
-    const gap = max12(0, dist - stopDist);
-    const brakeLimit = sqrt6(2 * brake * scale * gap);
-    const align = max12(0, cos10(yawErr));
-    const wantedSpeed = canMove && actor.following ? min12(speedCap, brakeLimit) * align : 0;
+    const gap = max13(0, dist - stopDist);
+    const brakeLimit = sqrt8(2 * brake * scale * gap);
+    const align = max13(0, cos10(yawErr));
+    const wantedSpeed = canMove && actor.following ? min13(speedCap, brakeLimit) * align : 0;
     const prevSpeed = actor.speed;
     const accel = wantedSpeed > actor.speed ? accelerate * scale : decelerate * scale;
     actor.speed += clamp(wantedSpeed - actor.speed, -accel * dt, accel * dt);
     if (actor.speed < 1.5) actor.speed = 0;
     if (!externalMotion) {
       const stepDist = actor.speed * dt;
-      const nextPos = bounds(actor.x + sin10(actor.yaw) * stepDist, actor.y + cos10(actor.yaw) * stepDist);
+      const nextPos = bounds(actor.x + sin11(actor.yaw) * stepDist, actor.y + cos10(actor.yaw) * stepDist);
       actor.x = nextPos.x;
       actor.y = nextPos.y;
     }
@@ -3377,7 +4701,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/toys/ball.js
-  var { sin: sin11, cos: cos11, abs: abs12, min: min13, max: max13, hypot: hypot7 } = Math;
+  var { sin: sin12, cos: cos11, abs: abs13, min: min14, max: max14, hypot: hypot6 } = Math;
   var DRAG = 1.12;
   var ballTravel = (seconds) => (1 - Math.exp(-DRAG * seconds)) / DRAG;
   function createBall() {
@@ -3385,13 +4709,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
   function updateBall(toy2, world2, dt) {
     const { width, topY, bottomY, scale, simTime, dragId } = world2;
-    const bScale = min13(1.08, scale * 0.86);
+    const bScale = min14(1.08, scale * 0.86);
     if (dragId === null) {
       toy2.x += toy2.vx * dt;
       toy2.y += toy2.vy * dt;
-      const spd = hypot7(toy2.vx, toy2.vy);
-      const spinDir = abs12(toy2.vx) > 4 ? Math.sign(toy2.vx) : toy2.vy >= 0 ? 1 : -1;
-      toy2.spin += spinDir * spd * dt / max13(10, 22 * bScale);
+      const spd = hypot6(toy2.vx, toy2.vy);
+      const spinDir = abs13(toy2.vx) > 4 ? Math.sign(toy2.vx) : toy2.vy >= 0 ? 1 : -1;
+      toy2.spin += spinDir * spd * dt / max14(10, 22 * bScale);
       const damp = Math.exp(-DRAG * dt);
       toy2.vx *= damp;
       toy2.vy *= damp;
@@ -3399,27 +4723,27 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         toy2.vx = 0;
         toy2.vy = 0;
       }
-      const m = min13(width / 3, 96 * scale);
+      const m = min14(width / 3, 96 * scale);
       const minY = topY;
       let bounced = false;
       if (toy2.x < m) {
         toy2.x = m;
-        toy2.vx = abs12(toy2.vx) * 0.78;
+        toy2.vx = abs13(toy2.vx) * 0.78;
         bounced = true;
       }
       if (toy2.x > width - m) {
         toy2.x = width - m;
-        toy2.vx = -abs12(toy2.vx) * 0.78;
+        toy2.vx = -abs13(toy2.vx) * 0.78;
         bounced = true;
       }
       if (toy2.y < minY) {
         toy2.y = minY;
-        toy2.vy = abs12(toy2.vy) * 0.78;
+        toy2.vy = abs13(toy2.vy) * 0.78;
         bounced = true;
       }
       if (toy2.y > bottomY) {
         toy2.y = bottomY;
-        toy2.vy = -abs12(toy2.vy) * 0.78;
+        toy2.vy = -abs13(toy2.vy) * 0.78;
         bounced = true;
       }
       if (bounced && spd > 140) world2.ripple = { x: toy2.x, y: toy2.y, t: simTime };
@@ -3428,19 +4752,19 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   function hitBall(toy2, world2, actor, power, random = Math.random) {
     const { width, scale, topY, bottomY, simTime } = world2;
     let ax = toy2.x - actor.x, ay = toy2.y - actor.y;
-    const al = hypot7(ax, ay);
+    const al = hypot6(ax, ay);
     if (al < 1) {
-      ax = sin11(actor.yaw);
+      ax = sin12(actor.yaw);
       ay = cos11(actor.yaw);
     } else {
       ax /= al;
       ay /= al;
     }
     const jitter = (random() - 0.5) * 44 * DEG;
-    const cj = cos11(jitter), sj = sin11(jitter);
+    const cj = cos11(jitter), sj = sin12(jitter);
     let vx = ax * cj - ay * sj;
     let vy = ax * sj + ay * cj;
-    const edgeX = min13(width / 3, 130 * scale);
+    const edgeX = min14(width / 3, 130 * scale);
     if (toy2.x < edgeX && vx < -0.35 || toy2.x > width - edgeX && vx > 0.35) {
       const ty = toy2.y > (topY + bottomY) * 0.5 ? -1 : 1;
       vx = (toy2.x < edgeX ? 1 : -1) * 0.25 + ax * 0.25;
@@ -3450,8 +4774,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       vx = ax * 0.8 + vx * 0.2;
       vy = ay * 0.8 + vy * 0.2;
     }
-    const vl = hypot7(vx, vy) || 1;
-    const baseSpd = min13(500, width * 0.8) * power;
+    const vl = hypot6(vx, vy) || 1;
+    const baseSpd = min14(500, width * 0.8) * power;
     toy2.vx = vx / vl * baseSpd;
     toy2.vy = vy / vl * baseSpd * 0.72;
     world2.ripple = { x: toy2.x, y: toy2.y, t: simTime };
@@ -3461,8 +4785,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const nx = clamp(x, scale * 46, width - scale * 46);
     const ny = clamp(y, topY, bottomY);
     const dx = nx - toy2.x, dy = ny - toy2.y;
-    const bScale = min13(1.08, scale * 0.86);
-    toy2.spin += dx / max13(10, 26 * bScale);
+    const bScale = min14(1.08, scale * 0.86);
+    toy2.spin += dx / max14(10, 26 * bScale);
     toy2.x = nx;
     toy2.y = ny;
     toy2.vx = dx * 28;
@@ -3475,10 +4799,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     toy2.vx = toy2.vy = 0;
     if (trail.length >= 2) {
       const first = trail[0], last = trail[trail.length - 1];
-      const dt = max13(0.012, (last.t - first.t) / 1e3);
+      const dt = max14(0.012, (last.t - first.t) / 1e3);
       let vx = (last.x - first.x) / dt;
       let vy = (last.y - first.y) / dt;
-      const spd = hypot7(vx, vy);
+      const spd = hypot6(vx, vy);
       const maxThrow = 1280;
       if (spd > maxThrow) {
         vx = vx / spd * maxThrow;
@@ -3491,7 +4815,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/animals/cat/behavior.js
-  var { sin: sin12, cos: cos12, abs: abs13, min: min14, max: max14, hypot: hypot8, atan2: atan23 } = Math;
+  var { sin: sin13, cos: cos12, abs: abs14, min: min15, max: max15, hypot: hypot7, atan2: atan23 } = Math;
   var motion = {
     maxTurn: 540 * DEG,
     walk: 110,
@@ -3540,6 +4864,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       turnLead: 0,
       tailSpring: 0,
       tailTorque: 0,
+      tailTime: 0,
+      tailChainSide: Array(TAIL_BONES).fill(0),
+      tailChainSideVel: Array(TAIL_BONES).fill(0),
+      tailChainUp: Array(TAIL_BONES).fill(0),
+      tailChainUpVel: Array(TAIL_BONES).fill(0),
       earSpring: 0,
       earVel: 0,
       blinkTimer: 0,
@@ -3568,6 +4897,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       homeY: 0,
       autoStretch: false,
       autoStretchTimer: 0,
+      autoRoll: false,
+      autoRollTimer: 0,
       autoReturnClip: null,
       justWoke: false,
       meowTime: -1,
@@ -3597,11 +4928,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       cat2.ballInterest = clamp(mix(cat2.ballInterest, personality.ballDrive * 0.78, 0.5), 0, 1);
     }
     function placeGrab(x, y) {
-      const { scale, bounds } = world2;
-      const sc = max14(0.4, scale);
+      const { scale, topY, bottomY, bounds } = world2;
+      const sc = max15(0.4, scale);
       const neckY = 41 * sc * 0.927;
-      const neckX = sin12(cat2.yaw) * 9 * sc;
-      const desiredY = y + neckY + 38 * sc * 0.927;
+      const neckX = sin13(cat2.yaw) * 9 * sc;
+      const defaultLift = 38;
+      const desiredY = y + neckY + defaultLift * sc * 0.927;
       const p = bounds(x - neckX, desiredY);
       cat2.x = p.x;
       cat2.y = p.y;
@@ -3615,6 +4947,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       cat2.autoPlay = false;
       cat2.returning = false;
       cat2.autoStretch = false;
+      cat2.autoRoll = false;
       cat2.autoReturnClip = null;
       cat2.pounce = null;
       cat2.pendingHit = null;
@@ -3658,16 +4991,19 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       cat2.autoPlay = false;
       cat2.returning = false;
       cat2.autoStretch = false;
+      cat2.autoRoll = false;
       cat2.autoReturnClip = null;
       if (id === "sit") transitionTo("sit", 0.22);
-      else if (id === "paw") transitionTo(sin12(cat2.yaw) >= 0 ? "pawLeft" : "pawRight", 0.1);
+      else if (id === "paw") transitionTo(sin13(cat2.yaw) >= 0 ? "pawLeft" : "pawRight", 0.1);
       else if (id === "roll") transitionTo("roll", 0.18);
       else if (id === "stretch") transitionTo("stretch", 0.22);
       else if (id === "sleep") transitionTo("lieDown", 0.24);
+      else if (id === "drink") transitionTo("drink", 0.22);
+      else if (id === "eat") transitionTo("eat", 0.22);
       else if (id === "tennis") {
         cat2.ballInterest = 1;
         cat2.nextBallHit = simTime;
-        if (abs13(toy2.vx) < 20) toy2.vx = toy2.x > cat2.x ? -95 : 95;
+        if (abs14(toy2.vx) < 20) toy2.vx = toy2.x > cat2.x ? -95 : 95;
       } else if (id === "follow") {
         cat2.nextIdleAct = mix(personality.idleMin, personality.idleMax, random());
         if (cat2.clip === "sleep" || cat2.clip === "lieDown") transitionTo("wake", 0.18);
@@ -3676,7 +5012,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     function update(dt) {
       const { width, scale, topY, bottomY, pointer, rawCursor, dragId, toy: toy2, simTime, bounds } = world2;
-      cat2.quirkCooldown = max14(0, cat2.quirkCooldown - dt);
+      cat2.quirkCooldown = max15(0, cat2.quirkCooldown - dt);
       if (cat2.meowTime >= 0) {
         cat2.meowTime += dt;
         if (cat2.meowTime >= animal.clips.meow.duration) cat2.meowTime = -1;
@@ -3684,12 +5020,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (cat2.grabbed) {
         player.advance(dt);
         cat2.lift = mix(cat2.lift, cat2.liftTarget, follow(16, dt));
-        const invScale2 = 1 / max14(0.35, scale);
-        cat2.travelVx = (cat2.x - (cat2._gx ?? cat2.x)) * invScale2 / max14(8e-3, dt);
-        cat2.travelVz = (cat2.y - (cat2._gy ?? cat2.y)) * invScale2 / max14(8e-3, dt);
+        const invScale2 = 1 / max15(0.35, scale);
+        cat2.travelVx = (cat2.x - (cat2._gx ?? cat2.x)) * invScale2 / max15(8e-3, dt);
+        cat2.travelVz = (cat2.y - (cat2._gy ?? cat2.y)) * invScale2 / max15(8e-3, dt);
         cat2._gx = cat2.x;
         cat2._gy = cat2.y;
-        const dragSpeed = hypot8(cat2.travelVx, cat2.travelVz);
+        const dragSpeed = hypot7(cat2.travelVx, cat2.travelVz);
         if (dragSpeed > 35) {
           const err = wrapAngle(atan23(cat2.travelVx, cat2.travelVz) - cat2.yaw);
           const gain = clamp(dragSpeed / 260, 0.35, 1.8);
@@ -3705,8 +5041,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           if (cat2.meowTime < 0 && random() < 0.35 + personality.talkative * 0.45) cat2.meowTime = 0;
         }
         updateDynamics(cat2, dt, {
-          prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
-          random, scale, moved: 0, isSwiping: false, target: null, heading: cat2.yaw, isSleeping: false
+          prevSpeed: 0,
+          maxWalk: motion.walk,
+          maxTurn: motion.maxTurn,
+          yawErr: 0,
+          random,
+          scale,
+          moved: 0,
+          isSwiping: false,
+          target: null,
+          heading: cat2.yaw,
+          isSleeping: false
         });
         return;
       }
@@ -3715,7 +5060,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (cat2.lift > 0) {
         player.advance(dt);
         cat2.liftVel -= 880 * dt;
-        cat2.lift = max14(0, cat2.lift + cat2.liftVel * dt);
+        cat2.lift = max15(0, cat2.lift + cat2.liftVel * dt);
         const nextP = bounds(cat2.x + cat2.throwVx * scale * dt, cat2.y + cat2.throwVz * scale * dt);
         cat2.x = nextP.x;
         cat2.y = nextP.y;
@@ -3733,25 +5078,34 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           cat2.restTime = 0;
         }
         updateDynamics(cat2, dt, {
-          prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
-          random, scale, moved: 0, isSwiping: false, target: null, heading: cat2.yaw, isSleeping: false
+          prevSpeed: 0,
+          maxWalk: motion.walk,
+          maxTurn: motion.maxTurn,
+          yawErr: 0,
+          random,
+          scale,
+          moved: 0,
+          isSwiping: false,
+          target: null,
+          heading: cat2.yaw,
+          isSleeping: false
         });
         return;
       }
       player.advance(dt);
       const curDef = animal.clips[cat2.clip];
-      const hoverX = (rawCursor.x - cat2.x) / max14(0.4, scale);
-      const hoverY = (rawCursor.y - (cat2.y - 32 * scale)) / max14(0.4, scale);
+      const hoverX = (rawCursor.x - cat2.x) / max15(0.4, scale);
+      const hoverY = (rawCursor.y - (cat2.y - 32 * scale)) / max15(0.4, scale);
       const inPetZone = hoverX * hoverX / (44 * 44) + hoverY * hoverY / (38 * 38) <= 1;
       const inPetExit = hoverX * hoverX / (58 * 58) + hoverY * hoverY / (50 * 50) <= 1;
       const canPet = (cat2.mode === "follow" || cat2.mode === "sit") && dragId === null && cat2.clip !== "pounce" && cat2.clip !== "wake" && cat2.clip !== "roll";
       const stroking = canPet && (cat2.clip === "pet" ? inPetExit : inPetZone) && rawCursor.speed >= 15 && rawCursor.speed <= 520;
       rawCursor.speed *= Math.exp(-8 * dt);
       if (stroking) {
-        cat2.petCharge = min14(1.5, cat2.petCharge + dt * 3.4);
+        cat2.petCharge = min15(1.5, cat2.petCharge + dt * 3.4);
         cat2.petLean = mix(cat2.petLean, clamp(hoverX / 22, -1, 1), follow(8, dt));
       } else {
-        cat2.petCharge = max14(0, cat2.petCharge - dt * (cat2.clip === "pet" && inPetExit ? 0.8 : 2.6));
+        cat2.petCharge = max15(0, cat2.petCharge - dt * (cat2.clip === "pet" && inPetExit ? 0.8 : 2.6));
       }
       if (cat2.clip !== "pet" && cat2.petCharge >= 0.62 && canPet) {
         cat2.petWasSitting = cat2.clip === "sit" || cat2.clip === "sleep" || cat2.clip === "lieDown";
@@ -3771,8 +5125,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           if (cat2.clip === "stretch") transitionTo(back, 0.24);
         }
       }
+      if (cat2.autoRoll) {
+        cat2.autoRollTimer -= dt;
+        if (cat2.clip !== "roll" || cat2.autoRollTimer <= 0) {
+          const back = cat2.autoReturnClip || "idle";
+          cat2.autoRoll = false;
+          cat2.autoReturnClip = null;
+          if (cat2.clip === "roll") transitionTo(back, 0.24);
+        }
+      }
       const playingBall = cat2.mode === "tennis" || cat2.autoPlay;
-      const chasing = (cat2.mode === "follow" || playingBall) && !isPetting && !cat2.autoStretch;
+      const chasing = (cat2.mode === "follow" || playingBall) && !isPetting && !cat2.autoStretch && !cat2.autoRoll;
       const ballGroundX = toy2.x;
       const ballGroundY = toy2.y + 17 * scale;
       const target = playingBall ? { x: ballGroundX, y: ballGroundY } : cat2.returning ? { x: cat2.homeX, y: cat2.homeY } : pointer;
@@ -3780,16 +5143,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (target) {
         dx = target.x - cat2.x;
         dy = target.y - cat2.y;
-        dist = hypot8(dx, dy);
+        dist = hypot7(dx, dy);
         heading = atan23(dx, dy);
       }
-      const dirY = abs13(cos12(heading));
-      const stopDist = playingBall ? scale * mix(42, 28, dirY * dirY) : scale * 44;
-      const startDist = stopDist + scale * (playingBall ? 14 : 18);
-      if (chasing && target && !(cat2.mode === "follow" && !cat2.autoPlay && !cat2.returning && inPetZone && cat2.speed < 15)) {
+      const dirY = abs14(cos12(heading));
+      const direct = Boolean(world2.directMove) && !playingBall && !cat2.returning;
+      const stopDist = playingBall ? scale * mix(42, 28, dirY * dirY) : direct ? scale * 8 : scale * 44;
+      const startDist = stopDist + scale * (playingBall ? 14 : direct ? 4 : 18);
+      if (chasing && target && (direct || !(cat2.mode === "follow" && !cat2.autoPlay && !cat2.returning && inPetZone && cat2.speed < 15))) {
         if (dist > startDist) {
           cat2.startDelay += dt;
-          if (cat2.startDelay >= (playingBall ? 0.05 : 0.08)) cat2.following = true;
+          if (direct || cat2.startDelay >= (playingBall ? 0.05 : 0.08)) cat2.following = true;
         } else {
           cat2.startDelay = 0;
           if (dist <= stopDist) {
@@ -3811,7 +5175,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       let isSwiping = cat2.clip === "pawLeft" || cat2.clip === "pawRight" || cat2.clip === "pawBoth";
       let isPouncing = cat2.clip === "pounce";
       if (playingBall && dragId === null) {
-        cat2.ballInterest = max14(0, cat2.ballInterest - dt * personality.ballDecay);
+        cat2.ballInterest = max15(0, cat2.ballInterest - dt * personality.ballDecay);
         if (cat2.autoPlay && cat2.ballInterest <= personality.ballThreshold && !isPouncing && !isSwiping) {
           cat2.autoPlay = false;
           cat2.returning = true;
@@ -3821,7 +5185,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         }
       } else if (!playingBall) {
         const recoverRate = 0.018 + personality.ballDrive * 0.032;
-        cat2.ballInterest = min14(1, cat2.ballInterest + dt * recoverRate);
+        cat2.ballInterest = min15(1, cat2.ballInterest + dt * recoverRate);
       }
       if (cat2.following && isSleeping) transitionTo("wake", 0.16);
       if (cat2.following && isQuirk) transitionTo("walk", 0.16);
@@ -3835,12 +5199,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (isPouncing) {
         const qP = curDef.duration > 0 ? cat2.clipTime / curDef.duration : 1;
         if (cat2.pounce) {
-          const remLand = max14(0, (0.72 - qP) * curDef.duration);
+          const remLand = max15(0, (0.72 - qP) * curDef.duration);
           const dampInt = ballTravel(remLand);
           const aimX = playingBall ? clamp(toy2.x + toy2.vx * dampInt, 96 * scale, width - 96 * scale) : target ? target.x : cat2.x;
           const aimY = playingBall ? clamp(ballGroundY + toy2.vy * dampInt, topY, bottomY) : target ? target.y : cat2.y;
           const adx = aimX - cat2.x, ady = aimY - cat2.y;
-          const aDist = hypot8(adx, ady);
+          const aDist = hypot7(adx, ady);
           const aHead = aDist > 4 ? atan23(adx, ady) : cat2.yaw;
           if (qP < 0.46) {
             if (aDist > 12 * scale) {
@@ -3850,12 +5214,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           } else if (qP >= 0.46 && qP <= 0.73) {
             const pErr = wrapAngle(aHead - cat2.yaw);
             cat2.yaw = wrapAngle(cat2.yaw + clamp(pErr * 6, -360 * DEG, 360 * DEG) * dt);
-            const landX = aimX - sin12(cat2.yaw) * 30 * scale;
+            const landX = aimX - sin13(cat2.yaw) * 30 * scale;
             const landY = aimY - cos12(cat2.yaw) * 30 * SE * scale;
             const ldx = landX - cat2.x, ldy = landY - cat2.y;
-            const lDist = hypot8(ldx, ldy);
-            const remT = max14(0.04, (0.73 - qP) * curDef.duration);
-            const moveStep = min14(lDist, min14(1150 * scale, lDist / remT * 1.15) * dt);
+            const lDist = hypot7(ldx, ldy);
+            const remT = max15(0.04, (0.73 - qP) * curDef.duration);
+            const moveStep = min15(lDist, min15(1150 * scale, lDist / remT * 1.15) * dt);
             if (lDist > 0.5) {
               const nextP = bounds(cat2.x + ldx / lDist * moveStep, cat2.y + ldy / lDist * moveStep);
               cat2.x = nextP.x;
@@ -3864,9 +5228,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           }
           if (!cat2.pounce.hitDone && qP >= 0.71) {
             cat2.pounce.hitDone = true;
-            if (playingBall && dragId === null && hypot8(toy2.x - cat2.x, ballGroundY - cat2.y) < stopDist + 68 * scale) {
+            if (playingBall && dragId === null && hypot7(toy2.x - cat2.x, ballGroundY - cat2.y) < stopDist + 68 * scale) {
               launchBallAway(2.8 + random() * 1.1);
-              cat2.ballInterest = max14(0, cat2.ballInterest - (0.07 + personality.lazy * 0.06));
+              cat2.ballInterest = max15(0, cat2.ballInterest - (0.07 + personality.lazy * 0.06));
               cat2.pounceArmed = true;
             }
           }
@@ -3880,7 +5244,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           cat2.pounceArmed = true;
         } else if (cat2.pounceArmed && dist >= 145 * scale && !isSwiping) {
           cat2.pounceArmed = false;
-          if (dist <= 320 * scale && abs13(yawToBall) < 55 * DEG && simTime >= cat2.pounceCooldown) {
+          if (dist <= 320 * scale && abs14(yawToBall) < 55 * DEG && simTime >= cat2.pounceCooldown) {
             cat2.pounceCooldown = simTime + 2.6 + random() * 2.8;
             if (random() < 0.3 + personality.playful * 0.34) {
               cat2.pounce = { dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false };
@@ -3897,19 +5261,19 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           cat2.pendingHit = null;
         } else {
           const qHit = curDef.duration > 0 ? cat2.clipTime / curDef.duration : 1;
-          if (!cat2.pendingHit.fired && qHit < cat2.pendingHit.hitQ && abs13(yawToBall) > 4 * DEG) {
+          if (!cat2.pendingHit.fired && qHit < cat2.pendingHit.hitQ && abs14(yawToBall) > 4 * DEG) {
             cat2.yaw = wrapAngle(cat2.yaw + clamp(yawToBall * 7, -420 * DEG, 420 * DEG) * dt);
           }
           if (!cat2.pendingHit.fired && qHit >= cat2.pendingHit.hitQ) {
             cat2.pendingHit.fired = true;
             if (dist < stopDist + 48 * scale) {
               launchBallAway(cat2.pendingHit.power);
-              cat2.ballInterest = max14(0, cat2.ballInterest - (0.04 + personality.lazy * 0.05));
+              cat2.ballInterest = max15(0, cat2.ballInterest - (0.04 + personality.lazy * 0.05));
             }
           }
         }
       }
-      if (playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing && dist < stopDist + 24 * scale && abs13(yawToBall) < 55 * DEG && simTime >= cat2.nextBallHit) {
+      if (playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing && dist < stopDist + 24 * scale && abs14(yawToBall) < 55 * DEG && simTime >= cat2.nextBallHit) {
         cat2.nextBallHit = simTime + 0.58 + random() * 0.47;
         const relX = toy2.x - cat2.x;
         const sideZone = 22 * scale;
@@ -3940,10 +5304,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         bounds,
         externalMotion: isPouncing
       });
-      const moved = hypot8(cat2.x - prevX, cat2.y - prevY);
-      const invScale = 1 / max14(0.35, scale);
-      cat2.travelVx = (cat2.x - prevX) * invScale / max14(4e-3, dt);
-      cat2.travelVz = (cat2.y - prevY) * invScale / max14(4e-3, dt);
+      const moved = hypot7(cat2.x - prevX, cat2.y - prevY);
+      const invScale = 1 / max15(0.35, scale);
+      cat2.travelVx = (cat2.x - prevX) * invScale / max15(4e-3, dt);
+      cat2.travelVz = (cat2.y - prevY) * invScale / max15(4e-3, dt);
       updateDynamics(cat2, dt, {
         ...movement,
         random,
@@ -3977,10 +5341,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
               cat2.nextIdleAct = cat2.restTime + mix(personality.idleMin, personality.idleMax, random());
               const canBall = dragId === null && cat2.ballInterest >= personality.ballThreshold + 0.18;
               const wMeow = personality.talkative;
-              const wStretch = (0.3 + personality.lazy * 0.65) + (cat2.justWoke ? 3.2 : 0);
+              const wStretch = 0.3 + personality.lazy * 0.65 + (cat2.justWoke ? 3.2 : 0);
               const wBall = canBall ? personality.playful * personality.ballDrive * 1.15 : 0;
+              const wRoll = cat2.justWoke ? 0 : (personality.rollChance ?? 0.04) * (0.65 + personality.playful * 0.7);
               cat2.justWoke = false;
-              const totalW = wMeow + wStretch + wBall;
+              const totalW = wMeow + wStretch + wBall + wRoll;
               const pick = random() * totalW;
               if (pick < wMeow) {
                 cat2.quirkCooldown = 4.5 + random() * 3.5;
@@ -3991,6 +5356,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
                 cat2.autoStretchTimer = animal.clips.stretch.duration;
                 cat2.autoReturnClip = cat2.clip;
                 transitionTo("stretch", 0.22);
+              } else if (pick < wMeow + wStretch + wRoll) {
+                cat2.quirkCooldown = 8 + random() * 5;
+                cat2.autoRoll = true;
+                cat2.autoRollTimer = animal.clips.roll.duration * 2.3;
+                cat2.autoReturnClip = cat2.clip;
+                transitionTo("roll", 0.2);
               } else if (canBall) {
                 cat2.autoPlay = true;
                 cat2.homeX = cat2.x;
@@ -3998,7 +5369,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
                 cat2.nextBallHit = simTime;
                 cat2.restTime = 0;
                 cat2.quirkCooldown = 3;
-                if (abs13(toy2.vx) < 20) toy2.vx = toy2.x > cat2.x ? -75 : 75;
+                if (abs14(toy2.vx) < 20) toy2.vx = toy2.x > cat2.x ? -75 : 75;
               }
             } else if (cat2.clip === "sit" && cat2.restTime > cat2.nextSitQuirk && cat2.quirkCooldown <= 0) {
               cat2.quirkCooldown = 6 + random() * 4;
@@ -4131,11 +5502,28 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       },
       shadow(c, rig, p) {
         const { amount, wave } = p.water;
-        const size = 1 - p.root.y / 110;
-        c.fillStyle = amount > 0.5 ? "#9dd9dcaa" : "#65433320";
+        const size = Math.max(0.2, 1 - p.root.y / 110);
+        if (amount > 0.5) {
+          c.fillStyle = "#9dd9dcaa";
+          c.beginPath();
+          c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU);
+          c.fill();
+          return;
+        }
+        const rx = 32 * size, ry = 11 * size;
+        const a = 0.42 * size;
+        c.save();
+        c.translate(-2.5, 1.5);
+        c.scale(rx, ry);
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+        g.addColorStop(0, `rgba(54, 34, 18, ${a.toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(54, 34, 18, ${(a * 0.56).toFixed(3)})`);
+        g.addColorStop(1, "rgba(54, 34, 18, 0)");
+        c.fillStyle = g;
         c.beginPath();
-        c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU);
+        c.arc(0, 0, 1, 0, TAU);
         c.fill();
+        c.restore();
       },
       effects(c, rig, p) {
         const { amount, wave } = p.water;
@@ -4394,6 +5782,18 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     wings(p, -0.57 + 0.06 * sinC(q));
     return p;
   }
+  function eat(q) {
+    const p = duckPose.rest();
+    const dip = 0.72 + 0.28 * sinC(q * 2);
+    p.head.pitch = 0.62 * dip;
+    p.head.z += 15.5 * dip;
+    p.head.y -= 13 * dip;
+    p.body.pitch = 0.28 * dip;
+    p.tail.pitch = 0.16 * dip + 0.05 * sinC(q * 2);
+    wings(p, -0.78 + 0.14 * dip);
+    return p;
+  }
+  var drink = eat;
   var loop = (label, duration, frames, pose) => ({ label, duration, frames, loop: true, pose });
   var once = (label, duration, frames, pose) => ({ label, duration, frames, loop: false, next: "idle", pose });
   var duckClips = {
@@ -4412,7 +5812,56 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     peck: once("低头啄", 0.57, 20, peck),
     swim: loop("划水", 1.6, 36, swim),
     sit: loop("蹲坐", 2.7, 32, sit),
-    sleep: loop("打盹", 3.4, 36, (q) => sit(q, true))
+    sleep: loop("打盹", 3.4, 36, (q) => sit(q, true)),
+    drink: loop("喝水", 1.85, 32, drink),
+    eat: loop("吃粮", 1.15, 24, eat)
+  };
+
+  // src/animals/duckling/plumages.js
+  var whiteDuck = {
+    body: () => packRGBA(247, 243, 234),
+    head: () => packRGBA(255, 253, 246),
+    wing: () => packRGBA(255, 253, 247),
+    bill: () => packRGBA(255, 148, 56),
+    foot: packRGBA(244, 131, 42)
+  };
+  var malGreen = packRGBA(107, 174, 92);
+  var malEyeRing = packRGBA(222, 240, 208);
+  var malWhite = packRGBA(250, 250, 248);
+  var malChest = packRGBA(164, 110, 73);
+  var malGrey = packRGBA(202, 207, 214);
+  var malYellow = packRGBA(252, 206, 68);
+  var mallard = {
+    foot: malYellow,
+    bill: () => malYellow,
+    wing(x, y, z) {
+      const tip = Math.min(1, smoothstep(13.5, 20.5, Math.abs(x)) * 0.75 + smoothstep(2.5, -6.5, z) * 0.9);
+      return blend32(malGrey, malWhite, tip);
+    },
+    head(x, y, z) {
+      let col = malGreen;
+      const de = Math.hypot(Math.abs(x) - 10, y, z - 16);
+      col = blend32(col, malEyeRing, smoothstep(3.9, 3, de));
+      col = blend32(col, malWhite, smoothstep(-13.2, -15, y));
+      return col;
+    },
+    body(x, y, z) {
+      if (y > 12.2 && z > -2) {
+        const greenTop = smoothstep(17, 19.5, y);
+        const whiteBand = smoothstep(12.2, 14.2, y);
+        return blend32(blend32(malChest, malWhite, whiteBand), malGreen, greenTop);
+      }
+      const tailWhite = smoothstep(3, -14.5, z);
+      const bellyFade = smoothstep(4, -13, y) * 0.45;
+      let col = blend32(malGrey, malWhite, Math.min(1, Math.max(tailWhite, bellyFade)));
+      const bandTop = 12.8 - Math.max(0, -z) * 0.25;
+      const bandBot = -1.5 + Math.max(0, -z) * 0.42;
+      const inChest = smoothstep(bandBot - 1.2, bandBot + 1.2, y) * smoothstep(bandTop + 1.2, bandTop - 1.2, y) * smoothstep(-4.5, 2.5, z);
+      const whiteTop = smoothstep(9.5, 11.6, y) * smoothstep(-3, 4, z);
+      col = blend32(col, malChest, inChest);
+      col = blend32(col, malWhite, whiteTop);
+      return col;
+    }
   };
 
   // src/animals/duckling/index.js
@@ -4441,60 +5890,23 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       ])
     ]
   };
-  // src/animals/duckling/plumages.js
-  var whiteDuck = {
-    body: () => packRGBA(247, 243, 234),
-    head: () => packRGBA(255, 253, 246),
-    wing: () => packRGBA(255, 253, 247),
-    bill: () => packRGBA(255, 148, 56),
-    foot: packRGBA(244, 131, 42)
-  };
-  var malGreen = packRGBA(107, 174, 92), malEyeRing = packRGBA(222, 240, 208);
-  var malWhite = packRGBA(250, 250, 248), malChest = packRGBA(164, 110, 73);
-  var malGrey = packRGBA(202, 207, 214), malYellow = packRGBA(252, 206, 68);
-  var mallard = {
-    foot: malYellow,
-    bill: () => malYellow,
-    wing(x, y, z) {
-      const tip = Math.min(1, smoothstep(13.5, 20.5, Math.abs(x)) * 0.75 + smoothstep(2.5, -6.5, z) * 0.9);
-      return blend32(malGrey, malWhite, tip);
-    },
-    head(x, y, z) {
-      let col = malGreen;
-      const de = Math.hypot(Math.abs(x) - 10, y, z - 16);
-      col = blend32(col, malEyeRing, smoothstep(3.9, 3, de));
-      return blend32(col, malWhite, smoothstep(-13.2, -15, y));
-    },
-    body(x, y, z) {
-      if (y > 12.2 && z > -2) {
-        return blend32(blend32(malChest, malWhite, smoothstep(12.2, 14.2, y)), malGreen, smoothstep(17, 19.5, y));
-      }
-      const tailWhite = smoothstep(3, -14.5, z);
-      const bellyFade = smoothstep(4, -13, y) * 0.45;
-      let col = blend32(malGrey, malWhite, Math.min(1, Math.max(tailWhite, bellyFade)));
-      const bandTop = 12.8 - Math.max(0, -z) * 0.25;
-      const bandBot = -1.5 + Math.max(0, -z) * 0.42;
-      const inChest = smoothstep(bandBot - 1.2, bandBot + 1.2, y) * smoothstep(bandTop + 1.2, bandTop - 1.2, y) * smoothstep(-4.5, 2.5, z);
-      const whiteTop = smoothstep(9.5, 11.6, y) * smoothstep(-3, 4, z);
-      return blend32(blend32(col, malChest, inChest), malWhite, whiteTop);
-    }
-  };
-
-  function makeDuck(id, label, plumage) {
+  function duck(id, label, plumage) {
+    const skin = createDuckSkin(plumage);
+    skin.gpuSpec = { kind: "duck", variant: DUCK_PLUMAGE_IDS[id] ?? 0 };
     return defineAnimal({
       id,
       label,
       pose: duckPose,
       skeleton,
-      skin: createDuckSkin(plumage),
+      skin,
       clips: duckClips
     });
   }
-  var duckling = makeDuck("duckling", "小黄鸭");
+  var duckling = duck("duckling", "小黄鸭");
   var ducks = [
     duckling,
-    makeDuck("whiteDuck", "小白鸭", whiteDuck),
-    makeDuck("mallard", "绿头鸭", mallard)
+    duck("whiteDuck", "小白鸭", whiteDuck),
+    duck("mallard", "绿头鸭", mallard)
   ];
 
   // src/animals/duckling/flight.js
@@ -4584,22 +5996,53 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
     });
     const actor = Object.assign(player.state, {
-      x: 0, y: 0, yaw: 0, turnRate: 0, speed: 0, restTime: 0, following: false, mode: "follow",
-      ballInterest: 0.72, ballThreshold: 0.24,
-      autoPlay: false, returning: false, homeX: 0, homeY: 0,
-      quackTime: -1, autoEmoteTimer: 0,
-      nextIdleAct: 3.5 + random() * 4, quirkCooldown: 0,
-      grabbed: false, lift: 0, liftVel: 0, liftTarget: 0, grabOffX: 0, grabOffY: 0, grabQuackTimer: 0,
-      throwVx: 0, throwVz: 0,
-      flapPhase: 0, flapSpeed: 14,
-      swingX: 0, swingZ: 0, swingVx: 0, swingVz: 0, prevVx: 0, prevVz: 0, travelVx: 0, travelVz: 0
+      x: 0,
+      y: 0,
+      yaw: 0,
+      turnRate: 0,
+      speed: 0,
+      restTime: 0,
+      following: false,
+      mode: "follow",
+      // Autonomous idle & hidden ball-interest state
+      ballInterest: 0.72,
+      ballThreshold: 0.24,
+      autoPlay: false,
+      returning: false,
+      homeX: 0,
+      homeY: 0,
+      quackTime: -1,
+      autoEmoteTimer: 0,
+      nextIdleAct: 3.5 + random() * 4,
+      quirkCooldown: 0,
+      // Grab & pendulum inertia state
+      grabbed: false,
+      lift: 0,
+      liftVel: 0,
+      liftTarget: 0,
+      grabOffX: 0,
+      grabOffY: 0,
+      grabQuackTimer: 0,
+      throwVx: 0,
+      throwVz: 0,
+      flapPhase: 0,
+      flapSpeed: 14,
+      swingX: 0,
+      swingZ: 0,
+      swingVx: 0,
+      swingVz: 0,
+      prevVx: 0,
+      prevVz: 0,
+      travelVx: 0,
+      travelVz: 0
     });
     function placeGrab(x, y) {
       const { scale, bounds } = world2;
       const sc = Math.max(0.4, scale);
       const neckY = 35 * sc * 0.927;
       const neckX = Math.sin(actor.yaw) * 4 * sc;
-      const desiredY = y + neckY + 34 * sc * 0.927;
+      const defaultLift = 34;
+      const desiredY = y + neckY + defaultLift * sc * 0.927;
       const p = bounds(x - neckX, desiredY);
       actor.x = p.x;
       actor.y = p.y;
@@ -4710,9 +6153,9 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (actor.grabbed) {
         player.advance(dt);
         actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
-        const invScale = 1 / Math.max(0.35, scale);
-        actor.travelVx = (actor.x - (actor._gx ?? actor.x)) * invScale / Math.max(8e-3, dt);
-        actor.travelVz = (actor.y - (actor._gy ?? actor.y)) * invScale / Math.max(8e-3, dt);
+        const invScale2 = 1 / Math.max(0.35, scale);
+        actor.travelVx = (actor.x - (actor._gx ?? actor.x)) * invScale2 / Math.max(8e-3, dt);
+        actor.travelVz = (actor.y - (actor._gy ?? actor.y)) * invScale2 / Math.max(8e-3, dt);
         actor._gx = actor.x;
         actor._gy = actor.y;
         const dragSpeed = Math.hypot(actor.travelVx, actor.travelVz);
@@ -4775,8 +6218,10 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const dy = target ? target.y - actor.y : 0;
       const dist = Math.hypot(dx, dy);
       const heading = dist > 1 ? Math.atan2(dx, dy) : actor.yaw;
-      const stopDist = (running ? 6 : playing ? 33 : 42) * scale;
-      const active = (running || playing || actor.mode === "follow") && actor.autoEmoteTimer <= 0;
+      const direct = Boolean(world2.directMove) && !playing && !actor.returning;
+      const stopDist = (running ? 6 : playing ? 33 : direct ? 8 : 42) * scale;
+      const startPad = (direct ? 4 : 13) * scale;
+      const active = (running || playing || actor.mode === "follow") && (direct || actor.autoEmoteTimer <= 0);
       const peck2 = actor.clip === "peck";
       if (!active || peck2 || dist <= stopDist) {
         actor.following = false;
@@ -4785,7 +6230,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           actor.restTime = 0;
           actor.nextIdleAct = 3.5 + random() * 4;
         }
-      } else if (dist > stopDist + 13 * scale) actor.following = true;
+      } else if (dist > stopDist + startPad) actor.following = true;
       if (playing && world2.dragId === null) {
         actor.ballInterest = Math.max(0, actor.ballInterest - dt * 0.085);
         if (actor.autoPlay && actor.ballInterest <= actor.ballThreshold && !peck2) {
@@ -4802,7 +6247,14 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
       const x = actor.x, y = actor.y;
       const { maxWalk } = steer(actor, dt, running ? dash : motion2, {
-        heading, dist, stopDist, canMove: active && !peck2, aim: playing && dist > 10, scale, speedFactor, bounds
+        heading,
+        dist,
+        stopDist,
+        canMove: active && !peck2,
+        aim: playing && dist > 10,
+        scale,
+        speedFactor,
+        bounds
       });
       const invScale = 1 / Math.max(0.35, scale);
       actor.travelVx = (actor.x - x) * invScale / Math.max(8e-3, dt);
@@ -4936,7 +6388,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       ["sleep", "睡觉", "sleep", 0, 0.25]
     ]
   };
-  var duck = {
+  var duck2 = {
     species: "鸭",
     slots: ["neck", "head"],
     intercept: "fly",
@@ -4958,11 +6410,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   };
   var animals = [
     ...cats.map((cat2) => ({ ...cat2, ...feline })),
-    ...ducks.map((entry) => ({ ...entry, ...duck }))
+    ...ducks.map((entry) => ({ ...entry, ...duck2 }))
   ];
 
   // src/playground/scene.js
-  var { min: min15, max: max15, hypot: hypot9 } = Math;
+  var { min: min16, max: max16, hypot: hypot8 } = Math;
   function createPlayground({ random = Math.random } = {}) {
     const world2 = {
       width: 0,
@@ -4997,7 +6449,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       actor.x = actor.x ? actor.x * width / ow : width * 0.5;
       actor.y = actor.y ? actor.y * height / oh : (topY + bottomY) * 0.52;
       ({ x: actor.x, y: actor.y } = bounds(actor.x, actor.y));
-      toy2.x = clamp(toy2.x ? toy2.x * width / ow : actor.x + min15(240, width * 0.28), 32, width - 32);
+      toy2.x = clamp(toy2.x ? toy2.x * width / ow : actor.x + min16(240, width * 0.28), 32, width - 32);
       toy2.y = clamp(toy2.y ? toy2.y * height / oh : actor.y + 12, topY, bottomY);
       if (world2.pointer) world2.pointer = bounds(world2.pointer.x, world2.pointer.y);
       behavior.resetFeet();
@@ -5005,8 +6457,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     function canGrabPet(x, y) {
       if (world2.dragId !== null || world2.grabId !== null) return false;
-      if (hypot9(x - toy2.x, y - toy2.y) < 42) return false;
-      const sc = max15(0.4, world2.scale);
+      if (hypot8(x - toy2.x, y - toy2.y) < 42) return false;
+      const sc = max16(0.4, world2.scale);
       const liftPx = (actor.lift || 0) * sc * 0.927;
       const isCat = animal.species === "猫";
       const neckX = Math.sin(actor.yaw || 0) * (isCat ? 9 : 4) * sc;
@@ -5017,14 +6469,14 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     function inPetHover(x, y) {
       if (animal.species !== "猫" || world2.dragId !== null || world2.grabId !== null) return false;
-      const sc = max15(0.4, world2.scale);
+      const sc = max16(0.4, world2.scale);
       const hx = (x - actor.x) / (44 * sc);
       const hy = (y - (actor.y - 32 * sc)) / (38 * sc);
       return hx * hx + hy * hy <= 1;
     }
     function move(x, y, now, id) {
-      const dt = max15(8e-3, (now - lastPointTime) / 1e3);
-      rawCursor.speed = hypot9(x - rawCursor.x, y - rawCursor.y) / dt;
+      const dt = max16(8e-3, (now - lastPointTime) / 1e3);
+      rawCursor.speed = hypot8(x - rawCursor.x, y - rawCursor.y) / dt;
       rawCursor.x = x;
       rawCursor.y = y;
       lastPointTime = now;
@@ -5033,7 +6485,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       else behavior.point(x, y);
     }
     function press(x, y, now, id) {
-      if (hypot9(x - toy2.x, y - toy2.y) < 42) {
+      if (hypot8(x - toy2.x, y - toy2.y) < 42) {
         behavior.selectMode("tennis");
         world2.dragId = id;
         toy2.dragTrail = [{ x: toy2.x, y: toy2.y, t: now }];
@@ -5052,7 +6504,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       move(x, y, now, id);
       world2.ripple = { x, y, t: world2.simTime };
       const p = world2.pointer;
-      if (p && hypot9(actor.x - p.x, actor.y - p.y) < 64 * world2.scale) behavior.selectMode(animal.tap);
+      if (p && hypot8(actor.x - p.x, actor.y - p.y) < 64 * world2.scale) behavior.selectMode(animal.tap);
       return false;
     }
     function release(now, id = world2.dragId ?? world2.grabId) {
@@ -5111,7 +6563,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       switchAnimal,
       canGrabPet,
       inPetHover,
-      selectMode: (id) => behavior.selectMode(id)
+      selectMode: (id) => behavior.selectMode(id),
+      setPersonality: (p) => behavior.setPersonality?.(p)
     };
   }
 
@@ -5141,7 +6594,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     headphones: `<path d="M10 33C5 -5 61 -5 58 33L52 34C54 4 14 4 16 34Z" fill="var(--c0)"/>
     <g fill="var(--c1)"><rect x="10" y="24" width="14" height="24" rx="7"/><rect x="42" y="24" width="14" height="24" rx="7"/></g>
     <g fill="var(--c0)"><ellipse cx="11" cy="35" rx="7" ry="11"/><ellipse cx="54" cy="35" rx="11" ry="13"/></g>
-    <path d="M54 41C42 33 51 28 54 32C58 27 66 34 54 41Z" stroke="none" fill="var(--c2)"/>`
+    <polygon points="54,27.8 55.8,32.5 60.8,32.8 56.9,36.0 58.2,40.8 54,38.1 49.8,40.8 51.1,36.0 47.2,32.8 52.2,32.5" stroke="none" fill="var(--c2)"/>`
   };
   function icon(id) {
     return '<svg viewBox="0 0 68 56" aria-hidden="true">' + icons[id] + "</svg>";
@@ -5155,7 +6608,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     flower: { label: "花朵", fields: ["花瓣", "花心"], colors: ["#ff94a9", "#ffd466"] },
     cap: { label: "棒球帽", fields: ["帽身", "拼色", "帽檐"], colors: ["#ee6546", "#fff8e9", "#309c98"] },
     straw: { label: "小花草帽", fields: ["草帽", "帽带", "花瓣", "花心"], colors: ["#f6bd72", "#ad6642", "#fffdf1", "#ffbf28"] },
-    headphones: { label: "爱心耳机", fields: ["外壳", "软垫", "爱心"], colors: ["#ff9fb5", "#d35877", "#fff2f1"] }
+    headphones: { label: "星星耳机", fields: ["外壳", "软垫", "星星"], colors: ["#ff9fb5", "#d35877", "#fff2f1"] }
   };
   var slots = {
     neck: { label: "颈饰", options: ["bow", "bell", "clover"] },
@@ -5205,6 +6658,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/accessories/neck.js
+  var { sin: sin14, cos: cos13, sqrt: sqrt9, hypot: hypot9, min: min17, max: max17 } = Math;
   function bow(s, neck, [ribbon, knot]) {
     for (const d of [-1, 1]) {
       for (let i = 0; i <= 6; i++) {
@@ -5239,7 +6693,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const A = ax * ax + ay * ay + az * az;
       const B = dy * cy / (ry * ry) + dz * cz / (rz * rz);
       const C = cy * cy / (ry * ry) + cz * cz / (rz * rz) - 1;
-      const t = (B + Math.sqrt(Math.max(0, B * B - A * C))) / A;
+      const t = (B + sqrt9(max17(0, B * B - A * C))) / A;
       if (t > tMax) tMax = t;
     }
     return V3(dx * tMax, dy * tMax, dz * tMax);
@@ -5248,13 +6702,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     let best = 1e9;
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
-      const d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z) - b.r;
+      const d = hypot9(p.x - b.x, p.y - b.y, p.z - b.z) - b.r;
       if (d < best) best = d;
     }
     for (let i = 0; i < ovals.length; i++) {
       const o = ovals[i];
       const dx = p.x - o.cx, dy = p.y - o.cy, dz = p.z - o.cz;
-      const q = Math.hypot(
+      const q = hypot9(
         dx * o.ux + dy * o.uy + dz * o.uz,
         dx * o.vx + dy * o.vy + dz * o.vz,
         dx * o.wx + dy * o.wy + dz * o.wz
@@ -5279,11 +6733,19 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         const v = invAxes(head.axes, o.axes.up);
         const w = invAxes(head.axes, o.axes.nose);
         ovals.push({
-          cx: lc.x, cy: lc.y, cz: lc.z,
-          ux: u.x / o.rx, uy: u.y / o.rx, uz: u.z / o.rx,
-          vx: v.x / o.ry, vy: v.y / o.ry, vz: v.z / o.ry,
-          wx: w.x / o.rz, wy: w.y / o.rz, wz: w.z / o.rz,
-          minR: Math.min(o.rx, o.ry, o.rz)
+          cx: lc.x,
+          cy: lc.y,
+          cz: lc.z,
+          ux: u.x / o.rx,
+          uy: u.y / o.rx,
+          uz: u.z / o.rx,
+          vx: v.x / o.ry,
+          vy: v.y / o.ry,
+          vz: v.z / o.ry,
+          wx: w.x / o.rz,
+          wy: w.y / o.rz,
+          wz: w.z / o.rz,
+          minR: min17(o.rx, o.ry, o.rz)
         });
       }
     }
@@ -5291,16 +6753,16 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const right = nrm3(cross3(upDir, V3(0, 0, 1)), V3(1, 0, 0));
     const fwd = nrm3(cross3(right, upDir), V3(0, 0, 1));
     const evalAt = (rad, phi) => {
-      const cp = Math.cos(phi), sp = Math.sin(phi);
+      const cp = cos13(phi), sp = sin14(phi);
       return headSurface(geom.headOvals, rad.x * cp + upDir.x * sp, rad.y * cp + upDir.y * sp, rad.z * cp + upDir.z * sp);
     };
     const pts = [];
     for (let k = 0; k < count; k++) {
       const ang = k * TAU / count;
-      const rad = add3(mul3(fwd, Math.cos(ang)), right, Math.sin(ang));
+      const rad = add3(mul3(fwd, cos13(ang)), right, sin14(ang));
       let lo = -1.42, hi = 1.15;
-      const pLo = evalAt(rad, lo);
-      const dLo = bodySDF(balls, ovals, pLo);
+      let pLo = evalAt(rad, lo);
+      let dLo = bodySDF(balls, ovals, pLo);
       let pHit;
       if (dLo < 0) {
         for (let it = 0; it < 7; it++) {
@@ -5312,10 +6774,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       } else {
         let bestD = dLo;
         pHit = pLo;
-        for (let st = 1; st <= 6; st++) {
-          const p = evalAt(rad, lo + (hi - lo) * (st / 6));
+        for (let s = 1; s <= 6; s++) {
+          const p = evalAt(rad, lo + (hi - lo) * (s / 6));
           const d = bodySDF(balls, ovals, p);
-          if (d < bestD) { bestD = d; pHit = p; }
+          if (d < bestD) {
+            bestD = d;
+            pHit = p;
+          }
         }
       }
       const out = nrm3(add3(nrm3(pHit), rad, 0.35));
@@ -5339,17 +6804,17 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const chest = rig.joints.body ?? rig.joints.chest;
     const delta = invAxes(head.axes, sub3(chest, head.origin));
     const strap = choice === "clover" ? colors2[2] : colors2[0];
-    const seam = sampleNeckSeam(head, rig.neckGeom, delta, 20);
+    const seam2 = sampleNeckSeam(head, rig.neckGeom, delta, 20);
     const rTube = 2.45;
-    const n = seam.length;
+    const n = seam2.length;
     for (let k = 0; k < n; k++) {
-      const a = seam[k], b = seam[(k + 1) % n];
+      const a = seam2[k], b = seam2[(k + 1) % n];
       for (let j = 0; j < 3; j++) {
         const p = lerp3(a, b, j / 3);
         addBall(s, head.at(p.x, p.y, p.z), rTube, strap);
       }
     }
-    const front = seam[0];
+    const front = seam2[0];
     const charm = head.offset(front.x, front.y - 0.5, front.z + 1.8, 0, -0.22);
     if (choice === "bow") bow(s, charm, colors2);
     if (choice === "bell") bell(s, charm, colors2);
@@ -5382,7 +6847,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     oval(s, ribbon, top, 0, 4.2, 0, 20.85, 3.5, 19.75);
     flower(s, top.offset(12, 4.4, 17.2, 0.48, -0.26), [petals, center], 5.75);
   }
-  function headphones(s, head, [shell, cushion, heart]) {
+  function headphones(s, head, [shell, cushion, star]) {
     for (let i = 0; i <= 32; i++) {
       const t = Math.PI * i / 32;
       addBall(s, head.at(22.7 * Math.cos(t), 1 + 22 * Math.sin(t), -1), 2.5, shell);
@@ -5391,11 +6856,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const ear = head.offset(d * 20.7, 0.4, 1.5, d * 1.19);
       oval(s, cushion, ear, 0, 0, 0, 10.2, 11.6, 5.3);
       oval(s, shell, ear, 0, 0, 3.9, 9.3, 10.1, 4.6);
-      for (const sign of [-1, 1]) {
-        const lobe = ear.offset(1.65 * sign, 0.5, 8.1, 0, 0, -sign * 0.62);
-        oval(s, heart, lobe, 0, 0, 0, 2.45, 4, 1.12);
+      oval(s, star, ear, 0, 0, 8.15, 2, 2, 1.08);
+      for (let i = 0; i < 5; i++) {
+        const ray = ear.offset(0, 0, 8.15, 0, 0, i * TAU / 5);
+        oval(s, star, ray, 0, 1.85, 0, 1.32, 2.15, 1.04);
+        oval(s, star, ray, 0, 3.65, 0, 0.72, 1.55, 0.94);
       }
-      oval(s, heart, ear, 0, -2.25, 8.05, 1.8, 1.9, 1.04);
     }
   }
   function buildHead(s, rig, choice, colors2) {
@@ -5420,7 +6886,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       return { build: builders[slot], choice, ids };
     });
     if (!layers.length) return null;
-    return (surface, rig, skin) => {
+    const decorate = (surface, rig, skin) => {
       for (const { build: build2, choice, ids } of layers) build2(surface, rig, choice, ids);
       return {
         prepare(rig2, aa) {
@@ -5436,6 +6902,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         }
       };
     };
+    decorate.palette = palette;
+    return decorate;
   }
 
   // src/app/wardrobe.js
@@ -5649,7 +7117,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
 
   // src/app/main.js
-  var { min: min16 } = Math;
+  var { min: min18 } = Math;
   var field = el("field");
   var ctx = field.getContext("2d");
   var scene = createPlayground();
@@ -5738,7 +7206,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   }
   function resize() {
     const width = innerWidth, height = innerHeight;
-    const dpr = min16(devicePixelRatio || 1, 2);
+    const dpr = min18(devicePixelRatio || 1, 2);
     field.width = width * dpr;
     field.height = height * dpr;
     field.style.width = width + "px";
@@ -5746,7 +7214,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const ceilH = document.querySelector("header").offsetHeight;
     const flr = studioOpen ? height - 30 : document.querySelector("footer").getBoundingClientRect().top;
-    const scale = min16(1.55 * el("size").value / 100, width / 260, (flr - ceilH) / 160);
+    const scale = min18(1.55 * el("size").value / 100, width / 260, (flr - ceilH) / 160);
     if (!studioOpen) scene.resize(width, height, scale, ceilH + scale * 115, flr - scale * 22);
     viewport = { width, height, scale };
     renderScene();
@@ -5843,7 +7311,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     SLEEP_BASE
   };
   function tick(now) {
-    const dt = lastTs ? min16((now - lastTs) / 1e3, 0.04) : 0.016;
+    const dt = lastTs ? min18((now - lastTs) / 1e3, 0.04) : 0.016;
     lastTs = now;
     if (studioOpen) {
       if (studio.playing) {

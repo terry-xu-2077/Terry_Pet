@@ -21,7 +21,7 @@ export function createDecoration(pet, outfit) {
     return {build: builders[slot], choice, ids};
   });
   if (!layers.length) return null;
-  return (surface, rig, skin) => {
+  const decorate = (surface, rig, skin) => {
     for (const {build, choice, ids} of layers) build(surface, rig, choice, ids);
     return {
       prepare(rig, aa) {
@@ -40,4 +40,6 @@ export function createDecoration(pet, outfit) {
       }
     };
   };
+  decorate.palette = palette;
+  return decorate;
 }

@@ -9,33 +9,36 @@ const FAC_WIDTH = 2.9;
 export function getFacilities(world) {
   const {width, topY, bottomY, scale} = world;
   const s = max(0.55, min(1.12, scale * 0.92));
-  const padX = max(92 * s, min(width * 0.125, 152 * s));
-  const topAnchor = topY + 18 * s;
-  const botAnchor = bottomY - 16 * s;
+  // Pure normalized room anchors so facilities align identically across phone, laptop, and 4K screens!
+  const spanY = max(1, bottomY - topY);
+  const leftX = width * 0.12;
+  const rightX = width * 0.88;
+  const topAnchor = topY + spanY * 0.08;
+  const botAnchor = topY + spanY * 0.92;
 
   return [
     {
       id: 'catHouse',
       label: '猫屋',
       action: 'hide',
-      x: padX + 8 * s,
-      y: topAnchor + 6 * s,
-      approachX: padX + 22 * s,
-      approachY: topAnchor + 46 * s,
-      spotX: padX + 18 * s,
-      spotY: topAnchor + 36 * s,
+      x: leftX,
+      y: topAnchor - 10 * s,
+      approachX: leftX + 26 * s,
+      approachY: topAnchor + 48 * s,
+      spotX: leftX + 22 * s,
+      spotY: topAnchor + 38 * s,
       faceYaw: 0.42,
-      radius: 68 * s,
+      radius: 92 * s,
       scale: s
     },
     {
       id: 'waterBowl',
       label: '饮水',
       action: 'drink',
-      x: width - padX,
-      y: topAnchor + 22 * s,
-      spotX: width - padX - 34 * s,
-      spotY: topAnchor + 26 * s,
+      x: rightX,
+      y: topAnchor + 6 * s,
+      spotX: rightX - 38 * s,
+      spotY: topAnchor + 10 * s,
       faceYaw: Math.PI / 2,
       radius: 52 * s,
       scale: s
@@ -44,10 +47,10 @@ export function getFacilities(world) {
       id: 'catBed',
       label: '猫窝',
       action: 'sleep',
-      x: padX + 10 * s,
-      y: botAnchor - 12 * s,
-      spotX: padX + 10 * s,
-      spotY: botAnchor - 6 * s,
+      x: leftX,
+      y: botAnchor - 4 * s,
+      spotX: leftX,
+      spotY: botAnchor + 2 * s,
       faceYaw: 0.35,
       radius: 64 * s,
       scale: s
@@ -56,10 +59,10 @@ export function getFacilities(world) {
       id: 'foodBowl',
       label: '猫粮',
       action: 'eat',
-      x: width - padX,
-      y: botAnchor - 10 * s,
-      spotX: width - padX - 34 * s,
-      spotY: botAnchor - 6 * s,
+      x: rightX,
+      y: botAnchor - 2 * s,
+      spotX: rightX - 38 * s,
+      spotY: botAnchor + 2 * s,
       faceYaw: Math.PI / 2,
       radius: 52 * s,
       scale: s
@@ -455,154 +458,213 @@ export function drawPlaygroundBackdrop(ctx, world, time) {
   ctx.restore();
 }
 
-// 2.5D Isometric Wooden Cat House facing front-right (matching reference: left side wall w/ 4-pane window, front-right arched cave w/ sage cushion, coral scalloped roof)
+function traceRoundedPoly(ctx, pts, defaultR = 7) {
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i - 1 + n) % n];
+    const curr = pts[i];
+    const next = pts[(i + 1) % n];
+    const r = curr[2] ?? defaultR;
+    const dx1 = prev[0] - curr[0], dy1 = prev[1] - curr[1];
+    const dx2 = next[0] - curr[0], dy2 = next[1] - curr[1];
+    const l1 = Math.max(1, hypot(dx1, dy1));
+    const l2 = Math.max(1, hypot(dx2, dy2));
+    const c1 = Math.min(r, l1 * 0.45);
+    const c2 = Math.min(r, l2 * 0.45);
+    const ax = curr[0] + (dx1 / l1) * c1;
+    const ay = curr[1] + (dy1 / l1) * c1;
+    const bx = curr[0] + (dx2 / l2) * c2;
+    const by = curr[1] + (dy2 / l2) * c2;
+    if (i === 0) ctx.moveTo(ax, ay);
+    else ctx.lineTo(ax, ay);
+    ctx.quadraticCurveTo(curr[0], curr[1], bx, by);
+  }
+  ctx.closePath();
+}
+
+// Shared doorway arch path in local cat-house space (1.46x roomy scale so full-size 1.0x cats fit with zero shrinking!)
+const CAT_HOUSE_SCALE = 1.46;
+
+function traceCatHouseDoorPath(ctx) {
+  ctx.moveTo(-2, 34);
+  ctx.lineTo(-2, 8);
+  ctx.quadraticCurveTo(-2, -19, 18, -20);
+  ctx.quadraticCurveTo(38, -21, 38, 3);
+  ctx.lineTo(38, 23);
+  ctx.quadraticCurveTo(38, 27, 32, 28.5);
+  ctx.lineTo(4, 36.5);
+  ctx.quadraticCurveTo(-2, 38, -2, 34);
+  ctx.closePath();
+}
+
+export function clipCatHouseDoor(ctx, f) {
+  const s = f.scale * CAT_HOUSE_SCALE;
+  ctx.translate(f.x, f.y);
+  ctx.scale(s, s);
+  ctx.beginPath();
+  traceCatHouseDoorPath(ctx);
+  ctx.clip();
+}
+
+// 2.5D Cozy Rounded Wooden Cat House facing front-right (large enough for full-scale pets!)
 function drawCatHouseBack(ctx, f) {
-  const {x, y, scale: s} = f;
+  const s = f.scale * CAT_HOUSE_SCALE;
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(f.x, f.y);
   ctx.scale(s, s);
 
-  softShadow(ctx, -10, 36, 86, 28, 0.42, -0.06);
-  softShadow(ctx, 4, 33, 62, 19, 0.40, -0.04);
+  softShadow(ctx, -8, 37, 86, 28, 0.40, -0.06);
+  softShadow(ctx, 6, 34, 62, 19, 0.36, -0.04);
 
   // Dark cozy cave interior behind the front-right arched doorway
   ctx.fillStyle = '#5c412e';
   ctx.beginPath();
-  ctx.moveTo(-6, 36);
-  ctx.lineTo(-6, -12);
-  ctx.lineTo(42, -14);
-  ctx.lineTo(42, 24);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-8, 36, 6],
+    [-8, -14, 8],
+    [43, -16, 8],
+    [43, 24, 6]
+  ]);
   ctx.fill();
 
   // Soft plush sage-green cushion floor inside cave
   ctx.fillStyle = '#9bb56c';
   ctx.beginPath();
-  ctx.ellipse(16, 24, 19, 8.5, -0.22, 0, TAU);
+  ctx.ellipse(17, 25, 22, 9.5, -0.22, 0, TAU);
   ctx.fill();
   ctx.fillStyle = '#b4cc84';
   ctx.beginPath();
-  ctx.ellipse(16, 22, 16, 6.2, -0.22, 0, TAU);
+  ctx.ellipse(17, 23, 18.5, 6.8, -0.22, 0, TAU);
   ctx.fill();
   ctx.restore();
 }
 
 export function drawCatHouseFront(ctx, f, hovered = false) {
-  const {x, y, scale: s} = f;
+  const s = f.scale * CAT_HOUSE_SCALE;
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(f.x, f.y);
   ctx.scale(s, s);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Left-side receding wooden wall (with 4-pane window like reference!)
+  // Left-side receding wooden wall (softly rounded corners!)
   ctx.fillStyle = '#d9a973';
   ctx.beginPath();
-  ctx.moveTo(-48, -18);
-  ctx.lineTo(-10, -8);
-  ctx.lineTo(-10, 38);
-  ctx.lineTo(-48, 22);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-48, -17, 6],
+    [-10, -8, 5],
+    [-10, 38, 8],
+    [-48, 22, 9]
+  ]);
   ctx.fill();
 
   // Subtle horizontal plank lines on left wall
-  ctx.strokeStyle = 'rgba(128, 86, 46, 0.24)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(128, 86, 46, 0.22)';
+  ctx.lineWidth = 1.1;
   for (const t of [0.33, 0.66]) {
     ctx.beginPath();
-    ctx.moveTo(-47, -18 + 40 * t);
-    ctx.lineTo(-11, -8 + 46 * t);
+    ctx.moveTo(-46, -16 + 38 * t);
+    ctx.lineTo(-12, -7 + 44 * t);
     ctx.stroke();
   }
 
-  // Cute 4-pane window on left wall
+  // Cute rounded 4-pane window on left wall
   ctx.fillStyle = '#79684a';
   ctx.beginPath();
-  ctx.moveTo(-38, -2); ctx.lineTo(-20, 3); ctx.lineTo(-20, 20); ctx.lineTo(-38, 14);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-38, -2, 4.5],
+    [-20, 3, 4.5],
+    [-20, 20, 4.5],
+    [-38, 14, 4.5]
+  ]);
   ctx.fill();
   ctx.strokeStyle = '#e7be8a';
-  ctx.lineWidth = 2.0;
+  ctx.lineWidth = 1.9;
   ctx.beginPath();
-  ctx.moveTo(-29, 0.5); ctx.lineTo(-29, 17);
-  ctx.moveTo(-38, 6); ctx.lineTo(-20, 11.5);
+  ctx.moveTo(-29, 1); ctx.lineTo(-29, 16.5);
+  ctx.moveTo(-37.5, 6); ctx.lineTo(-20.5, 11.5);
   ctx.stroke();
 
-  // Front-right gable wall WITH arched doorway cut out (evenodd)
+  // Front-right gable wall WITH roomy rounded arched doorway cut out (evenodd)
   ctx.fillStyle = '#f2cfa0';
   ctx.beginPath();
-  ctx.moveTo(-10, -8);
-  ctx.lineTo(18, -42);
-  ctx.lineTo(44, -18);
-  ctx.lineTo(44, 22);
-  ctx.lineTo(-10, 38);
-  ctx.closePath();
-  // Arched doorway opening
-  ctx.moveTo(0, 34);
-  ctx.lineTo(0, 12);
-  ctx.quadraticCurveTo(0, -10, 18, -11);
-  ctx.quadraticCurveTo(35, -12, 35, 6);
-  ctx.lineTo(35, 24);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-10, -8, 6],
+    [18, -42, 9],
+    [44, -18, 7],
+    [44, 22, 9],
+    [-10, 38, 8]
+  ]);
+  traceCatHouseDoorPath(ctx);
   ctx.fill('evenodd');
 
-  // 2.5D Left Coral-Terracotta Shingled Roof Slope (lush overlapping scalloped tiles!)
+  // Soft warm doorway arch rim highlight
+  ctx.strokeStyle = 'rgba(148, 96, 54, 0.34)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  traceCatHouseDoorPath(ctx);
+  ctx.stroke();
+
+  // 2.5D Left Coral-Terracotta Shingled Roof Slope (rounded cozy storybook corners!)
   const roofMain = hovered ? '#f0866a' : '#e47a5e';
   const roofLight = hovered ? '#f8a58e' : '#f1987e';
   ctx.fillStyle = roofMain;
   ctx.beginPath();
-  ctx.moveTo(-54, -18);
-  ctx.lineTo(-22, -54);
-  ctx.lineTo(18, -46);
-  ctx.lineTo(-14, -6);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-54, -17, 9],
+    [-22, -54, 11],
+    [22, -45, 9],
+    [-12, -4, 9]
+  ]);
   ctx.fill();
 
   // Scalloped shingle tile rows
-  ctx.strokeStyle = 'rgba(138, 60, 42, 0.28)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(138, 60, 42, 0.25)';
+  ctx.lineWidth = 1.3;
   for (let row = 1; row <= 3; row++) {
     const t = row / 4;
-    const ax = -22 + (-32) * t, ay = -54 + 36 * t;
-    const bx = 18 + (-32) * t, by = -46 + 40 * t;
+    const ax = -22 + (-30) * t, ay = -53 + 35 * t;
+    const bx = 17 + (-30) * t, by = -45 + 39 * t;
     ctx.beginPath();
     for (let k = 0; k < 4; k++) {
       const u0 = k / 4, u1 = (k + 1) / 4;
       const sx = ax + (bx - ax) * u0, sy = ay + (by - ay) * u0;
       const ex = ax + (bx - ax) * u1, ey = ay + (by - ay) * u1;
-      const mx = (sx + ex) / 2 - 2, my = (sy + ey) / 2 + 5;
+      const mx = (sx + ex) / 2 - 2, my = (sy + ey) / 2 + 4.5;
       if (k === 0) ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(mx, my, ex, ey);
     }
     ctx.stroke();
   }
 
-  // Front-right gable roof eave overhang
+  // Front-right gable roof eave overhang (softly rounded)
   ctx.fillStyle = roofLight;
   ctx.beginPath();
-  ctx.moveTo(-14, -6);
-  ctx.lineTo(18, -46);
-  ctx.lineTo(50, -16);
-  ctx.lineTo(44, -12);
-  ctx.lineTo(18, -37);
-  ctx.lineTo(-10, -2);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-14, -5, 7],
+    [18, -46, 10],
+    [50, -16, 8],
+    [44, -11, 5],
+    [18, -36, 7],
+    [-10, -1, 5]
+  ]);
   ctx.fill();
 
-  // Single ~half-cat-width OUTER SILHOUETTE contour around the whole 2.5D house
+  // Single ~half-cat-width ROUNDED OUTER SILHOUETTE contour around the whole 2.5D house
   ctx.strokeStyle = FAC_OUTLINE;
-  ctx.lineWidth = FAC_WIDTH;
+  ctx.lineWidth = FAC_WIDTH / CAT_HOUSE_SCALE * 1.05;
   ctx.beginPath();
-  ctx.moveTo(-54, -18);
-  ctx.lineTo(-22, -54);
-  ctx.lineTo(18, -46);
-  ctx.lineTo(50, -16);
-  ctx.lineTo(44, -12);
-  ctx.lineTo(44, 22);
-  ctx.lineTo(-10, 38);
-  ctx.lineTo(-48, 22);
-  ctx.lineTo(-48, -14);
-  ctx.closePath();
+  traceRoundedPoly(ctx, [
+    [-54, -17, 9],
+    [-22, -54, 11],
+    [18, -46, 10],
+    [50, -16, 8],
+    [44, -11, 4],
+    [44, 22, 9],
+    [-10, 38, 8],
+    [-48, 22, 9],
+    [-48, -14, 4]
+  ]);
   ctx.stroke();
   ctx.restore();
 }
@@ -785,7 +847,7 @@ export function drawFacilityLabel(ctx, f, hovered) {
   const {x, y, scale: s, label} = f;
   ctx.save();
   ctx.font = `700 ${Math.round(12 * max(0.85, s))}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
-  const ly = y + (f.id === 'catHouse' ? 49 : 31) * s;
+  const ly = y + (f.id === 'catHouse' ? 68 : 31) * s;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';

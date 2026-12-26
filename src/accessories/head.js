@@ -1,5 +1,6 @@
 import {frame, oval, flower} from './geometry.js';
 import {addBall} from '../engine/render/surface.js';
+import {TAU} from '../engine/math.js';
 
 export function buildFlowers(s, rig, side, colors) {
   // Use the actual ear frames, including breed-specific placement and ear flicks.
@@ -31,7 +32,7 @@ function straw(s, head, [straw, ribbon, petals, center]) {
   flower(s, top.offset(12, 4.4, 17.2, 0.48, -0.26), [petals, center], 5.75);
 }
 
-function headphones(s, head, [shell, cushion, heart]) {
+function headphones(s, head, [shell, cushion, star]) {
   for (let i = 0; i <= 32; i++) {
     const t = Math.PI * i / 32;
     addBall(s, head.at(22.7 * Math.cos(t), 1 + 22 * Math.sin(t), -1), 2.5, shell);
@@ -40,11 +41,12 @@ function headphones(s, head, [shell, cushion, heart]) {
     const ear = head.offset(d * 20.7, 0.4, 1.5, d * 1.19);
     oval(s, cushion, ear, 0, 0, 0, 10.2, 11.6, 5.3);
     oval(s, shell, ear, 0, 0, 3.9, 9.3, 10.1, 4.6);
-    for (const sign of [-1, 1]) {
-      const lobe = ear.offset(1.65 * sign, 0.5, 8.1, 0, 0, -sign * 0.62);
-      oval(s, heart, lobe, 0, 0, 0, 2.45, 4, 1.12);
+    oval(s, star, ear, 0, 0, 8.15, 2.0, 2.0, 1.08);
+    for (let i = 0; i < 5; i++) {
+      const ray = ear.offset(0, 0, 8.15, 0, 0, i * TAU / 5);
+      oval(s, star, ray, 0, 1.85, 0, 1.32, 2.15, 1.04);
+      oval(s, star, ray, 0, 3.65, 0, 0.72, 1.55, 0.94);
     }
-    oval(s, heart, ear, 0, -2.25, 8.05, 1.8, 1.9, 1.04);
   }
 }
 

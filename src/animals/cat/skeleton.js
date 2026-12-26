@@ -5,8 +5,9 @@ import {
 } from '../../engine/math.js';
 const {sin, cos, sqrt, abs, min, max, PI, hypot} = Math;
 
-export const TAIL_SEGS = 28;
-const TAIL_LEN  = 48.0;
+export const TAIL_BONES = 6;
+export const TAIL_SEGS  = 28; // Render/material samples along the Catmull-Rom tail spline
+const TAIL_LEN          = 48.0;
 
 export const limbs = [
   {name: 'legFL', front: true, sign: 1}, {name: 'legFR', front: true, sign: -1},
@@ -29,7 +30,7 @@ export const felineSkeleton = {
       {id: name + 'Toe', parent: name + 'Paw', point: r => r.legs[name].foot, frame: r => r.pawAxes[r.legs[name].idx]},
       {id: name + 'Floor', parent: name + 'Paw', point: r => r.legs[name].floor, contact: name, markerOnly: true}
     ]),
-    ...Array.from({length: TAIL_SEGS + 1}, (_, i) => ({
+    ...Array.from({length: TAIL_BONES + 1}, (_, i) => ({
       id: 'tail' + i, parent: i ? 'tail' + (i - 1) : 'pelvis', point: r => r.tail[i],
       color: '#9b59b6', markerOnly: i === 0
     }))
@@ -153,45 +154,54 @@ function constrainCat(pose, {rt, squish, wide, piv, bodyAxes, center0, place0}) 
     pt = add3(pt, CAM_AXES.up, groundW * (floor0 - alt0));
   }
   const tailPts = [pt];
-  const step = TAIL_LEN / TAIL_SEGS;
+  const subPerBone = 4;
+  const totalSteps = TAIL_BONES * subPerBone;
+  const step = TAIL_LEN / totalSteps;
+  const flexUp = tl.flexUp;
+  const flexSide = tl.flexSide;
   let flatMotion = nrm3(reject3(xfAxes(bodyAxes, aim), CAM_AXES.up), mul3(bodyAxes.nose, -1));
 
-  for (let j = 1; j <= TAIL_SEGS; j++) {
-    const u = (j - 0.5) / TAIL_SEGS;
-    // S-curve support: lower half bends upward (+tipUp), upper tip inflects outward (-sHook) to form a true S-silhouette!
-    const riseAt   = tl.riseAt == null ? 0.10 : tl.riseAt;
-    const riseBell = sin(PI * clamp((u - riseAt) / max(0.2, 0.86 - riseAt), 0, 1));
-    const hookOut  = smoothstep(mix(0.56, 0.80, riseAt), 0.98, u);
-    const sPitch   = (tl.tipUp || 0) * riseBell * 1.65 - (tl.sHook || 0) * hookOut * 2.15;
-    const upRate   = ((tl.curlUp || 0) + sPitch) / TAIL_SEGS;
-    const waveTurn = (-(tl.curlSide || 0) + 3.4 * (tl.wave || 0) * cos((tl.phase || 0) - u * 3.6)) / TAIL_SEGS;
-    let next = nrm3(add3(add3(aim, up, upRate), right, waveTurn), aim);
-    let move = xfAxes(bodyAxes, nrm3(lerp3(aim, next, 1.45), aim));
-    const vUp = dot3(move, CAM_AXES.up);
-    const curH = dot3(pt, CAM_AXES.up);
-    const minY = rt.y + mix(3.1, 3.5, u);
-    let hitFloor = false;
-    if (groundW > 0 && curH + vUp * step < minY) {
-      hitFloor = true;
-      const dy = clamp((minY - curH) / step, -1, 1);
-      let plane = nrm3(reject3(move, CAM_AXES.up), flatMotion);
-      if (dot3(plane, flatMotion) < 0) plane = flatMotion;
-      const glided = add3(mul3(plane, sqrt(max(0, 1 - dy * dy))), CAM_AXES.up, dy);
-      move = nrm3(lerp3(move, glided, groundW), move);
-      next = nrm3(invAxes(bodyAxes, move), aim);
+  for (let b = 0; b < TAIL_BONES; b++) {
+    const bFlexUp = flexUp ? (flexUp[b] || 0) : 0;
+    const bFlexSide = flexSide ? (flexSide[b] || 0) : 0;
+    for (let s = 0; s < subPerBone; s++) {
+      const j = b * subPerBone + s + 1;
+      const u = (j - 0.5) / totalSteps;
+      // S-curve support: lower half bends upward (+tipUp), upper tip inflects outward (-sHook) to form a true S-silhouette!
+      const riseAt   = tl.riseAt == null ? 0.10 : tl.riseAt;
+      const riseBell = sin(PI * clamp((u - riseAt) / max(0.2, 0.86 - riseAt), 0, 1));
+      const hookOut  = smoothstep(mix(0.56, 0.80, riseAt), 0.98, u);
+      const sPitch   = (tl.tipUp || 0) * riseBell * 1.65 - (tl.sHook || 0) * hookOut * 2.15;
+      const upRate   = ((tl.curlUp || 0) + sPitch) / totalSteps + bFlexUp / subPerBone;
+      const waveTurn = (-(tl.curlSide || 0) + 3.4 * (tl.wave || 0) * cos((tl.phase || 0) - u * 3.6)) / totalSteps + bFlexSide / subPerBone;
+      let next = nrm3(add3(add3(aim, up, upRate), right, waveTurn), aim);
+      let move = xfAxes(bodyAxes, nrm3(lerp3(aim, next, 1.45), aim));
+      const vUp = dot3(move, CAM_AXES.up);
+      const curH = dot3(pt, CAM_AXES.up);
+      const minY = rt.y + mix(3.1, 3.5, u);
+      let hitFloor = false;
+      if (groundW > 0 && curH + vUp * step < minY) {
+        hitFloor = true;
+        const dy = clamp((minY - curH) / step, -1, 1);
+        let plane = nrm3(reject3(move, CAM_AXES.up), flatMotion);
+        if (dot3(plane, flatMotion) < 0) plane = flatMotion;
+        const glided = add3(mul3(plane, sqrt(max(0, 1 - dy * dy))), CAM_AXES.up, dy);
+        move = nrm3(lerp3(move, glided, groundW), move);
+        next = nrm3(invAxes(bodyAxes, move), aim);
+      }
+      flatMotion = nrm3(reject3(move, CAM_AXES.up), flatMotion);
+      pt = add3(pt, move, step);
+      if (hitFloor) {
+        // Eliminate spherical holonomy roll on floor-resting tails so they curl flat along the ground without hooking up!
+        const flatRight = nrm3(cross3(next, V3(0, 1, 0)), right);
+        right = nrm3(lerp3(nrm3(reject3(right, next), right), flatRight, groundW), right);
+      } else {
+        right = nrm3(reject3(right, next), right);
+      }
+      up = nrm3(cross3(right, next), up);
+      aim = next;
     }
-    flatMotion = nrm3(reject3(move, CAM_AXES.up), flatMotion);
-    pt = add3(pt, move, step);
     tailPts.push(pt);
-    if (hitFloor) {
-      // Eliminate spherical holonomy roll on floor-resting tails so they curl flat along the ground without hooking up!
-      const flatRight = nrm3(cross3(next, V3(0, 1, 0)), right);
-      right = nrm3(lerp3(nrm3(reject3(right, next), right), flatRight, groundW), right);
-    } else {
-      right = nrm3(reject3(right, next), right);
-    }
-    up = nrm3(cross3(right, next), up);
-    aim = next;
   }
 
   // Ear tip positions for optional skeleton debug overlay

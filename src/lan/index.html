@@ -22,12 +22,14 @@
         <button id="inlineRenameCancel" class="mini-btn">取消</button>
       </div>
       <button id="editProfileBtn" class="chip-btn">宠物图鉴与装扮</button>
+      <button id="controlModeBtn" class="chip-btn" title="切换自由行动或鼠标控制">🐾 自由行动</button>
     </div>
 
     <div class="hud-right">
       <div id="scoreBadge" class="status-pill score-pill" hidden>🏆 <span id="scoreText">0</span></div>
       <button id="addBotBtn" class="chip-btn" title="添加一只电脑玩家宠物">+ 电脑</button>
       <button id="removeBotBtn" class="chip-btn" title="移除一只电脑玩家宠物">- 电脑</button>
+      <button id="sfxToggleBtn" class="chip-btn" title="开关音效" aria-label="开关音效">🔊</button>
       <span id="statusBadge" class="status-pill">连接中...</span>
       <button id="shareUrlBtn" class="chip-btn" title="点击复制局域网联机地址">局域网地址</button>
     </div>
@@ -35,106 +37,122 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <footer class="hud-bottom">
-    <div id="actionBar" class="bar-group"></div>
-    <div class="bar-divider"></div>
-    <div id="facilityBar" class="bar-group">
-      <button class="fac-btn" data-fac="catHouse">🏠 猫屋</button>
-      <button class="fac-btn" data-fac="catBed">🛏️ 猫窝</button>
-      <button class="fac-btn" data-fac="waterBowl">💧 饮水</button>
-      <button class="fac-btn" data-fac="foodBowl">🐟 猫粮</button>
-    </div>
-    <div class="bar-divider"></div>
-    <div id="toyBar" class="bar-group">
-      <button class="fac-btn" data-prop="feed" title="给猫粮碗加餐吸引大家">🍖 加餐</button>
-      <button class="fac-btn" data-prop="wand" title="丢出逗猫棒">🪶 逗猫棒</button>
-      <button class="fac-btn" data-prop="box" title="放一个空纸箱">📦 纸箱</button>
-      <button class="fac-btn" data-prop="roomba" title="召唤扫地机器人巡逻">🤖 扫地机</button>
-    </div>
-  </footer>
-
-  <!-- Full-screen Pet Catalog / Creation Studio (inspired by warm pastel catalog layout) -->
+  <!-- Full-screen Pet Creation / Customization Studio -->
   <div id="onboardModal" class="catalog-overlay" hidden>
+    <!-- Top Bar: Owner chip (left), Logo & subtitle (center), Settings gear (right) -->
     <div class="catalog-topbar">
-      <div class="catalog-title-group">
-        <button id="onboardClose" class="circle-back-btn" aria-label="返回游乐场">←</button>
-        <h2 id="onboardTitle">宠物图鉴</h2>
+      <div class="topbar-left">
+        <button id="onboardClose" class="circle-icon-btn" aria-label="返回游乐场" title="返回游乐场">←</button>
+        <label class="owner-chip" title="点击修改主人昵称">
+          <span class="owner-chip-label">主人</span>
+          <input id="inputUsername" class="owner-chip-input" type="text" maxlength="16" placeholder="输入昵称">
+          <span class="owner-chip-edit" aria-hidden="true">✎</span>
+        </label>
       </div>
-      <div class="catalog-mode-tabs">
-        <button id="tabAccBtn" type="button" class="top-tab-btn active">🎀 装扮配饰</button>
-        <button id="tabTraitBtn" type="button" class="top-tab-btn">✨ 性格设置</button>
+
+      <div class="topbar-center">
+        <div class="game-logo" aria-label="宠物游乐园">
+          <svg class="game-logo-svg" viewBox="0 0 340 84" role="img" aria-label="宠物游乐园">
+            <defs>
+              <filter id="logoShadow" x="-15%" y="-15%" width="130%" height="145%">
+                <feDropShadow dx="0" dy="4" stdDeviation="3" flood-color="#8b4d1d" flood-opacity="0.28"/>
+              </filter>
+            </defs>
+            <g filter="url(#logoShadow)" font-family="'YouYuan', 'STYuanti-SC-Bold', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-weight="900" font-size="52" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+              <text x="170" y="60" fill="none" stroke="#f7cf86" stroke-width="20">宠物游乐园</text>
+              <text x="170" y="60" fill="none" stroke="#5b3a24" stroke-width="13">宠物游乐园</text>
+              <text x="170" y="60" fill="#fffdf7">宠物游乐园</text>
+            </g>
+          </svg>
+        </div>
+        <div id="onboardTitle" class="onboard-subtitle">正在创建宠物...</div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="settings-wrap">
+          <button id="onboardSettingsBtn" type="button" class="circle-icon-btn gear-btn" aria-label="快捷设置" aria-expanded="false" title="快捷设置">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32a.5.5 0 0 0 .6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96a.5.5 0 0 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/>
+            </svg>
+          </button>
+          <div id="onboardSettingsMenu" class="settings-popover" hidden>
+            <button id="onboardSfxToggleBtn" type="button" class="popover-item">🔊 音效：开启</button>
+            <button id="randomizePetBtn" type="button" class="popover-item">🎲 随机搭配宠物</button>
+            <button id="clearOutfitBtn" type="button" class="popover-item">✨ 卸下全部配饰</button>
+            <button id="resetTraitsBtn" type="button" class="popover-item">↺ 恢复品种默认性格</button>
+          </div>
+        </div>
       </div>
     </div>
 
+    <!-- Main 3-Column Content -->
     <div class="catalog-main">
-      <!-- Left vertical circular breed avatar rail -->
-      <aside id="breedGrid" class="breed-rail" aria-label="宠物品种列表"></aside>
+      <!-- Left Column: Select Pet Card -->
+      <aside class="studio-card pet-select-card" aria-label="选择宠物">
+        <div class="card-ribbon">
+          <span class="star">★</span>
+          <span>选择宠物</span>
+          <span class="star">★</span>
+        </div>
+        <div id="breedGrid" class="breed-grid"></div>
+      </aside>
 
-      <!-- Center live 3D pet showcase + cat-eared name bar -->
+      <!-- Center Column: Live Free-Roaming Pet Showcase -->
       <section class="stage-col">
-        <div class="stage-showcase">
-          <div class="stage-shadow"></div>
-          <canvas id="previewCanvas" width="440" height="380"></canvas>
+        <div id="stageShowcase" class="stage-showcase">
+          <canvas id="previewCanvas" aria-label="宠物自由活动预览区"></canvas>
         </div>
-
-        <div class="cat-name-bar">
-          <div class="cat-ear-badge">🐾</div>
-          <input id="inputPetName" class="cat-name-input" type="text" maxlength="16" placeholder="给宠物取个名字">
-          <span class="cat-name-edit-icon">✎</span>
-        </div>
-
-        <label class="owner-pill">
-          <span>主人用户名</span>
-          <input id="inputUsername" type="text" maxlength="16" placeholder="例如：小明">
-        </label>
       </section>
 
-      <!-- Right floating white rounded card -->
-      <section class="decor-card">
-        <div class="decor-card-ribbon">
-          <span class="star">★</span>
-          <span id="cardRibbonTitle">配饰装扮</span>
-          <span class="star">★</span>
-        </div>
+      <!-- Right Column: Accessories Card (top) + Personality Card (bottom) -->
+      <div class="right-col">
+        <section class="studio-card decor-card" aria-label="配饰装扮">
+          <div class="card-ribbon">
+            <span class="star">★</span>
+            <span>配饰装扮</span>
+            <span class="star">★</span>
+          </div>
+          <div id="accessorySlots" class="acc-slots-list"></div>
+        </section>
 
-        <!-- Tab 1: Accessories -->
-        <div id="panelAccessories" class="card-panel">
-          <div id="slotTabs" class="slot-subtabs"></div>
-          <div id="accessoryPicker" class="acc-tile-grid"></div>
-          <div id="accessoryColors" class="color-list"></div>
-        </div>
-
-        <!-- Tab 2: Personality Sliders -->
-        <div id="panelTraits" class="card-panel" hidden>
-          <div class="traits-head">
-            <span id="breedTraitLabel" class="trait-preset-badge">慵懒干饭</span>
-            <button id="resetTraitsBtn" type="button" class="link-btn">恢复品种默认</button>
+        <section class="studio-card trait-card" aria-label="性格设置">
+          <div class="card-ribbon">
+            <span class="star">★</span>
+            <span>性格设置</span>
+            <span class="star">★</span>
           </div>
           <div class="sliders-list">
-            <label class="slider-row">
-              <div class="slider-meta"><span>话痨程度（爱叫）</span><strong id="valTalkative">52%</strong></div>
+            <label class="slider-row" title="数值越高越爱叫唤互动">
+              <div class="slider-meta"><span>话痨程度</span><strong id="valTalkative">52%</strong></div>
               <input id="sliderTalkative" type="range" min="5" max="100" value="52">
             </label>
-            <label class="slider-row">
-              <div class="slider-meta"><span>活泼贪玩（主动玩球 / 被高速球吸引）</span><strong id="valPlayful">44%</strong></div>
+            <label class="slider-row" title="数值越高越喜欢主动玩球和被高速球吸引">
+              <div class="slider-meta"><span>活泼贪玩</span><strong id="valPlayful">44%</strong></div>
               <input id="sliderPlayful" type="range" min="5" max="100" value="44">
             </label>
-            <label class="slider-row">
-              <div class="slider-meta"><span>慵懒爱睡（爱去猫窝 / 伸懒腰）</span><strong id="valLazy">82%</strong></div>
+            <label class="slider-row" title="数值越高越喜欢去猫窝休息和伸懒腰">
+              <div class="slider-meta"><span>慵懒爱睡</span><strong id="valLazy">82%</strong></div>
               <input id="sliderLazy" type="range" min="5" max="100" value="82">
             </label>
-            <label class="slider-row">
-              <div class="slider-meta"><span>追球执着（玩球耐力）</span><strong id="valBallDrive">48%</strong></div>
+            <label class="slider-row" title="数值越高玩球的耐力越持久">
+              <div class="slider-meta"><span>追球执着</span><strong id="valBallDrive">48%</strong></div>
               <input id="sliderBallDrive" type="range" min="5" max="100" value="48">
             </label>
           </div>
-          <p class="trait-tip">提示：高速拍飞网球会随机吸引房间里其他猫咪一起追球玩！</p>
-        </div>
+        </section>
+      </div>
+    </div>
 
-        <div class="decor-card-footer">
-          <button id="submitProfileBtn" type="button" class="teal-save-btn">保存并进入</button>
+    <!-- Bottom Footer Row (Strictly below both side cards) -->
+    <div class="catalog-footer">
+      <div class="stage-bottom-bar">
+        <div class="cat-name-bar">
+          <div class="cat-ear-badge">🐾</div>
+          <input id="inputPetName" class="cat-name-input" type="text" maxlength="16" placeholder="给宠物取个名字">
+          <span class="cat-name-edit-icon" aria-hidden="true">✎</span>
         </div>
-      </section>
+        <button id="submitProfileBtn" type="button" class="teal-save-btn">进入游乐场</button>
+      </div>
     </div>
   </div>
 

@@ -89,6 +89,21 @@ export function clearSurface(s) {
 }
 
 function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion) {
+  if (s.gpu) {
+    const idx = s.count * 12;
+    if (idx + 12 > s.prims.length) return;
+    const p = s.prims;
+    p[idx] = center.x; p[idx + 1] = center.y; p[idx + 2] = center.z; p[idx + 3] = r;
+    p[idx + 4] = xx; p[idx + 5] = yy; p[idx + 6] = xy; p[idx + 7] = zx;
+    p[idx + 8] = zy; p[idx + 9] = zz; p[idx + 10] = part; p[idx + 11] = 0;
+    s.count++;
+    const mx = center.x + MODEL_X0, my = center.y + MODEL_Y0;
+    if (mx - r < s.xMin) s.xMin = mx - r;
+    if (mx + r > s.xMax) s.xMax = mx + r;
+    if (my - r < s.yMin) s.yMin = my - r;
+    if (my + r > s.yMax) s.yMax = my + r;
+    return;
+  }
   const {samples, w, h, kRad, softD, parts, depth} = s;
   const margin = kRad + softD + 3;
   const cx = (center.x + MODEL_X0) * samples - 0.5;

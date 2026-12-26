@@ -42,93 +42,323 @@ export function isBallInGoal(goal, toy) {
   return toy.x >= goal.minX && toy.x <= goal.maxX && toy.y >= goal.minY && toy.y <= goal.maxY;
 }
 
-export function drawGoal(ctx, goal, flashT = 0) {
+// Rebound the ball off the goal's front posts and left/right side nets so it can ONLY enter through the front mouth!
+export function collideBallWithGoal(goal, toy, prevX = toy.x, prevY = toy.y) {
+  if (!goal || !toy) return false;
+  const s = goal.scale || 1;
+  const xL = goal.x - goal.halfW;
+  const xR = goal.x + goal.halfW;
+  const yFront = goal.y - goal.depth * 0.58;
+  const yBack = goal.y + goal.depth * 0.78;
+  const ballR = 15 * s;
+  const postHitR = ballR + 5 * s;
+  let hit = false;
+
+  // 1. Front left & right goalposts (circular rebound)
+  for (const px of [xL, xR]) {
+    const dx = toy.x - px;
+    const dy = toy.y - yFront;
+    const d = hypot(dx, dy);
+    if (d < postHitR) {
+      const nx = d > 0.5 ? dx / d : (px === xL ? -1 : 1);
+      const ny = d > 0.5 ? dy / d : -1;
+      toy.x = px + nx * postHitR;
+      toy.y = yFront + ny * postHitR;
+      const vn = toy.vx * nx + toy.vy * ny;
+      if (vn < 0) {
+        toy.vx -= 1.78 * vn * nx;
+        toy.vy -= 1.78 * vn * ny;
+      }
+      hit = true;
+    }
+  }
+
+  // 2. Left & right side net walls (block side entry from outside; keep inside ball contained)
+  if (toy.y >= yFront - ballR * 0.25 && toy.y <= yBack + ballR) {
+    if (prevX <= xL && toy.x > xL - ballR && toy.x < goal.x) {
+      toy.x = xL - ballR;
+      toy.vx = -max(Math.abs(toy.vx) * 0.74, 30 * s);
+      hit = true;
+    } else if (prevX >= xR && toy.x < xR + ballR && toy.x > goal.x) {
+      toy.x = xR + ballR;
+      toy.vx = max(Math.abs(toy.vx) * 0.74, 30 * s);
+      hit = true;
+    } else if (prevX > xL && prevX < xR && toy.y >= yFront) {
+      const innerPad = ballR * 0.65;
+      if (toy.x < xL + innerPad) {
+        toy.x = xL + innerPad;
+        toy.vx = Math.abs(toy.vx) * 0.58;
+        hit = true;
+      } else if (toy.x > xR - innerPad) {
+        toy.x = xR - innerPad;
+        toy.vx = -Math.abs(toy.vx) * 0.58;
+        hit = true;
+      }
+    }
+  }
+
+  return hit;
+}
+
+// Keep the ball from ever overlapping or resting on top of the 4 corner interactive facilities
+export function collideBallWithFacilities(facilities, toy) {
+  if (!facilities || !facilities.length || !toy) return false;
+  let hit = false;
+  for (const fac of facilities) {
+    const s = fac.scale || 1;
+    const ballR = 16 * s;
+    const exclR = (fac.radius || 52 * s) * 0.86 + ballR;
+    const dx = toy.x - fac.x;
+    const dy = toy.y - fac.y;
+    const d = hypot(dx, dy);
+    if (d < exclR) {
+      const nx = d > 0.5 ? dx / d : (fac.x < 400 ? 1 : -1);
+      const ny = d > 0.5 ? dy / d : 1;
+      toy.x = fac.x + nx * exclR;
+      toy.y = fac.y + ny * exclR;
+      const vn = toy.vx * nx + toy.vy * ny;
+      if (vn < 0) {
+        toy.vx -= 1.72 * vn * nx;
+        toy.vy -= 1.72 * vn * ny;
+      } else if (hypot(toy.vx, toy.vy) < 40 * s) {
+        toy.vx += nx * 36 * s;
+        toy.vy += ny * 36 * s;
+      }
+      hit = true;
+    }
+  }
+  return hit;
+}
+
+function goalGeometry(goal) {
   const {x, y, halfW, depth, scale: s} = goal;
+  const inset = 10 * s;
+  const xFL = x - halfW;
+  const xFR = x + halfW;
+  const xBL = x - halfW + inset;
+  const xBR = x + halfW - inset;
+  const yFront = y - depth * 0.58;
+  const yBack = y + depth * 0.62;
+  const hFront = 40 * s;
+  const hBack = 24 * s;
+  return {
+    x, y, halfW, depth, s,
+    xFL, xFR, xBL, xBR,
+    yFront, yBack,
+    yFT: yFront - hFront,
+    yBT: yBack - hBack
+  };
+}
+
+function drawPipe(ctx, x1, y1, x2, y2, radius, {body = '#fbf7f0', shade = '#d8cec1', highlight = '#ffffff'} = {}) {
+  const d = max(1, hypot(x2 - x1, y2 - y1));
+  const nx = -(y2 - y1) / d;
+  const ny = (x2 - x1) / d;
+  const off = radius * 0.34;
+
+  // 1. Warm brown outer contour
+  ctx.strokeStyle = FAC_OUTLINE;
+  ctx.lineWidth = radius * 2 + 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  // 2. Main cylindrical pipe body
+  ctx.strokeStyle = body;
+  ctx.lineWidth = radius * 2;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  // 3. Underside / shadow edge for 3D roundness
+  ctx.strokeStyle = shade;
+  ctx.lineWidth = radius * 0.72;
+  ctx.beginPath();
+  ctx.moveTo(x1 - nx * off, y1 - ny * off);
+  ctx.lineTo(x2 - nx * off, y2 - ny * off);
+  ctx.stroke();
+
+  // 4. Crisp sunlit specular highlight
+  ctx.strokeStyle = highlight;
+  ctx.lineWidth = max(1, radius * 0.48);
+  ctx.beginPath();
+  ctx.moveTo(x1 + nx * off, y1 + ny * off);
+  ctx.lineTo(x2 + nx * off, y2 + ny * off);
+  ctx.stroke();
+}
+
+// Floor layer of the goal (drawn UNDER pets and ball)
+export function drawGoalBase(ctx, goal, flashT = 0) {
+  const g = goalGeometry(goal);
+  const {x, y, halfW, depth, s, xFL, xFR, xBL, xBR, yFront, yBack} = g;
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Feathered soft ground shadow
-  softShadow(ctx, x - 4 * s, y + 6 * s, halfW * 1.18, depth * 1.15, 0.38);
+  // Feathered outer ground shadow
+  softShadow(ctx, x - 3 * s, y + 7 * s, halfW * 1.18, depth * 1.25, 0.34);
 
   // Subtle pastel green goal crease semicircle in front of the mouth (facing up)
-  ctx.fillStyle = flashT > 0 ? `rgba(128, 224, 168, ${0.28 + flashT * 0.35})` : 'rgba(156, 206, 152, 0.22)';
+  ctx.fillStyle = flashT > 0 ? `rgba(128, 224, 168, ${0.28 + flashT * 0.35})` : 'rgba(156, 206, 152, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(x, y - depth * 0.55, halfW * 0.96, depth * 0.95, 0, Math.PI, TAU);
+  ctx.ellipse(x, yFront, halfW * 0.96, depth * 0.92, 0, Math.PI, TAU);
   ctx.closePath();
   ctx.fill();
 
-  const xL = x - halfW;
-  const xR = x + halfW;
-  const yFront = y - depth * 0.55;
-  const yBack = y + depth * 0.55;
-  const hPost = 30 * s;
-
-  // Back & side woven net fill
-  ctx.fillStyle = 'rgba(255, 252, 245, 0.50)';
+  // Soft chalk arc & goal line on floor
+  ctx.strokeStyle = flashT > 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 251, 240, 0.62)';
+  ctx.lineWidth = 2.0 * s;
   ctx.beginPath();
-  ctx.moveTo(xL, yFront - hPost);
-  ctx.lineTo(xR, yFront - hPost);
-  ctx.lineTo(xR - 6 * s, yBack - hPost * 0.45);
-  ctx.lineTo(xR - 6 * s, yBack);
-  ctx.lineTo(xL + 6 * s, yBack);
-  ctx.lineTo(xL + 6 * s, yBack - hPost * 0.45);
+  ctx.ellipse(x, yFront, halfW * 0.94, depth * 0.90, 0, Math.PI, TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(xFL + 2 * s, yFront);
+  ctx.lineTo(xFR - 2 * s, yFront);
+  ctx.stroke();
+
+  // Shaded recessed floor area inside the goal box (gives instant 3D depth)
+  const innerGrad = ctx.createLinearGradient(x, yFront, x, yBack);
+  innerGrad.addColorStop(0, flashT > 0 ? `rgba(128, 228, 172, ${0.22 + flashT * 0.25})` : 'rgba(116, 86, 56, 0.14)');
+  innerGrad.addColorStop(1, 'rgba(84, 58, 36, 0.28)');
+  ctx.fillStyle = innerGrad;
+  ctx.beginPath();
+  ctx.moveTo(xFL, yFront);
+  ctx.lineTo(xFR, yFront);
+  ctx.lineTo(xBR, yBack);
+  ctx.lineTo(xBL, yBack);
   ctx.closePath();
   ctx.fill();
 
-  // Delicate woven net mesh lines
-  ctx.strokeStyle = 'rgba(130, 112, 96, 0.32)';
-  ctx.lineWidth = 1.2;
-  for (let i = 1; i <= 7; i++) {
-    const t = i / 8;
-    const fx = xL + (xR - xL) * t;
-    const bx = (xL + 6 * s) + (xR - xL - 12 * s) * t;
-    ctx.beginPath();
-    ctx.moveTo(fx, yFront - hPost);
-    ctx.lineTo(bx, yBack - hPost * 0.45);
-    ctx.lineTo(bx, yBack);
-    ctx.stroke();
-  }
-  for (let j = 1; j <= 3; j++) {
-    const u = j / 4;
-    const ny = yFront - hPost + (yBack - (yFront - hPost)) * u;
-    ctx.beginPath();
-    ctx.moveTo(xL + 6 * s * u, ny);
-    ctx.lineTo(xR - 6 * s * u, ny);
-    ctx.stroke();
-  }
-
-  // White-pipe 2.5D goal frame with ~half-cat outer contour
-  const drawFrame = () => {
-    ctx.beginPath();
-    // Back base & rear supports
-    ctx.moveTo(xL, yFront);
-    ctx.lineTo(xL + 6 * s, yBack);
-    ctx.lineTo(xR - 6 * s, yBack);
-    ctx.lineTo(xR, yFront);
-    // Front posts & crossbar
-    ctx.moveTo(xL, yFront);
-    ctx.lineTo(xL, yFront - hPost);
-    ctx.lineTo(xR, yFront - hPost);
-    ctx.lineTo(xR, yFront);
-    // Top side braces
-    ctx.moveTo(xL, yFront - hPost);
-    ctx.lineTo(xL + 6 * s, yBack - hPost * 0.45);
-    ctx.lineTo(xL + 6 * s, yBack);
-    ctx.moveTo(xR, yFront - hPost);
-    ctx.lineTo(xR - 6 * s, yBack - hPost * 0.45);
-    ctx.lineTo(xR - 6 * s, yBack);
-  };
-  ctx.strokeStyle = FAC_OUTLINE;
-  ctx.lineWidth = 6.2 * s;
-  drawFrame();
-  ctx.stroke();
-  ctx.strokeStyle = '#fffdf8';
-  ctx.lineWidth = 3.6 * s;
-  drawFrame();
-  ctx.stroke();
+  // Ground-level base rails
+  const rBase = 2.3 * s;
+  drawPipe(ctx, xBL, yBack, xBR, yBack, rBase, {body: '#ede4d8', shade: '#c7bab0', highlight: '#faf6ef'});
+  drawPipe(ctx, xFL, yFront, xBL, yBack, rBase, {body: '#f2eae0', shade: '#cfc3b6', highlight: '#fdfaf4'});
+  drawPipe(ctx, xFR, yFront, xBR, yBack, rBase, {body: '#f2eae0', shade: '#cfc3b6', highlight: '#fdfaf4'});
 
   ctx.restore();
+}
+
+// Raised 3D goal frame & translucent net (drawn ABOVE pets and ball!)
+export function drawGoalFront(ctx, goal, flashT = 0) {
+  const g = goalGeometry(goal);
+  const {s, xFL, xFR, xBL, xBR, yFront, yBack, yFT, yBT} = g;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const netLine = flashT > 0
+    ? `rgba(255, 245, 200, ${0.52 + flashT * 0.30})`
+    : 'rgba(118, 98, 82, 0.34)';
+
+  // Helper to fill & grid a quad (p0, p1, p2, p3) in perspective
+  const drawNetQuad = (p0, p1, p2, p3, fill, cols, rows) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
+    ctx.lineTo(p3[0], p3[1]);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = netLine;
+    ctx.lineWidth = max(0.9, 1.15 * s);
+    for (let i = 1; i < cols; i++) {
+      const t = i / cols;
+      const ax = p0[0] + (p1[0] - p0[0]) * t;
+      const ay = p0[1] + (p1[1] - p0[1]) * t;
+      const bx = p3[0] + (p2[0] - p3[0]) * t;
+      const by = p3[1] + (p2[1] - p3[1]) * t;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+    for (let j = 1; j < rows; j++) {
+      const u = j / rows;
+      const ax = p0[0] + (p3[0] - p0[0]) * u;
+      const ay = p0[1] + (p3[1] - p0[1]) * u;
+      const bx = p1[0] + (p2[0] - p1[0]) * u;
+      const by = p1[1] + (p2[1] - p1[1]) * u;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+  };
+
+  // 1. Front posts & crossbar (behind the sloped roof/back net? No — front mouth is in front of the ball,
+  //    while the rear wall is closest to the viewer's bottom edge in top-down 2.5D!)
+  //    In top-down 2.5D facing UP:
+  //    yFront is further UP the screen (farther from viewer), yBack is further DOWN (closer to viewer).
+  //    So draw order from far to near is:
+  //    (a) Front posts & crossbar -> (b) Left & Right side nets -> (c) Sloped top roof net -> (d) Back net & rear pipes!
+  const rFront = 3.2 * s;
+  const rRear = 2.4 * s;
+
+  // (a) Front goal posts & crossbar
+  drawPipe(ctx, xFL, yFront, xFL, yFT, rFront);
+  drawPipe(ctx, xFR, yFront, xFR, yFT, rFront);
+  drawPipe(ctx, xFL, yFT, xFR, yFT, rFront);
+
+  // Sporty coral-red accent bands near the front crossbar corners
+  const bandLen = 11 * s;
+  ctx.strokeStyle = '#e86f58';
+  ctx.lineWidth = rFront * 1.95;
+  ctx.beginPath();
+  ctx.moveTo(xFL + 4 * s, yFT);
+  ctx.lineTo(xFL + 4 * s + bandLen, yFT);
+  ctx.moveTo(xFR - 4 * s, yFT);
+  ctx.lineTo(xFR - 4 * s - bandLen, yFT);
+  ctx.stroke();
+
+  // (b) Left & Right slanted side net panels (slightly shaded for 3D side contrast)
+  drawNetQuad([xFL, yFT], [xBL, yBT], [xBL, yBack], [xFL, yFront], 'rgba(244, 234, 220, 0.34)', 3, 4);
+  drawNetQuad([xFR, yFT], [xBR, yBT], [xBR, yBack], [xFR, yFront], 'rgba(238, 226, 210, 0.38)', 3, 4);
+
+  // (c) Sloped top roof net (brighter sunlit plane)
+  drawNetQuad(
+    [xFL, yFT], [xFR, yFT], [xBR, yBT], [xBL, yBT],
+    flashT > 0 ? `rgba(255, 252, 225, ${0.44 + flashT * 0.25})` : 'rgba(255, 253, 248, 0.42)',
+    8, 3
+  );
+
+  // (d) Back net wall (closest to viewer, translucent so pet & ball remain clearly visible inside!)
+  drawNetQuad(
+    [xBL, yBT], [xBR, yBT], [xBR, yBack], [xBL, yBack],
+    'rgba(248, 240, 230, 0.36)',
+    8, 3
+  );
+
+  // (e) Slanted side roof braces + rear upright supports + rear top bar
+  drawPipe(ctx, xFL, yFT, xBL, yBT, rRear, {body: '#f7f2ea', shade: '#d4c9bc', highlight: '#ffffff'});
+  drawPipe(ctx, xFR, yFT, xBR, yBT, rRear, {body: '#f7f2ea', shade: '#d4c9bc', highlight: '#ffffff'});
+  drawPipe(ctx, xBL, yBT, xBL, yBack, rRear, {body: '#f2ebe1', shade: '#cfc3b6', highlight: '#fdfaf4'});
+  drawPipe(ctx, xBR, yBT, xBR, yBack, rRear, {body: '#f2ebe1', shade: '#cfc3b6', highlight: '#fdfaf4'});
+  drawPipe(ctx, xBL, yBT, xBR, yBT, rRear, {body: '#f7f2ea', shade: '#d4c9bc', highlight: '#ffffff'});
+
+  // Corner joint caps for crisp miniature-furniture craft feel
+  for (const [cx, cy, r] of [
+    [xFL, yFT, rFront * 1.05], [xFR, yFT, rFront * 1.05],
+    [xBL, yBT, rRear * 1.08], [xBR, yBT, rRear * 1.08]
+  ]) {
+    ctx.fillStyle = '#fffdf8';
+    ctx.strokeStyle = FAC_OUTLINE;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+export function drawGoal(ctx, goal, flashT = 0) {
+  drawGoalBase(ctx, goal, flashT);
+  drawGoalFront(ctx, goal, flashT);
 }
 
 // 2. Slowly drifting sunlit patch on the rug (synced via roomTime across LAN)

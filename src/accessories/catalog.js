@@ -6,7 +6,7 @@ export const items = {
   flower: {label: '花朵', fields: ['花瓣', '花心'], colors: ['#ff94a9', '#ffd466']},
   cap: {label: '棒球帽', fields: ['帽身', '拼色', '帽檐'], colors: ['#ee6546', '#fff8e9', '#309c98']},
   straw: {label: '小花草帽', fields: ['草帽', '帽带', '花瓣', '花心'], colors: ['#f6bd72', '#ad6642', '#fffdf1', '#ffbf28']},
-  headphones: {label: '爱心耳机', fields: ['外壳', '软垫', '爱心'], colors: ['#ff9fb5', '#d35877', '#fff2f1']}
+  headphones: {label: '星星耳机', fields: ['外壳', '软垫', '星星'], colors: ['#ff9fb5', '#d35877', '#fff2f1']}
 };
 
 export const slots = {

@@ -1,5 +1,6 @@
 import { shadeSurfaceAndOutline } from './lighting.js';
 import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, getSurface, clearSurface, softenSurface } from './surface.js';
+import { getGpuRenderer } from './gpu.js';
 import { TAU } from '../math.js';
 const {min, max, floor, ceil} = Math;
 
@@ -24,9 +25,55 @@ function drawSkeletonOverlay(c, rig) {
 export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null) {
   const {pose} = rig;
   const owner = c.canvas.ownerDocument;
-  const dpr = min(owner.defaultView?.devicePixelRatio || 1, 2);
-  const eff = scale * dpr;
-  const samples = eff < 1.05 ? 1 : (eff > 2.25 ? 3 : 2);
+  const win = owner.defaultView;
+  const dpr = min(win?.devicePixelRatio || 1, 2);
+  const isCoarse = Boolean(win?.matchMedia?.('(pointer: coarse)')?.matches);
+  // Respect the canvas's actual transform (includes both DPR and camera zoom!)
+  const m = c.getTransform ? c.getTransform() : null;
+  const ctxScale = m ? Math.hypot(m.a, m.b) : dpr;
+  const eff = scale * (ctxScale > 0.01 ? ctxScale : dpr);
+  // Cap desktop supersampling to 2x (432x400 per pet is already razor-sharp even on 2K/4K monitors;
+  // 3x = 9x pixels and causes severe CPU frame drops when 5-6 pets are on screen together!)
+  const samples = isCoarse
+    ? (eff < 1.85 ? 1 : 2)
+    : (eff < 1.05 ? 1 : 2);
+  // Default to WebGL2 GPU acceleration when supported; fall back transparently to CPU otherwise
+  const gpu = skin.gpuSpec ? getGpuRenderer(owner) : null;
+  if (gpu) {
+    const rec = gpu.beginRecord();
+    skin.build(rec, rig);
+    if (decorate) decorate(rec, rig, skin.material);
+
+    c.save();
+    c.translate(x, y);
+    c.scale(scale, scale);
+    skin.shadow?.(c, rig, pose);
+    c.restore();
+
+    const rect = gpu.render(samples, rig, skin.gpuSpec, decorate?.palette);
+    if (rect) {
+      c.save();
+      c.imageSmoothingEnabled = true;
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(
+        gpu.canvas, rect.sx, rect.sy, rect.sw, rect.sh,
+        x + (rect.left - MODEL_X0) * scale,
+        y + (rect.top  - MODEL_Y0) * scale,
+        (rect.right - rect.left) * scale,
+        (rect.bottom - rect.top) * scale
+      );
+      c.restore();
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      skin.effects?.(c, rig, pose);
+      if (debug) drawSkeletonOverlay(c, rig);
+      c.restore();
+      return rig;
+    }
+  }
+
+  // CPU software-rasterizer fallback (used when WebGL2 is unavailable or in headless/Node tests)
   const s = getSurface(samples, owner);
 
   clearSurface(s);

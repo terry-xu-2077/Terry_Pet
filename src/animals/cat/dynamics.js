@@ -1,5 +1,6 @@
 import { WALK_CFG, RUN_CFG } from './locomotion.js';
-import { DEG, clamp, mix, smoothstep, ramp, frac, wrapAngle, follow, bump, win, hold4 } from '../../engine/math.js';
+import { TAIL_BONES } from './skeleton.js';
+import { DEG, TAU, clamp, mix, smoothstep, ramp, frac, wrapAngle, follow, bump, win, hold4 } from '../../engine/math.js';
 const {sin, cos, abs, min, max} = Math;
 
 export function updateDynamics(cat, dt, {random, scale, moved, prevSpeed, maxWalk, maxTurn, yawErr, isSwiping, target, heading, isSleeping}) {
@@ -10,10 +11,54 @@ export function updateDynamics(cat, dt, {random, scale, moved, prevSpeed, maxWal
   const wantLead = clamp(yawErr * 0.45 + cat.turnRate * 0.04, -0.52, 0.52) * ramp(abs(cat.turnRate) + abs(yawErr) * 2, 0.25, 1.8);
   cat.turnLead = mix(cat.turnLead, wantLead, follow(14, dt));
 
-  cat.tailTorque += ((cat.turnRate * 0.075 - cat.tailSpring) * 180 - cat.tailTorque * 16) * dt;
-  cat.tailSpring = clamp(cat.tailSpring + cat.tailTorque * dt, -0.75, 0.75);
+  // Multi-segment coupled elastic tail chain (6 bones: stiff base -> supple, bouncy whip tip!)
+  cat.tailTime = (cat.tailTime || 0) + dt;
+  const accel = (cat.speed - cat.prevSpeed) / max(0.008, dt);
+  const accelNorm = clamp(accel / (1400 * max(0.4, scale)), -1, 1);
+  const speedRatio = clamp(cat.speed / max(1, maxWalk * 2.0), 0, 1);
+  const gaitBounce = speedRatio * sin(cat.gaitPhase * 2 * TAU) * (0.14 + 0.16 * cat.gaitMix);
+  const swipeKick = isSwiping && cat.clipTime < 0.08 ? 0.28 : 0;
 
-  const accelImp = clamp(((cat.speed - cat.prevSpeed) / max(0.008, dt)) * 0.00035, -0.25, 0.25) + (isSwiping && cat.clipTime < 0.05 ? 0.22 : 0);
+  // Gentle organic secondary tail-tip sway even during calm idle/sit/walk
+  const calmLife = isSleeping ? 0 : (0.045 + 0.04 * (cat.personality?.playful ?? 0.5));
+  const idleWave = calmLife * (sin(cat.tailTime * 2.15) + 0.45 * sin(cat.tailTime * 3.7 + 1.1));
+
+  // Base impulses entering segment 0
+  const baseSideDrive = -cat.turnRate * 0.095 + cat.bankRoll * 0.12;
+  const baseUpDrive = -accelNorm * 0.26 + cat.brakeTilt * 0.24 + gaitBounce + swipeKick;
+
+  const sideArr = cat.tailChainSide;
+  const sideVel = cat.tailChainSideVel;
+  const upArr = cat.tailChainUp;
+  const upVel = cat.tailChainUpVel;
+
+  // Sub-step spring integration for rock-solid stability even at low frame rates
+  const subSteps = dt > 0.025 ? 2 : 1;
+  const h = dt / subSteps;
+  for (let s = 0; s < subSteps; s++) {
+    for (let b = 0; b < TAIL_BONES; b++) {
+      const fracB = b / max(1, TAIL_BONES - 1);
+      // Stiffness & damping taper from base (firm) to tip (supple, underdamped elastic bounce)
+      const k = mix(205, 72, fracB);
+      const c = mix(14.5, 5.0, fracB);
+
+      // Wave propagation: each bone follows its parent with slight amplification & phase lag
+      const tipSway = fracB * fracB * idleWave;
+      const targetSide = b === 0 ? baseSideDrive : sideArr[b - 1] * 1.10 + tipSway;
+      const targetUp = b === 0 ? baseUpDrive : upArr[b - 1] * 1.06 + fracB * 0.03 * sin(cat.tailTime * 1.6);
+
+      sideVel[b] += ((targetSide - sideArr[b]) * k - sideVel[b] * c) * h;
+      sideArr[b] = clamp(sideArr[b] + sideVel[b] * h, -0.58, 0.58);
+
+      upVel[b] += ((targetUp - upArr[b]) * k - upVel[b] * c) * h;
+      upArr[b] = clamp(upArr[b] + upVel[b] * h, -0.42, 0.42);
+    }
+  }
+
+  // Keep legacy scalar tailSpring synced for compatibility
+  cat.tailSpring = clamp(-sideArr[1] * 1.4, -0.75, 0.75);
+
+  const accelImp = clamp(accel * 0.00035, -0.25, 0.25) + (isSwiping && cat.clipTime < 0.05 ? 0.22 : 0);
   cat.prevSpeed = cat.speed;
   cat.earVel += ((-cat.earSpring) * 220 - cat.earVel * 15 + accelImp * 38) * dt;
   cat.earSpring = clamp(cat.earSpring + cat.earVel * dt, -0.32, 0.32);
@@ -80,9 +125,18 @@ export function applyDynamics(cat, p, footwork, scale, dt) {
     p.head.pitch += cat.brakeTilt * 7 * DEG;
     p.legFL.z += cat.brakeTilt * 3.5;
     p.legFR.z += cat.brakeTilt * 3.5;
-    p.tail.lift += cat.brakeTilt * 14 * DEG;
-    p.tail.side -= cat.tailSpring * 0.85;
-    p.tail.curlSide -= cat.tailSpring * 1.45;
+    p.tail.lift += cat.brakeTilt * 10 * DEG;
+  }
+
+  // Apply 6-bone elastic tail chain (full elasticity when active, gentle during sit/pet, off when sleeping)
+  const tailFlexScale =
+    (cat.clip === 'sleep' || cat.clip === 'lieDown' || cat.clip === 'spinFall') ? 0
+    : (cat.clip === 'roll' || cat.clip === 'stretch') ? 0.35
+    : (cat.clip === 'sit' || cat.clip === 'pet') ? 0.65
+    : 1.0;
+  if (tailFlexScale > 0 && cat.tailChainSide) {
+    p.tail.flexSide = cat.tailChainSide.map(v => v * tailFlexScale);
+    p.tail.flexUp = cat.tailChainUp.map(v => v * tailFlexScale);
   }
 
   // Only use world-space footwork settling while completely stationary in idle (never override or fight walk/run or transitions!)

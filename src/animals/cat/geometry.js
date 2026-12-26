@@ -1,4 +1,4 @@
-import { TAIL_SEGS, limbs } from './skeleton.js';
+import { TAIL_BONES, TAIL_SEGS, limbs } from './skeleton.js';
 import { PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PART_TAIL } from './parts.js';
 import { addBall, addOval } from '../../engine/render/surface.js';
 import {
@@ -21,16 +21,37 @@ function addPlushRound(s, rig, center, r, part) {
   }
 }
 
+// Smooth Catmull-Rom spline interpolation for rendering silky curves from sparse control bones
+function catmullRom(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  const f = (a, b, c, d) => 0.5 * (
+    (2 * b) +
+    (-a + c) * t +
+    (2 * a - 5 * b + 4 * c - d) * t2 +
+    (-a + 3 * b - 3 * c + d) * t3
+  );
+  return {x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), z: f(p0.z, p1.z, p2.z, p3.z)};
+}
+
 export function buildCatSurface(s, rig, coat) {
   const p = rig.pose;
   const {joints, axes} = rig;
   const stand = rig.stand;
 
-  // 1. Tail (slender at base 2.85 -> softly plump rounded tip 3.45, matching character sheet)
+  // 1. Tail: 6 control bones interpolated smoothly via Catmull-Rom into TAIL_SEGS + 1 plush spheres
+  const ctrlPts = Array.from({length: TAIL_BONES + 1}, (_, b) => joints['tail' + b]);
   for (let i = 0; i <= TAIL_SEGS; i++) {
     const u = i / TAIL_SEGS;
+    const f = u * TAIL_BONES;
+    const b = Math.min(TAIL_BONES - 1, f | 0);
+    const t = f - b;
+    const p0 = ctrlPts[Math.max(0, b - 1)];
+    const p1 = ctrlPts[b];
+    const p2 = ctrlPts[Math.min(TAIL_BONES, b + 1)];
+    const p3 = ctrlPts[Math.min(TAIL_BONES, b + 2)];
+    const pt = catmullRom(p0, p1, p2, p3, t);
     const r = mix(2.85, 3.45, pow(u, 0.65)) * (coat?.tailWidth ?? 1);
-    addBall(s, joints['tail' + i], r, PART_TAIL + i);
+    addBall(s, pt, r, PART_TAIL + i);
   }
 
   // 2. Plump mochi torso & smooth neck bridge

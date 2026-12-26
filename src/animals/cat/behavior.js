@@ -4,6 +4,7 @@ import { ballTravel, hitBall } from '../../toys/ball.js';
 import { createPlayer } from '../../engine/runtime.js';
 import { clipPet } from './interaction.js';
 import { evalLocomotion } from './locomotion.js';
+import { TAIL_BONES } from './skeleton.js';
 import { personalities } from './personality.js';
 import { DEG, clamp, mix, wrapAngle, follow, SE } from '../../engine/math.js';
 const {sin, cos, abs, min, max, hypot, atan2} = Math;
@@ -39,7 +40,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
     gaitMix: 0, gaitPhase: 0,
     mode: 'follow',
     restTime: 0, following: false, startDelay: 0,
-    lookYaw: 0, brakeTilt: 0, bankRoll: 0, turnLead: 0, tailSpring: 0, tailTorque: 0,
+    lookYaw: 0, brakeTilt: 0, bankRoll: 0, turnLead: 0, tailSpring: 0, tailTorque: 0, tailTime: 0,
+    tailChainSide: Array(TAIL_BONES).fill(0), tailChainSideVel: Array(TAIL_BONES).fill(0),
+    tailChainUp: Array(TAIL_BONES).fill(0), tailChainUpVel: Array(TAIL_BONES).fill(0),
     earSpring: 0, earVel: 0,
     blinkTimer: 0, nextBlink: 2.8, blinkDur: 0.18, blinkKind: 0,
     twitchTimer: 0, nextTwitch: 4.2, twitchSide: 1,
@@ -276,13 +279,14 @@ export function createCatBehavior(animal, world, random = Math.random) {
     }
 
     const dirY = abs(cos(heading));
-    const stopDist  = playingBall ? scale * mix(42, 28, dirY * dirY) : scale * 44;
-    const startDist = stopDist + scale * (playingBall ? 14 : 18);
+    const direct = Boolean(world.directMove) && !playingBall && !cat.returning;
+    const stopDist  = playingBall ? scale * mix(42, 28, dirY * dirY) : (direct ? scale * 8 : scale * 44);
+    const startDist = stopDist + scale * (playingBall ? 14 : (direct ? 4 : 18));
 
-    if (chasing && target && !(cat.mode === 'follow' && !cat.autoPlay && !cat.returning && inPetZone && cat.speed < 15)) {
+    if (chasing && target && (direct || !(cat.mode === 'follow' && !cat.autoPlay && !cat.returning && inPetZone && cat.speed < 15))) {
       if (dist > startDist) {
         cat.startDelay += dt;
-        if (cat.startDelay >= (playingBall ? 0.05 : 0.08)) cat.following = true;
+        if (direct || cat.startDelay >= (playingBall ? 0.05 : 0.08)) cat.following = true;
       } else {
         cat.startDelay = 0;
         if (dist <= stopDist) {

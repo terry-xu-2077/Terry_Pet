@@ -17,7 +17,8 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
-  '.svg': 'image/svg+xml'
+  '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg'
 };
 
 // Minimal RFC 6455 WebSocket framing (zero external dependencies)
@@ -124,11 +125,24 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
   let botInterval = null;
   const BOT_NAMES = ['麻薯', '奶盖', '布丁', '橘座', '雪球', '煤球', '大葱', '皮蛋', '团子', '年糕'];
   const BOT_ANIMALS = ['ginger', 'ragdoll', 'tuxedo', 'siamese', 'british', 'silver', 'golden', 'lihua', 'duckling', 'whiteDuck', 'mallard'];
-  const BOT_NECKS = ['bell', 'bow', 'clover', null];
+  const BOT_DUCK_IDS = new Set(['duckling', 'whiteDuck', 'mallard']);
+  const BOT_NECKS = ['bell', 'bow', 'clover'];
+  const BOT_EARS = ['left', 'right', 'both'];
+  const BOT_HEADS = ['cap', 'straw', 'headphones'];
+  const BOT_PALETTES = {
+    bow: [['#56afe3', '#93dcfa'], ['#f27d9b', '#ffd1df'], ['#e85d5d', '#ffd685'], ['#9f86e8', '#dfd4ff'], ['#55bfa0', '#cbf2e4'], ['#f5b041', '#ffe5a8']],
+    bell: [['#ea6568', '#ffbf36'], ['#5ea9e6', '#ffd24d'], ['#55bfa0', '#f7dc79'], ['#f288a6', '#ffd466'], ['#a688e3', '#e2e8f0'], ['#4e9a6f', '#f4c542']],
+    clover: [['#58bc77', '#ffe172', '#268069'], ['#72cc68', '#fff2a6', '#3a8752'], ['#46ad6c', '#ffd659', '#246e54']],
+    flower: [['#ff94a9', '#ffd466'], ['#fffdf4', '#ffd24c'], ['#ff8e72', '#ffe07d'], ['#ffd65a', '#b86b35'], ['#c8a2f8', '#ffe37a'], ['#8cc4fc', '#ffde6b']],
+    cap: [['#ee6546', '#ee6546', '#309c98'], ['#456990', '#f4c95d', '#2f4b6e'], ['#5fa876', '#5fa876', '#8c5e3c'], ['#63ace5', '#b8e1ff', '#f07b67'], ['#a287de', '#d8c7ff', '#6b53a6'], ['#f2859d', '#ffc8d6', '#e05a7a']],
+    straw: [['#f6bd72', '#ad6642', '#fffdf1', '#ffbf28'], ['#f2cc8f', '#d95b66', '#ff9db2', '#ffd466'], ['#ecc07d', '#456b96', '#fffdf4', '#ffd24c'], ['#f5d59c', '#578c68', '#ffd966', '#d97b34']],
+    headphones: [['#ff9fb5', '#d35877', '#fff6e8'], ['#7ec4f5', '#4285b8', '#ffe478'], ['#78d4b4', '#3c967a', '#fffaf0'], ['#bda4f7', '#7b5ec2', '#ffe585'], ['#ffd066', '#d98c2b', '#fffdf5'], ['#fff6e8', '#b8855c', '#ffbf36']]
+  };
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
   const BOT_SPOTS = [
     {id: 'catBed', nx: 0.12, ny: 0.92, clip: 'sleep', facKind: 'sleep'},
     {id: 'catHouse', nx: 0.13, ny: 0.10, clip: 'sit', facKind: 'hide'},
-    {id: 'waterBowl', nx: 0.85, ny: 0.10, clip: 'eat', facKind: 'drink'},
+    {id: 'waterBowl', nx: 0.85, ny: 0.09, clip: 'eat', facKind: 'drink'},
     {id: 'foodBowl', nx: 0.85, ny: 0.92, clip: 'eat', facKind: 'eat'},
     {id: 'sunspot', nx: 0.50, ny: 0.50, clip: 'sit', facKind: null}
   ];
@@ -195,14 +209,31 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
     const uuid = 'bot-uuid-' + num;
     const animalId = BOT_ANIMALS[(num - 1 + Math.floor(Math.random() * BOT_ANIMALS.length)) % BOT_ANIMALS.length];
     const petName = BOT_NAMES[(num - 1) % BOT_NAMES.length] + (num > BOT_NAMES.length ? num : '');
-    const neck = BOT_NECKS[Math.floor(Math.random() * BOT_NECKS.length)];
+    const isDuck = BOT_DUCK_IDS.has(animalId);
+    const outfit = {colors: {}};
+    // Independently roll neck & headwear/ear-flower so bots naturally vary (only neck, only head, both, or bare)
+    if (Math.random() < 0.62) {
+      const neck = pick(BOT_NECKS);
+      outfit.neck = neck;
+      outfit.colors[neck] = [...pick(BOT_PALETTES[neck])];
+    }
+    if (Math.random() < 0.58) {
+      if (isDuck) {
+        const head = pick(BOT_HEADS);
+        outfit.head = head;
+        outfit.colors[head] = [...pick(BOT_PALETTES[head])];
+      } else {
+        outfit.ears = pick(BOT_EARS);
+        outfit.colors.flower = [...pick(BOT_PALETTES.flower)];
+      }
+    }
     const profile = {
       uuid,
       username: '电脑',
       petName,
       animalId,
       isBot: true,
-      outfit: neck ? {neck} : {}
+      outfit
     };
     const nx = 0.25 + Math.random() * 0.5;
     const ny = 0.25 + Math.random() * 0.45;
@@ -272,7 +303,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         if (b.aiMode === 'chase') {
           const dx = ball.nx - b.nx, dy = ball.ny - b.ny;
           const dist = Math.hypot(dx, dy);
-          b.yaw = Math.atan2(dx, dy);
+          if (dist > 0.015) b.yaw = Math.atan2(dx, dy);
           if (dist < 0.055 && b.kickCooldown <= 0) {
             // Bot swats the ball (with playful bias toward the bottom-center goal!)
             b.kickCooldown = 1.8;
@@ -292,10 +323,14 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
             broadcast({type: 'ball', ball});
             b.speed = 0;
             b.clip = 'idle';
+          } else if (dist < 0.048) {
+            // Waiting near ball during kick cooldown: stay calm instead of overshooting/vibrating!
+            b.speed = 0;
+            b.clip = 'idle';
           } else {
-            const step = 0.22 * dt;
-            b.nx = Math.max(0.08, Math.min(0.92, b.nx + (dx / Math.max(0.01, dist)) * step));
-            b.ny = Math.max(0.12, Math.min(0.90, b.ny + (dy / Math.max(0.01, dist)) * step));
+            const step = Math.min(dist - 0.035, 0.22 * dt);
+            b.nx = Math.max(0.08, Math.min(0.92, b.nx + (dx / dist) * step));
+            b.ny = Math.max(0.12, Math.min(0.90, b.ny + (dy / dist) * step));
             b.speed = 240;
             b.clip = 'run';
           }
@@ -321,7 +356,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
               b.aiTimer = 2.5 + Math.random() * 3.5;
             }
           } else {
-            const step = 0.11 * dt;
+            const step = Math.min(dist, 0.11 * dt);
             b.nx += (dx / dist) * step;
             b.ny += (dy / dist) * step;
             b.yaw = Math.atan2(dx, dy);
@@ -358,6 +393,44 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         }
 
         b.progress = (b.progress + dt * 1.1) % 1;
+      }
+
+      // Soft spherical body separation among bots and players so bots don't stack on top of each other
+      const botList = Array.from(bots.values());
+      const minBotDist = 0.048;
+      for (let i = 0; i < botList.length; i++) {
+        const a = botList[i];
+        if (a.facKind === 'hide') continue;
+        for (let j = i + 1; j < botList.length; j++) {
+          const b = botList[j];
+          if (b.facKind === 'hide') continue;
+          const dx = a.nx - b.nx, dy = (a.ny - b.ny) * 0.65;
+          const d = Math.hypot(dx, dy);
+          if (d < minBotDist) {
+            const nx = d > 0.001 ? dx / d : (i % 2 ? 1 : -1);
+            const ny = d > 0.001 ? dy / d : 0;
+            const push = (minBotDist - d) * 0.35;
+            a.nx = Math.max(0.08, Math.min(0.92, a.nx + nx * push));
+            a.ny = Math.max(0.12, Math.min(0.90, a.ny + ny * push));
+            b.nx = Math.max(0.08, Math.min(0.92, b.nx - nx * push));
+            b.ny = Math.max(0.12, Math.min(0.90, b.ny - ny * push));
+          }
+        }
+        for (const c of clients.values()) {
+          if (!c.state || c.state.facKind === 'hide') continue;
+          const dx = a.nx - c.state.nx, dy = (a.ny - c.state.ny) * 0.65;
+          const d = Math.hypot(dx, dy);
+          if (d < minBotDist) {
+            const nx = d > 0.001 ? dx / d : 1;
+            const ny = d > 0.001 ? dy / d : 0;
+            const push = (minBotDist - d) * 0.4;
+            a.nx = Math.max(0.08, Math.min(0.92, a.nx + nx * push));
+            a.ny = Math.max(0.12, Math.min(0.90, a.ny + ny * push));
+          }
+        }
+      }
+
+      for (const b of botList) {
         broadcast({
           type: 'peer_state',
           id: b.id,
@@ -414,6 +487,15 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
           ? msg.profile.uuid.trim().slice(0, 64)
           : (client.uuid || crypto.randomUUID());
         client.uuid = rawUuid;
+        // Evict any stale older connection with the same player UUID so reconnects never leave ghost duplicates
+        for (const [oldId, oldClient] of clients) {
+          if (oldId !== id && oldClient.uuid === rawUuid) {
+            oldClient.replaced = true;
+            clients.delete(oldId);
+            oldClient.ws.send({type: 'replaced'});
+            oldClient.ws.close();
+          }
+        }
         const prev = profilesByUuid.get(rawUuid);
         client.profile = {
           uuid: rawUuid,
@@ -517,7 +599,9 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
       }
     }, () => {
       clients.delete(id);
-      broadcast({type: 'peer_leave', id, uuid: client.uuid});
+      if (!client.replaced) {
+        broadcast({type: 'peer_leave', id, uuid: client.uuid});
+      }
     });
 
     clients.set(id, client);

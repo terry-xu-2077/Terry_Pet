@@ -1,12 +1,17 @@
 @echo off
-chcp 65001 >nul
-setlocal EnableDelayedExpansion
-title TerryPet å±€åŸŸç½‘å® ç‰©æ¸¸ä¹åœºæœåŠ¡å™¨
+setlocal EnableExtensions
+title TerryPet ¾ÖÓòÍø³èÎïÓÎÀÖ³¡·şÎñÆ÷
 
 cd /d "%~dp0"
 
 set "PORT=%~1"
 if "%PORT%"=="" set "PORT=3000"
+
+if not exist "server\lan-server.mjs" (
+  echo [´íÎó] Î´ÕÒµ½ server\lan-server.mjs£¬ÇëÔÚÏîÄ¿¸ùÄ¿Â¼ÔËĞĞ±¾½Å±¾¡£
+  pause
+  exit /b 1
+)
 
 set "NODE_BIN="
 for /f "delims=" %%I in ('where node 2^>nul') do (
@@ -16,25 +21,30 @@ if not defined NODE_BIN if exist "%ProgramFiles%\nodejs\node.exe" set "NODE_BIN=
 if not defined NODE_BIN if exist "%LOCALAPPDATA%\Programs\ORICO AI\resources\cli\node.exe" set "NODE_BIN=%LOCALAPPDATA%\Programs\ORICO AI\resources\cli\node.exe"
 
 if not defined NODE_BIN (
-  echo [é”™è¯¯] æœªæ‰¾åˆ° Node.jsï¼Œè¯·å…ˆå®‰è£… Node.js (v18+) åé‡è¯•ã€‚
-  echo ä¸‹è½½åœ°å€: https://nodejs.org/
+  echo [´íÎó] Î´ÕÒµ½ Node.js£¬ÇëÏÈ°²×° Node.js ^(v22+^) ºóÖØÊÔ¡£
+  echo ÏÂÔØµØÖ·: https://nodejs.org/
   pause
   exit /b 1
 )
 
 echo ==================================================
-echo   TerryPet å±€åŸŸç½‘å® ç‰©æ¸¸ä¹åœº
-echo   ç«¯å£: %PORT%  (æŒ‰ Ctrl+C åœæ­¢æœåŠ¡å™¨)
+echo   TerryPet ¾ÖÓòÍø³èÎïÓÎÀÖ³¡
+echo   ¶Ë¿Ú: %PORT%  ^(°´ Ctrl+C Í£Ö¹·şÎñÆ÷^)
 echo ==================================================
 echo.
 
-REM å»¶è¿Ÿ 1 ç§’è‡ªåŠ¨åœ¨é»˜è®¤æµè§ˆå™¨æ‰“å¼€æœ¬æœºæ¸¸ä¹åœº
-start "" /b cmd /c "timeout /t 1 /nobreak >nul & start http://localhost:%PORT%"
+REM Ô¼ 2 Ãëºó×Ô¶¯ÓÃÄ¬ÈÏä¯ÀÀÆ÷´ò¿ª±¾»úÓÎÀÖ³¡Ò³Ãæ
+start "" /b cmd /c "ping -n 3 127.0.0.1 >nul & start http://localhost:%PORT%"
 
+REM ÇĞµ½ UTF-8 ´úÂëÒ³£¬±£Ö¤ Node Êä³öµÄÖĞÎÄÓëÍ¼±êÕı³£ÏÔÊ¾
+chcp 65001 >nul
 "%NODE_BIN%" "server\lan-server.mjs"
-if errorlevel 1 (
-  echo.
-  echo [æç¤º] æœåŠ¡å™¨å¼‚å¸¸é€€å‡ºï¼Œè¯·æ£€æŸ¥ç«¯å£ %PORT% æ˜¯å¦è¢«å ç”¨ã€‚
-  pause
-)
+if not errorlevel 1 goto :server_done
+
+chcp 936 >nul
+echo.
+echo [ÌáÊ¾] ·şÎñÆ÷Òì³£ÍË³ö£¬Çë¼ì²é¶Ë¿Ú %PORT% ÊÇ·ñ±»Õ¼ÓÃ¡£
+pause
+
+:server_done
 endlocal
