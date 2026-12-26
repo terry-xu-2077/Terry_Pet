@@ -1730,57 +1730,12 @@ function renderCat(c, x, y, scale, pose, debug = false) {
   return rig;
 }
 
-function drawYarnBall(c, x, y, sc, spin = 0, tailPts = null) {
-  // Draw dynamic physics yarn tail in world space (behind the ball)
-  if (tailPts && tailPts.length > 1) {
-    const traceTail = () => {
-      c.beginPath();
-      c.moveTo(tailPts[0].x, tailPts[0].y);
-      for (let i = 1; i < tailPts.length - 1; i++) {
-        const mx = (tailPts[i].x + tailPts[i + 1].x) * 0.5;
-        const my = (tailPts[i].y + tailPts[i + 1].y) * 0.5;
-        c.quadraticCurveTo(tailPts[i].x, tailPts[i].y, mx, my);
-      }
-      const last = tailPts[tailPts.length - 1];
-      c.lineTo(last.x, last.y);
-    };
-    c.save();
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    // Soft ground shadow under yarn string
-    c.save();
-    c.translate(0, 4 * sc);
-    c.strokeStyle = '#65433318';
-    c.lineWidth = 4.2 * sc;
-    traceTail();
-    c.stroke();
-    c.restore();
-    // Crisp dark rim + coral yarn core matching the ball style
-    c.strokeStyle = '#b4533e';
-    c.lineWidth = 4.2 * sc;
-    traceTail();
-    c.stroke();
-    c.strokeStyle = '#e57756';
-    c.lineWidth = 2.2 * sc;
-    traceTail();
-    c.stroke();
-    c.restore();
-  }
-
+function drawYarnBall(c, x, y, sc, spin = 0) {
   c.save();
   c.translate(x, y);
   c.scale(sc, sc);
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  if (!tailPts) {
-    // Fallback static curled tail for thumbnail icon
-    c.strokeStyle = '#c86045'; c.lineWidth = 2.8;
-    c.beginPath();
-    c.moveTo(-12, 15);
-    c.bezierCurveTo(-28, 24, -44, 6, -52, 18);
-    c.bezierCurveTo(-57, 28, -34, 26, -42, 16);
-    c.stroke();
-  }
   c.rotate(spin);
   c.fillStyle = '#f18a66';
   c.strokeStyle = '#b4533e';
@@ -1840,83 +1795,8 @@ const DIRS = [
   ['上', 180], ['左上', 225], ['左', 270], ['左下', 315]
 ];
 
-const YARN_TAIL_N = 14;
-const toy = {x: 0, y: 0, vx: 0, vy: 0, spin: 0, tail: [], dragTrail: []};
+const toy = {x: 0, y: 0, vx: 0, vy: 0, spin: 0, dragTrail: []};
 let pointer = null, dragId = null, ripple = null;
-
-function initYarnTail(bScale) {
-  const seg = 6.6 * bScale;
-  toy.tail = [];
-  for (let i = 0; i < YARN_TAIL_N; i++) {
-    const t = i / (YARN_TAIL_N - 1);
-    const tx = toy.x - 12 * bScale - i * seg * 0.82;
-    const ty = toy.y + 15 * bScale + sin(t * TAU * 1.15) * 8 * bScale;
-    toy.tail.push({x: tx, y: ty, px: tx, py: ty});
-  }
-}
-
-function updateYarnTail(dt, bScale) {
-  if (toy.tail.length !== YARN_TAIL_N) initYarnTail(bScale);
-  const seg = 6.6 * bScale;
-  const speed = hypot(toy.vx, toy.vy);
-  // Anchor node 0 on the lower-trailing rim of the yarn ball with subtle spin bob
-  const anchorAng = 2.32 + sin(toy.spin) * 0.18;
-  const ax = toy.x + cos(anchorAng) * 18 * bScale;
-  const ay = toy.y + sin(anchorAng) * 18 * bScale;
-  toy.tail[0].x = toy.tail[0].px = ax;
-  toy.tail[0].y = toy.tail[0].py = ay;
-
-  // Verlet integration with air drag & cat-tail-like gentle wave flutter when rolling
-  const drag = Math.pow(0.87, dt * 60);
-  const waveAmp = min(1, speed / 260) * 52 * bScale;
-  const dirX = speed > 10 ? toy.vx / speed : 1;
-  const dirY = speed > 10 ? toy.vy / speed : 0;
-  const perpX = -dirY, perpY = dirX;
-
-  for (let i = 1; i < YARN_TAIL_N; i++) {
-    const n = toy.tail[i];
-    const t = i / (YARN_TAIL_N - 1);
-    const vx = (n.x - n.px) * drag;
-    const vy = (n.y - n.py) * drag;
-    n.px = n.x;
-    n.py = n.y;
-    // Fluttering wave along the trailing string when moving, subtle curl rest bias when slow
-    const flutter = sin(simTime * 11 - i * 0.72) * waveAmp * t * dt * dt * 18;
-    const restCurl = (1 - min(1, speed / 120)) * sin(i * 0.85) * 4.5 * bScale * dt * dt * 10;
-    // Slight gravity settle toward ball bottom plane when dragged
-    const settleY = (dragId !== null ? 240 : 45) * bScale * dt * dt;
-    n.x += vx + perpX * (flutter + restCurl);
-    n.y += vy + perpY * (flutter + restCurl) + settleY;
-  }
-
-  // Distance constraint relaxation + soft ball-body collision so string wraps outside the ball
-  const minR = 20.5 * bScale;
-  for (let iter = 0; iter < 5; iter++) {
-    toy.tail[0].x = ax; toy.tail[0].y = ay;
-    for (let i = 1; i < YARN_TAIL_N; i++) {
-      const a = toy.tail[i - 1], b = toy.tail[i];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const d = hypot(dx, dy) || 0.001;
-      const diff = (d - seg) / d;
-      if (i === 1) {
-        b.x -= dx * diff;
-        b.y -= dy * diff;
-      } else {
-        a.x += dx * diff * 0.45;
-        a.y += dy * diff * 0.45;
-        b.x -= dx * diff * 0.55;
-        b.y -= dy * diff * 0.55;
-      }
-      // Keep tail segments outside the yarn ball radius
-      const bx = b.x - toy.x, by = b.y - toy.y;
-      const bd = hypot(bx, by);
-      if (bd < minR && bd > 0.01) {
-        b.x = toy.x + (bx / bd) * minR;
-        b.y = toy.y + (by / bd) * minR;
-      }
-    }
-  }
-}
 
 function bounds(px, py) {
   const m = scale * 92;
@@ -1963,7 +1843,7 @@ function selectMode(id) {
 function updateLive(dt) {
   simTime += dt;
 
-  // Yarn ball rolling & bounce physics + trailing string physics
+  // Yarn ball rolling & bounce physics
   const bScale = min(1.08, scale * 0.86);
   if (dragId === null) {
     toy.x += toy.vx * dt;
@@ -1983,7 +1863,6 @@ function updateLive(dt) {
     if (toy.y > bottomY)   { toy.y = bottomY;   toy.vy = -abs(toy.vy) * 0.78; bounced = true; }
     if (bounced && spd > 140) ripple = {x: toy.x, y: toy.y, t: simTime};
   }
-  updateYarnTail(dt, bScale);
 
   // Advance blend & clip clock
   cat.blend = min(1, cat.blend + dt / max(0.05, cat.blendDur));
@@ -2206,7 +2085,7 @@ function renderScene() {
   ctx.beginPath();
   ctx.ellipse(toy.x, toy.y + 20 * bScale, 22 * bScale * (dragId !== null ? 0.88 : 1), 5 * bScale, 0, 0, TAU);
   ctx.fill();
-  drawYarnBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin, toy.tail);
+  drawYarnBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
 
   // Siamese cat
   renderCat(ctx, cat.x, cat.y, scale, getLivePose(), showBones);
@@ -2329,7 +2208,6 @@ function resize() {
   ({x: cat.x, y: cat.y} = bounds(cat.x, cat.y));
   toy.x = clamp(toy.x ? toy.x * width / ow : cat.x + min(240, width * 0.28), 32, width - 32);
   toy.y = clamp(toy.y ? toy.y * height / oh : cat.y + 12, ceil + 30, flr - 30);
-  initYarnTail(min(1.08, scale * 0.86));
   renderScene();
 }
 
