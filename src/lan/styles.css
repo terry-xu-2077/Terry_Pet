@@ -75,6 +75,13 @@ html, body {
 }
 .chip-btn:hover { background: #fffdf8; transform: translateY(-1px); }
 
+.score-pill {
+  background: rgba(255, 246, 214, 0.94);
+  border-color: rgba(226, 170, 74, 0.55);
+  color: #7c4e18;
+}
+.score-pill[hidden] { display: none; }
+
 .name-badge .dot {
   width: 8px;
   height: 8px;

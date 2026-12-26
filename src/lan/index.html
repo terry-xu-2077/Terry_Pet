@@ -25,6 +25,9 @@
     </div>
 
     <div class="hud-right">
+      <div id="scoreBadge" class="status-pill score-pill" hidden>🏆 <span id="scoreText">0</span></div>
+      <button id="addBotBtn" class="chip-btn" title="添加一只电脑玩家宠物">+ 电脑</button>
+      <button id="removeBotBtn" class="chip-btn" title="移除一只电脑玩家宠物">- 电脑</button>
       <span id="statusBadge" class="status-pill">连接中...</span>
       <button id="shareUrlBtn" class="chip-btn" title="点击复制局域网联机地址">局域网地址</button>
     </div>
@@ -40,6 +43,13 @@
       <button class="fac-btn" data-fac="catBed">🛏️ 猫窝</button>
       <button class="fac-btn" data-fac="waterBowl">💧 饮水</button>
       <button class="fac-btn" data-fac="foodBowl">🐟 猫粮</button>
+    </div>
+    <div class="bar-divider"></div>
+    <div id="toyBar" class="bar-group">
+      <button class="fac-btn" data-prop="feed" title="给猫粮碗加餐吸引大家">🍖 加餐</button>
+      <button class="fac-btn" data-prop="wand" title="丢出逗猫棒">🪶 逗猫棒</button>
+      <button class="fac-btn" data-prop="box" title="放一个空纸箱">📦 纸箱</button>
+      <button class="fac-btn" data-prop="roomba" title="召唤扫地机器人巡逻">🤖 扫地机</button>
     </div>
   </footer>
 

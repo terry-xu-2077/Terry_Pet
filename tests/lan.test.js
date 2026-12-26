@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLanServer} from '../server/lan-server.mjs';
 import {getFacilities, hitFacility} from '../src/lan/facilities.js';
+import {getGoalZone, isBallInGoal, getMovingSunspot} from '../src/lan/arena.js';
 import {buildPersonality} from '../src/lan/onboarding.js';
 import {animals} from '../src/animals/catalog.js';
 import {personalities} from '../src/animals/cat/personality.js';
@@ -125,4 +126,72 @@ test('Both cats and ducks support eat, drink, sit, and sleep facility clips; tux
   }
   assert.ok(personalities.tuxedo.rollChance > personalities.ginger.rollChance);
   assert.ok(personalities.tuxedo.rollChance > personalities.british.rollChance);
+});
+
+test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sync over LAN', async () => {
+  const lan = createLanServer({port: 0, host: '127.0.0.1', roombaMinMs: 0});
+  const {port} = await lan.start();
+  const wsUrl = `ws://127.0.0.1:${port}`;
+  try {
+    const u1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const u2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const ws1 = new WebSocket(wsUrl);
+    await waitMsg(ws1, m => m.type === 'welcome');
+    ws1.send(JSON.stringify({type: 'join', profile: {uuid: u1, username: '小明', petName: '小橘', animalId: 'ginger'}}));
+
+    const ws2 = new WebSocket(wsUrl);
+    await waitMsg(ws2, m => m.type === 'welcome');
+    ws2.send(JSON.stringify({type: 'join', profile: {uuid: u2, username: '小红', petName: '奶糖', animalId: 'ragdoll'}}));
+
+    // Goal scoring updates scoreboard, swaps to a new random ballType, and respawns ball randomly on the field
+    const goalP = waitMsg(ws2, m => m.type === 'goal_scored');
+    ws1.send(JSON.stringify({type: 'goal', scorerUuid: u1}));
+    const goalMsg = await goalP;
+    assert.equal(goalMsg.scorerUuid, u1);
+    assert.equal(goalMsg.scores[0].goals, 1);
+    assert.ok(goalMsg.ball.nx >= 0.25 && goalMsg.ball.nx <= 0.75);
+    assert.notEqual(goalMsg.ball.ballType, 'soccer');
+
+    // Soundwave broadcast
+    const waveP = waitMsg(ws2, m => m.type === 'soundwave');
+    ws1.send(JSON.stringify({type: 'soundwave', nx: 0.4, ny: 0.5, kind: 'meow'}));
+    const waveMsg = await waveP;
+    assert.equal(waveMsg.kind, 'meow');
+
+    // Prop broadcast (box)
+    const propP = waitMsg(ws2, m => m.type === 'prop' && m.prop.kind === 'box');
+    ws1.send(JSON.stringify({type: 'spawn_prop', kind: 'box', nx: 0.5, ny: 0.5}));
+    const propMsg = await propP;
+    assert.equal(propMsg.prop.kind, 'box');
+
+    // Roomba patrol trigger
+    const rbP = waitMsg(ws2, m => m.type === 'roomba');
+    ws1.send(JSON.stringify({type: 'trigger_roomba'}));
+    const rbMsg = await rbP;
+    assert.ok(rbMsg.roomba.duration > 0);
+
+    // Add & remove AI bot player
+    const botJoinP = waitMsg(ws2, m => m.type === 'peer_profile' && m.profile.isBot === true);
+    ws1.send(JSON.stringify({type: 'add_bot'}));
+    const botJoin = await botJoinP;
+    assert.equal(botJoin.profile.username, '电脑');
+
+    const botLeaveP = waitMsg(ws2, m => m.type === 'peer_leave' && m.uuid === botJoin.uuid);
+    ws1.send(JSON.stringify({type: 'remove_bot'}));
+    await botLeaveP;
+
+    // Goal zone geometry & moving sunspot sanity
+    const w = {width: 1200, topY: 160, bottomY: 660, scale: 1};
+    const gz = getGoalZone(w);
+    assert.equal(isBallInGoal(gz, {x: gz.x, y: gz.y}), true);
+    assert.equal(isBallInGoal(gz, {x: 600, y: 400}), false);
+    const sun1 = getMovingSunspot(w, 0);
+    const sun2 = getMovingSunspot(w, 20);
+    assert.notEqual(sun1.x, sun2.x);
+
+    ws1.close();
+    ws2.close();
+  } finally {
+    await lan.stop();
+  }
 });
