@@ -17,17 +17,38 @@ export const british = {
   tail: u => blend32(blue, slate, u)
 };
 
+const ragFur = rgb(253, 250, 244), ragSaddle = rgb(206, 189, 166), ragSaddleMid = rgb(184, 165, 142);
+const ragMask = rgb(138, 120, 106), ragDeep = rgb(98, 84, 74);
+const ragEarPink = rgb(248, 186, 196), ragBlue = rgb(124, 184, 228);
 export const ragdoll = {
   bodyWidth: 1.08, cheeks: 1.045, tailWidth: 1.75,
-  ear: seal, inner: pink,
+  ear: ragDeep, inner: ragEarPink, iris: ragBlue,
   head(x, y, z) {
-    const cap = blend32(mink, seal, smoothstep(-2, 10, z));
-    const blaze = fade(7.2 - y * 0.79 - Math.abs(x)) * smoothstep(1, 11, z);
-    return blend32(cap, white, Math.max(blaze, smoothstep(-7, -14, y)));
+    const a = Math.abs(x);
+    // Continuous fluffy smoky-brown hood across forehead, temples & outer cheeks (softening toward oat-beige at crown/back)
+    let hood = blend32(ragSaddle, ragMask, smoothstep(-6, 9, z));
+    hood = blend32(hood, ragDeep, smoothstep(2, 13, z) * smoothstep(5, 14, a) * 0.45);
+    // Softly lighten the very back/lower nape toward creamy saddle so the rear matches the back fur
+    hood = blend32(hood, ragFur, smoothstep(0, -14, z) * smoothstep(4, -10, y) * 0.65);
+
+    // 1. Short, soft vertical white capsule between the eyes (~1 eye height, gently wider at the nose base)
+    const dyCap = y > 4.5 ? y - 4.5 : (y < -2.0 ? -2.0 - y : 0);
+    const flare = Math.max(0, 4.5 - y) * 0.36;
+    const capsule = smoothstep(6.2 + flare, 2.2 + flare, Math.hypot(x, dyCap)) * smoothstep(1.5, 9.5, z);
+    // 2. Soft white muzzle, whisker pads & chin flaring gently downward below the brown outer cheeks
+    const muzzleEdge = -1.4 - Math.max(0, a - 6.5) * 0.42;
+    const lowerWhite = smoothstep(muzzleEdge + 3.2, muzzleEdge - 3.2, y) * smoothstep(-2.0, 8.0, z);
+    const chinWhite = smoothstep(-8.0, -13.5, y);
+    return blend32(hood, ragFur, Math.max(capsule, lowerWhite, chinWhite));
   },
-  body: (u, h) => blend32(white, mink, smoothstep(-3, 13, h) * smoothstep(1.12, 0.72, u)),
-  leg: () => white,
-  tail: u => blend32(mink, seal, smoothstep(0, 0.6, u))
+  // Pure white chest bib, belly & lower flanks; warm light sandy-taupe saddle across the back & mid-sides
+  body: (u, h) => {
+    const saddle = smoothstep(-4.5, 5.5, h) * smoothstep(0.96, 0.48, u);
+    const shade = blend32(ragSaddle, ragSaddleMid, smoothstep(3, 13, h) * 0.6);
+    return blend32(ragFur, shade, saddle * 0.92);
+  },
+  leg: () => ragFur,
+  tail: u => blend32(ragSaddleMid, ragDeep, smoothstep(0.05, 0.85, u))
 };
 
 export function tabby(base, stripe, bib) {
@@ -64,10 +85,15 @@ export const tuxedo = {
   bodyWidth: 1.04, cheeks: 1.03, earHeight: 0.93, tailWidth: 1.12,
   ear: ink, inner: rgb(180, 130, 132), iris: rgb(188, 168, 123), nose: rgb(199, 111, 113),
   head(x, y, z) {
-    // The curved white blaze narrows between the eyes and opens into the chin.
+    // Crisp short vertical white capsule between the eyes (~1 eye height, gently wider at the nose base).
     const a = Math.abs(x);
-    const edge = 9 - 3.5 * a / (1 + 0.14 * a);
-    return blend32(ink, porcelain, fade(edge - y) * smoothstep(0, 6, z));
+    const dyCap = y > 4.5 ? y - 4.5 : (y < -2.0 ? -2.0 - y : 0);
+    const flare = Math.max(0, 4.5 - y) * 0.36;
+    const capsule = smoothstep(4.9 + flare, 3.5 + flare, Math.hypot(x, dyCap)) * smoothstep(1.5, 6.5, z);
+    const muzzleEdge = -1.4 - Math.max(0, a - 6.5) * 0.42;
+    const lowerWhite = smoothstep(muzzleEdge + 1.0, muzzleEdge - 1.0, y) * smoothstep(-1.0, 6.0, z);
+    const chinWhite = smoothstep(-8.5, -11.5, y);
+    return blend32(ink, porcelain, Math.max(capsule, lowerWhite, chinWhite));
   },
   body(u, h, x) {
     const bib = fade(11.7 - Math.hypot(x, Math.max(0, 1.4 - u) * 16));

@@ -20,11 +20,11 @@ function cat(id, label, coat) {
 
 export const siamese = cat('siamese', '暹罗猫');
 export const cats = [
+  cat('ginger', '田园橘白', ginger),
   siamese,
   cat('british', '英短蓝猫', british),
   cat('silver', '美短银虎斑', silver),
   cat('ragdoll', '布偶猫', ragdoll),
-  cat('ginger', '田园橘白', ginger),
   cat('tuxedo', '奶牛猫', tuxedo),
   cat('golden', '金黄虎斑', golden),
   cat('lihua', '狸花猫', lihua)
