@@ -6,13 +6,22 @@ const BODY = 1, HEAD = 2, BILL = 3, EYE = 4, WING = 5, FOOT = 6, MOUTH = 7;
 const colors = [0, packRGBA(255, 213, 91), packRGBA(255, 226, 119), packRGBA(254, 145, 57),
   packRGBA(43, 33, 26), packRGBA(255, 236, 153), packRGBA(244, 139, 51), packRGBA(121, 55, 40)];
 
-function build(s, {joints: j, axes: a, pose: p}) {
+function build(s, rig) {
+  const {joints: j, axes: a, pose: p} = rig;
   addOval(s, j.body, a.body, 17, 15, 21, BODY);
+  const bodyBalls = [];
   for (let i = 0; i <= 6; i++) {
-    addBall(s, lerp3(j.body, j.head, i / 6), 10, BODY);
+    const c = lerp3(j.body, j.head, i / 6);
+    addBall(s, c, 10, BODY);
+    bodyBalls.push({c, r: 10});
     addBall(s, lerp3(j.tail, j.tailTip, i / 6), 8 - 0.85 * i, BODY);
   }
   addOval(s, j.head, a.head, 21, 19, 18, HEAD);
+  rig.neckGeom = {
+    headOvals: [{cy: 0, cz: 0, rx: 21, ry: 19, rz: 18}],
+    bodyBalls,
+    bodyOvals: [{c: j.body, axes: a.body, rx: 17, ry: 15, rz: 21}]
+  };
   const gap = p.face.open * 6;
   addOval(s, add3(j.bill, a.head.up, 1), a.head, 9, 3.2, 7, BILL);
   if (gap > 0.1) addOval(s, add3(j.bill, a.head.up, -gap / 2), a.head, 7.8, gap / 2 + 1, 5.9, MOUTH);

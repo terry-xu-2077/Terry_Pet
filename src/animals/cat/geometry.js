@@ -39,15 +39,21 @@ export function buildCatSurface(s, rig, coat) {
   const waist = (15.0 + 4.4 * stand + 1.8 * rig.rolled) * wScale;
   const shoulder = (14.4 + 1.4 * stand) * wScale;
   const ctrl = add3(mul3(joints.spine, 2), lerp3(joints.pelvis, joints.chest, 0.5), -1);
+  const bodyBalls = [];
   for (let i = 0; i <= 20; i++) {
     const t = i / 20;
     const r = mix(mix(ha, waist, t), mix(waist, shoulder, t), t);
-    addPlushRound(s, rig, bez3(joints.pelvis, ctrl, joints.chest, t), r, PART_TRUNK);
+    const c = bez3(joints.pelvis, ctrl, joints.chest, t);
+    addPlushRound(s, rig, c, r, PART_TRUNK);
+    if (i >= 6) bodyBalls.push({c, r});
   }
   const neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
   for (let i = 1; i < 14; i++) {
     const t = i / 14;
-    addPlushRound(s, rig, bez3(joints.chest, neckCtrl, joints.head, t), mix(shoulder, 11.8 + 1.2 * stand, sqrt(t)), PART_TRUNK);
+    const c = bez3(joints.chest, neckCtrl, joints.head, t);
+    const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt(t));
+    addPlushRound(s, rig, c, r, PART_TRUNK);
+    bodyBalls.push({c, r});
   }
 
   // 3. Four short chubby limbs + rounded pill paws (slenderer in front when seated so cream pear hips frame them!)
@@ -82,10 +88,18 @@ export function buildCatSurface(s, rig, coat) {
 
   // 5. Smooth, plump horizontal mochi head (eliminates temple pinch!)
   const hs = rig.headSize;
+  const cheekW = coat?.cheeks ?? 1;
   const crownC = add3(joints.head, axes.head.up, 0.9 * hs);
   const cheekC = add3(add3(joints.head, axes.head.up, -1.8 * hs), axes.head.nose, 0.5 * hs);
   addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
-  addOval(s, cheekC, axes.head, 23.6 * hs * (coat?.cheeks ?? 1), 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+  addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+  rig.neckGeom = {
+    headOvals: [
+      {cy: 0.9 * hs, cz: 0, rx: 22.4 * hs, ry: 17.4 * hs, rz: 19.6 * hs},
+      {cy: -1.8 * hs, cz: 0.5 * hs, rx: 23.6 * hs * cheekW, ry: 15.4 * hs, rz: 19.8 * hs}
+    ],
+    bodyBalls
+  };
 
   // 6. Plump 3D rounded-triangle ears angled 34° outward so inner-ear triangle reads cleanly in BOTH 0° front and 90° profile!
   const earFrames = [null, null];

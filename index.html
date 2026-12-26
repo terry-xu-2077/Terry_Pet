@@ -1975,15 +1975,21 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     const waist = (15 + 4.4 * stand + 1.8 * rig.rolled) * wScale;
     const shoulder = (14.4 + 1.4 * stand) * wScale;
     const ctrl = add3(mul3(joints.spine, 2), lerp3(joints.pelvis, joints.chest, 0.5), -1);
+    const bodyBalls = [];
     for (let i = 0; i <= 20; i++) {
       const t = i / 20;
       const r = mix(mix(ha, waist, t), mix(waist, shoulder, t), t);
-      addPlushRound(s, rig, bez3(joints.pelvis, ctrl, joints.chest, t), r, PART_TRUNK);
+      const c = bez3(joints.pelvis, ctrl, joints.chest, t);
+      addPlushRound(s, rig, c, r, PART_TRUNK);
+      if (i >= 6) bodyBalls.push({ c, r });
     }
     const neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
     for (let i = 1; i < 14; i++) {
       const t = i / 14;
-      addPlushRound(s, rig, bez3(joints.chest, neckCtrl, joints.head, t), mix(shoulder, 11.8 + 1.2 * stand, sqrt5(t)), PART_TRUNK);
+      const c = bez3(joints.chest, neckCtrl, joints.head, t);
+      const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt5(t));
+      addPlushRound(s, rig, c, r, PART_TRUNK);
+      bodyBalls.push({ c, r });
     }
     const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs8(p.root.roll), 0.6, 0.15);
     for (const [i, { name, front: isFront }] of limbs.entries()) {
@@ -2012,10 +2018,18 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       }
     }
     const hs = rig.headSize;
+    const cheekW = coat?.cheeks ?? 1;
     const crownC = add3(joints.head, axes.head.up, 0.9 * hs);
     const cheekC = add3(add3(joints.head, axes.head.up, -1.8 * hs), axes.head.nose, 0.5 * hs);
     addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
-    addOval(s, cheekC, axes.head, 23.6 * hs * (coat?.cheeks ?? 1), 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+    addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+    rig.neckGeom = {
+      headOvals: [
+        { cy: 0.9 * hs, cz: 0, rx: 22.4 * hs, ry: 17.4 * hs, rz: 19.6 * hs },
+        { cy: -1.8 * hs, cz: 0.5 * hs, rx: 23.6 * hs * cheekW, ry: 15.4 * hs, rz: 19.8 * hs }
+      ],
+      bodyBalls
+    };
     const earFrames = [null, null];
     const earBases = [null, null];
     for (const [sign, partId, idx] of [[1, PART_EAR_L, 0], [-1, PART_EAR_R, 1]]) {
@@ -3627,13 +3641,22 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     packRGBA(244, 139, 51),
     packRGBA(121, 55, 40)
   ];
-  function build(s, { joints: j, axes: a, pose: p }) {
+  function build(s, rig) {
+    const { joints: j, axes: a, pose: p } = rig;
     addOval(s, j.body, a.body, 17, 15, 21, BODY);
+    const bodyBalls = [];
     for (let i = 0; i <= 6; i++) {
-      addBall(s, lerp3(j.body, j.head, i / 6), 10, BODY);
+      const c = lerp3(j.body, j.head, i / 6);
+      addBall(s, c, 10, BODY);
+      bodyBalls.push({ c, r: 10 });
       addBall(s, lerp3(j.tail, j.tailTip, i / 6), 8 - 0.85 * i, BODY);
     }
     addOval(s, j.head, a.head, 21, 19, 18, HEAD);
+    rig.neckGeom = {
+      headOvals: [{ cy: 0, cz: 0, rx: 21, ry: 19, rz: 18 }],
+      bodyBalls,
+      bodyOvals: [{ c: j.body, axes: a.body, rx: 17, ry: 15, rz: 21 }]
+    };
     const gap = p.face.open * 6;
     addOval(s, add3(j.bill, a.head.up, 1), a.head, 9, 3.2, 7, BILL);
     if (gap > 0.1) addOval(s, add3(j.bill, a.head.up, -gap / 2), a.head, 7.8, gap / 2 + 1, 5.9, MOUTH);
@@ -4441,38 +4464,126 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     addBall(s, neck.at(0, -1, 3), 2.05, center);
   }
+  function headSurface(ovals, dx, dy, dz) {
+    let tMax = 0;
+    for (let i = 0; i < ovals.length; i++) {
+      const { cy, cz, rx, ry, rz } = ovals[i];
+      const ax = dx / rx, ay = dy / ry, az = dz / rz;
+      const A = ax * ax + ay * ay + az * az;
+      const B = dy * cy / (ry * ry) + dz * cz / (rz * rz);
+      const C = cy * cy / (ry * ry) + cz * cz / (rz * rz) - 1;
+      const t = (B + Math.sqrt(Math.max(0, B * B - A * C))) / A;
+      if (t > tMax) tMax = t;
+    }
+    return V3(dx * tMax, dy * tMax, dz * tMax);
+  }
+  function bodySDF(balls, ovals, p) {
+    let best = 1e9;
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      const d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z) - b.r;
+      if (d < best) best = d;
+    }
+    for (let i = 0; i < ovals.length; i++) {
+      const o = ovals[i];
+      const dx = p.x - o.cx, dy = p.y - o.cy, dz = p.z - o.cz;
+      const q = Math.hypot(
+        dx * o.ux + dy * o.uy + dz * o.uz,
+        dx * o.vx + dy * o.vy + dz * o.vz,
+        dx * o.wx + dy * o.wy + dz * o.wz
+      );
+      const d = (q - 1) * o.minR;
+      if (d < best) best = d;
+    }
+    return best;
+  }
+  function sampleNeckSeam(head, geom, delta, count) {
+    const balls = [];
+    for (const b of geom.bodyBalls) {
+      const lc = invAxes(head.axes, sub3(b.c, head.origin));
+      const lim = b.r + 30;
+      if (lc.x * lc.x + lc.y * lc.y + lc.z * lc.z <= lim * lim) balls.push({ x: lc.x, y: lc.y, z: lc.z, r: b.r });
+    }
+    const ovals = [];
+    if (geom.bodyOvals) {
+      for (const o of geom.bodyOvals) {
+        const lc = invAxes(head.axes, sub3(o.c, head.origin));
+        const u = invAxes(head.axes, o.axes.side);
+        const v = invAxes(head.axes, o.axes.up);
+        const w = invAxes(head.axes, o.axes.nose);
+        ovals.push({
+          cx: lc.x, cy: lc.y, cz: lc.z,
+          ux: u.x / o.rx, uy: u.y / o.rx, uz: u.z / o.rx,
+          vx: v.x / o.ry, vy: v.y / o.ry, vz: v.z / o.ry,
+          wx: w.x / o.rz, wy: w.y / o.rz, wz: w.z / o.rz,
+          minR: Math.min(o.rx, o.ry, o.rz)
+        });
+      }
+    }
+    const upDir = nrm3(mul3(delta, -1), V3(0, 1, 0));
+    const right = nrm3(cross3(upDir, V3(0, 0, 1)), V3(1, 0, 0));
+    const fwd = nrm3(cross3(right, upDir), V3(0, 0, 1));
+    const evalAt = (rad, phi) => {
+      const cp = Math.cos(phi), sp = Math.sin(phi);
+      return headSurface(geom.headOvals, rad.x * cp + upDir.x * sp, rad.y * cp + upDir.y * sp, rad.z * cp + upDir.z * sp);
+    };
+    const pts = [];
+    for (let k = 0; k < count; k++) {
+      const ang = k * TAU / count;
+      const rad = add3(mul3(fwd, Math.cos(ang)), right, Math.sin(ang));
+      let lo = -1.42, hi = 1.15;
+      const pLo = evalAt(rad, lo);
+      const dLo = bodySDF(balls, ovals, pLo);
+      let pHit;
+      if (dLo < 0) {
+        for (let it = 0; it < 7; it++) {
+          const mid = (lo + hi) * 0.5;
+          if (bodySDF(balls, ovals, evalAt(rad, mid)) < 0) lo = mid;
+          else hi = mid;
+        }
+        pHit = evalAt(rad, (lo + hi) * 0.5);
+      } else {
+        let bestD = dLo;
+        pHit = pLo;
+        for (let st = 1; st <= 6; st++) {
+          const p = evalAt(rad, lo + (hi - lo) * (st / 6));
+          const d = bodySDF(balls, ovals, p);
+          if (d < bestD) { bestD = d; pHit = p; }
+        }
+      }
+      const out = nrm3(add3(nrm3(pHit), rad, 0.35));
+      pts.push(add3(pHit, out, 0.95));
+    }
+    const smooth = [];
+    for (let k = 0; k < count; k++) {
+      const a = pts[(k + count - 1) % count];
+      const b = pts[k];
+      const c = pts[(k + 1) % count];
+      smooth.push(V3(
+        a.x * 0.2 + b.x * 0.6 + c.x * 0.2,
+        a.y * 0.2 + b.y * 0.6 + c.y * 0.2,
+        a.z * 0.2 + b.z * 0.6 + c.z * 0.2
+      ));
+    }
+    return smooth;
+  }
   function buildNeck(s, rig, choice, colors2) {
     const head = frame(rig.joints.head, rig.axes.head);
-    const duck2 = Boolean(rig.joints.body);
     const chest = rig.joints.body ?? rig.joints.chest;
     const delta = invAxes(head.axes, sub3(chest, head.origin));
     const strap = choice === "clover" ? colors2[2] : colors2[0];
-    let collar, charm;
-    if (duck2) {
-      const radius2 = 17.2;
-      const front = clamp(delta.z + 23.5, 9, 20);
-      collar = head.offset(delta.x * 0.26, -18.8, front - radius2);
-      oval(s, strap, collar, 0, 0, 0, radius2, 2.85, radius2);
-      charm = collar.offset(0, -0.5, radius2 + 1.2, 0, -0.23);
-    } else {
-      const neckPitch = Math.atan2(-delta.z, Math.max(4, -delta.y));
-      const stand = rig.stand ?? 0;
-      const pitch = clamp(neckPitch + 0.11 * (1 - stand), 0.22, 0.72);
-      const rx = 23 - 3.8 * stand;
-      const rz = 20.8 - 2 * stand;
-      const frontY = -19;
-      const frontZ = 13;
-      collar = head.offset(
-        delta.x * 0.22,
-        frontY + rz * Math.sin(pitch),
-        frontZ - rz * Math.cos(pitch),
-        0,
-        pitch,
-        0
-      );
-      oval(s, strap, collar, 0, 0, 0, rx, 3.25, rz);
-      charm = collar.offset(0, -0.4, rz + 1.1, 0, -pitch - 0.18);
+    const seam = sampleNeckSeam(head, rig.neckGeom, delta, 20);
+    const rTube = 2.45;
+    const n = seam.length;
+    for (let k = 0; k < n; k++) {
+      const a = seam[k], b = seam[(k + 1) % n];
+      for (let j = 0; j < 3; j++) {
+        const p = lerp3(a, b, j / 3);
+        addBall(s, head.at(p.x, p.y, p.z), rTube, strap);
+      }
     }
+    const front = seam[0];
+    const charm = head.offset(front.x, front.y - 0.5, front.z + 1.8, 0, -0.22);
     if (choice === "bow") bow(s, charm, colors2);
     if (choice === "bell") bell(s, charm, colors2);
     if (choice === "clover") clover(s, charm, colors2);
