@@ -60,7 +60,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     swingX: 0, swingZ: 0, swingVx: 0, swingVz: 0, tailSwingX: 0, tailSwingVx: 0, prevVx: 0, prevVz: 0,
     nextIdleAct: mix(personality.idleMin, personality.idleMax, random())
   });
-  const launchBallAway = power => hitBall(world.toy, world, cat, power, random);
+  const launchBallAway = (power, aim) => hitBall(world.toy, world, cat, power, random, aim);
 
   function setPersonality(next) {
     personality = next ?? personalities.siamese;
@@ -266,8 +266,10 @@ export function createCatBehavior(animal, world, random = Math.random) {
     const chasing = (cat.mode === 'follow' || playingBall) && !isPetting && !cat.autoStretch && !cat.autoRoll;
     const ballGroundX = toy.x;
     const ballGroundY = toy.y + 17 * scale;
+    const shot = playingBall && !world.directMove && dragId === null
+      ? world.planBallShot?.(cat, animal.id, 49 * scale) : null;
     const target = playingBall
-      ? {x: ballGroundX, y: ballGroundY}
+      ? shot ? (shot.ready ? toy : shot.approach) : {x: ballGroundX, y: ballGroundY}
       : cat.returning ? {x: cat.homeX, y: cat.homeY} : pointer;
 
     let dx = 0, dy = 0, dist = 0, heading = cat.yaw;
@@ -280,8 +282,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
     const dirY = abs(cos(heading));
     const direct = Boolean(world.directMove) && !playingBall && !cat.returning;
-    const stopDist  = playingBall ? scale * mix(42, 28, dirY * dirY) : (direct ? scale * 8 : scale * 44);
-    const startDist = stopDist + scale * (playingBall ? 14 : (direct ? 4 : 18));
+    const stopDist = shot ? (shot.ready ? 62 : 5) * scale
+      : playingBall ? scale * mix(42, 28, dirY * dirY) : (direct ? scale * 8 : scale * 44);
+    const startDist = stopDist + scale * (shot ? 3 : playingBall ? 14 : direct ? 4 : 18);
 
     if (chasing && target && (direct || !(cat.mode === 'follow' && !cat.autoPlay && !cat.returning && inPetZone && cat.speed < 15))) {
       if (dist > startDist) {
@@ -327,7 +330,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     if (cat.following && isSleeping) transitionTo('wake', 0.16);
     if (cat.following && isQuirk) transitionTo('walk', 0.16);
 
-    if (playingBall && dragId === null && dist < 24 * scale && dist > 0.5) {
+    if (playingBall && !shot && dragId === null && dist < 24 * scale && dist > 0.5) {
       const push = (24 * scale - dist) * 6.5;
       toy.vx += (dx / dist) * push * dt * 12;
       toy.vy += (dy / dist) * push * dt * 12;
@@ -382,7 +385,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     }
 
     // Conditional pounce trigger when target leaves close range
-    if (chasing && target && !isSleeping && !isWaking && !isPouncing) {
+    if (chasing && target && !shot && !isSleeping && !isWaking && !isPouncing) {
       if (dist < 100 * scale) {
         cat.pounceArmed = true;
       } else if (cat.pounceArmed && dist >= 145 * scale && !isSwiping) {
@@ -411,8 +414,8 @@ export function createCatBehavior(animal, world, random = Math.random) {
         }
         if (!cat.pendingHit.fired && qHit >= cat.pendingHit.hitQ) {
           cat.pendingHit.fired = true;
-          if (dist < stopDist + 48 * scale) {
-            launchBallAway(cat.pendingHit.power);
+          if (shot ? shot.ready : dist < stopDist + 48 * scale) {
+            launchBallAway(shot?.power ?? cat.pendingHit.power, shot?.aim);
             cat.ballInterest = max(0, cat.ballInterest - (0.04 + personality.lazy * 0.05));
           }
         }
@@ -421,7 +424,8 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
     // Ball paw swipe: ball on left -> right paw, ball on right -> left paw, center -> random paw
     if (playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing
-        && dist < stopDist + 24 * scale && abs(yawToBall) < 55 * DEG && simTime >= cat.nextBallHit) {
+        && (shot ? shot.ready : dist < stopDist + 24 * scale)
+        && abs(yawToBall) < (shot ? 28 : 55) * DEG && simTime >= cat.nextBallHit) {
       cat.nextBallHit = simTime + 0.58 + random() * 0.47;
       const relX = toy.x - cat.x;
       const sideZone = 22 * scale;
@@ -442,7 +446,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
     // Steering & locomotion
     const canMove = chasing && !isSleeping && !isWaking && !isSwiping && !isPouncing;
-    const ballAim = playingBall && dist > 16 * scale && dist < stopDist + 48 * scale;
+    const ballAim = playingBall && (shot ? shot.ready : dist > 16 * scale && dist < stopDist + 48 * scale);
     const movement = steer(cat, dt, motion, {
       heading, canMove, aim: ballAim, dist, stopDist, scale, speedFactor: world.speedFactor,
       bounds, externalMotion: isPouncing

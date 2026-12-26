@@ -230,16 +230,18 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       return;
     }
     const playing = actor.mode === 'tennis' || actor.autoPlay, running = actor.mode === 'run';
+    const shot = playing && !world.directMove && world.dragId === null
+      ? world.planBallShot?.(actor, animal.id, 42 * scale) : null;
     const target = playing
-      ? {x: toy.x, y: toy.y + 17 * scale}
+      ? shot ? (shot.ready ? toy : shot.approach) : {x: toy.x, y: toy.y + 17 * scale}
       : actor.returning ? {x: actor.homeX, y: actor.homeY} : world.pointer;
     const dx = target ? target.x - actor.x : 0;
     const dy = target ? target.y - actor.y : 0;
     const dist = Math.hypot(dx, dy);
     const heading = dist > 1 ? Math.atan2(dx, dy) : actor.yaw;
     const direct = Boolean(world.directMove) && !playing && !actor.returning;
-    const stopDist = (running ? 6 : playing ? 33 : direct ? 8 : 42) * scale;
-    const startPad = (direct ? 4 : 13) * scale;
+    const stopDist = (shot ? (shot.ready ? 55 : 5) : running ? 6 : playing ? 33 : direct ? 8 : 42) * scale;
+    const startPad = (shot ? 3 : direct ? 4 : 13) * scale;
     const active = (running || playing || actor.mode === 'follow') && (direct || actor.autoEmoteTimer <= 0);
     const peck = actor.clip === 'peck';
 
@@ -270,7 +272,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     }
     const x = actor.x, y = actor.y;
     const {maxWalk} = steer(actor, dt, running ? dash : motion, {
-      heading, dist, stopDist, canMove: active && !peck, aim: playing && dist > 10,
+      heading, dist, stopDist, canMove: active && !peck, aim: playing && (shot ? shot.ready : dist > 10),
       scale, speedFactor, bounds
     });
     const invScale = 1 / Math.max(0.35, scale);
@@ -283,11 +285,11 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     if (playing && world.dragId === null) {
       if (peck) {
         const impact = animal.clips.peck.duration * 0.48;
-        if (previous < impact && actor.clipTime >= impact && dist < 70 * scale) {
-          hitBall(toy, world, actor, 0.62 + random() * 0.27, random);
+        if (previous < impact && actor.clipTime >= impact && (shot ? shot.ready : dist < 70 * scale)) {
+          hitBall(toy, world, actor, shot?.power ?? (0.62 + random() * 0.27), random, shot?.aim);
           actor.ballInterest = Math.max(0, actor.ballInterest - 0.06);
         }
-      } else if (dist > 95 * scale && dist < 195 * scale && Math.abs(error) < 0.48 &&
+      } else if (!shot && dist > 95 * scale && dist < 195 * scale && Math.abs(error) < 0.48 &&
                  simTime >= nextFlight && Math.hypot(toy.vx, toy.vy) < 380 * scale) {
         // Consume even a skipped chance so the next frame cannot retry it.
         nextFlight = simTime + 2.8;
@@ -297,7 +299,8 @@ export function createDuckBehavior(animal, world, random = Math.random) {
           takeOff();
           return;
         }
-      } else if (dist < 49 * scale && (Math.abs(error) < 0.75 || dist < 12) && simTime - lastHit > 0.7) {
+      } else if ((shot ? shot.ready && Math.abs(error) < 0.48 : dist < 49 * scale && (Math.abs(error) < 0.75 || dist < 12))
+                 && simTime - lastHit > 0.7) {
         lastHit = simTime;
         actor.speed = 0;
         player.play('peck', 0.09);

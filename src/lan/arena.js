@@ -1,6 +1,8 @@
 import {TAU, clamp} from '../engine/math.js';
 const {sin, cos, min, max, hypot} = Math;
 
+export const ARENA_WORLD = {width: 1440, height: 820, scale: 1.32, topY: 184.16, bottomY: 762.96};
+
 const FAC_OUTLINE = 'rgba(98, 68, 46, 0.72)';
 
 function softShadow(ctx, x, y, rx, ry, alpha = 0.40, rot = 0) {

@@ -4,10 +4,20 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {clamp} from '../src/engine/math.js';
+import {ARENA_WORLD, collideBallWithFacilities, collideBallWithGoal, getGoalZone} from '../src/lan/arena.js';
+import {getFacilities} from '../src/lan/facilities.js';
+import {getBallSpec} from '../src/lan/balls.js';
+import {planGoalShot} from '../src/lan/shot.js';
+import {hitBall, updateBall} from '../src/toys/ball.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
+const {width: arenaWidth, topY: arenaTop, bottomY: arenaBottom, scale: arenaScale} = ARENA_WORLD;
+const arenaSpanY = arenaBottom - arenaTop;
+const botFacilities = getFacilities(ARENA_WORLD);
+const botGoal = getGoalZone(ARENA_WORLD);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -152,6 +162,12 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
     nx: 0.52, ny: 0.48, nvx: 0, nvy: 0, spin: 0, seq: 0, round: 0,
     hitterId: null, hitterUuid: null, ballType: 'soccer', colorIdx: 0
   };
+  const botWorld = {
+    ...ARENA_WORLD, toy: {}, dragId: null, simTime: 0,
+    bounds(x, y) {
+      return {x: clamp(x, 92 * arenaScale, arenaWidth - 92 * arenaScale), y: clamp(y, arenaTop, arenaBottom)};
+    }
+  };
 
   function getScoreboard() {
     const list = [];
@@ -272,11 +288,29 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
     botInterval = setInterval(() => {
       if (bots.size === 0 || clients.size === 0) return;
       const now = Date.now();
-      // Gently decay server ball mirror so bots know if the ball is still rolling
-      ball.nx = Math.max(0.06, Math.min(0.94, ball.nx + ball.nvx * dt));
-      ball.ny = Math.max(0.10, Math.min(0.94, ball.ny + ball.nvy * dt));
-      ball.nvx *= Math.exp(-1.5 * dt);
-      ball.nvy *= Math.exp(-1.5 * dt);
+      const toy = botWorld.toy;
+      Object.assign(toy, {
+        x: ball.nx * arenaWidth, y: arenaTop + ball.ny * arenaSpanY,
+        vx: ball.nvx * arenaWidth, vy: ball.nvy * arenaSpanY, spin: ball.spin
+      });
+      const spec = getBallSpec(ball.ballType);
+      for (let i = 0; i < 4; i++) {
+        const prevX = toy.x, prevY = toy.y;
+        botWorld.simTime += dt / 4;
+        updateBall(toy, botWorld, dt / 4);
+        collideBallWithGoal(botGoal, toy, prevX, prevY);
+        collideBallWithFacilities(botFacilities, toy);
+        const speed = Math.hypot(toy.vx, toy.vy);
+        const rate = Math.min(1, 560 * arenaScale / Math.max(1, speed))
+          * Math.exp(-Math.max(0, spec.dragMul - 1) * 1.1 * dt / 4);
+        toy.vx *= rate;
+        toy.vy *= rate;
+      }
+      ball.nx = toy.x / arenaWidth;
+      ball.ny = (toy.y - arenaTop) / arenaSpanY;
+      ball.nvx = toy.vx / arenaWidth;
+      ball.nvy = toy.vy / arenaSpanY;
+      ball.spin = toy.spin;
       const ballSpd = Math.hypot(ball.nvx, ball.nvy);
 
       for (const b of bots.values()) {
@@ -301,19 +335,22 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         }
 
         if (b.aiMode === 'chase') {
-          const dx = ball.nx - b.nx, dy = ball.ny - b.ny;
+          const actor = {x: b.nx * arenaWidth, y: arenaTop + b.ny * arenaSpanY, yaw: b.yaw};
+          const standOff = (BOT_DUCK_IDS.has(b.profile.animalId) ? 42 : 49) * arenaScale;
+          const shot = planGoalShot(botWorld, actor, b.profile.animalId, botGoal, botFacilities, standOff, b.uuid);
+          const target = shot.ready ? toy : shot.approach;
+          const dx = target.x - actor.x, dy = target.y - actor.y;
           const dist = Math.hypot(dx, dy);
-          if (dist > 0.015) b.yaw = Math.atan2(dx, dy);
-          if (dist < 0.055 && b.kickCooldown <= 0) {
-            // Bot swats the ball (with playful bias toward the bottom-center goal!)
+          if (dist > 1) b.yaw = Math.atan2(dx, dy);
+          if (shot.ready && b.kickCooldown <= 0) {
             b.kickCooldown = 1.8;
-            const aimX = 0.5 + (Math.random() - 0.5) * 0.55 - ball.nx;
-            const aimY = 0.94 + (Math.random() - 0.5) * 0.35 - ball.ny;
-            const al = Math.max(0.05, Math.hypot(aimX, aimY));
-            const power = 0.28 + Math.random() * 0.24;
+            hitBall(toy, botWorld, actor, shot.power, Math.random, shot.aim);
+            const rate = Math.min(spec.speedMul, 560 * arenaScale / Math.max(1, Math.hypot(toy.vx, toy.vy)));
+            toy.vx *= rate;
+            toy.vy *= rate;
             Object.assign(ball, {
-              nvx: (aimX / al) * power,
-              nvy: (aimY / al) * power,
+              nvx: toy.vx / arenaWidth,
+              nvy: toy.vy / arenaSpanY,
               spin: (Math.random() - 0.5) * 14,
               seq: ball.seq + 1,
               hitterId: b.id,
@@ -323,14 +360,14 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
             broadcast({type: 'ball', ball});
             b.speed = 0;
             b.clip = 'idle';
-          } else if (dist < 0.048) {
+          } else if (shot.ready || dist < 4) {
             // Waiting near ball during kick cooldown: stay calm instead of overshooting/vibrating!
             b.speed = 0;
             b.clip = 'idle';
           } else {
-            const step = Math.min(dist - 0.035, 0.22 * dt);
-            b.nx = Math.max(0.08, Math.min(0.92, b.nx + (dx / dist) * step));
-            b.ny = Math.max(0.12, Math.min(0.90, b.ny + (dy / dist) * step));
+            const step = Math.min(dist, 240 * dt);
+            b.nx += (dx / dist) * step / arenaWidth;
+            b.ny += (dy / dist) * step / arenaSpanY;
             b.speed = 240;
             b.clip = 'run';
           }

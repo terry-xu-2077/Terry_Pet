@@ -120,10 +120,15 @@ try {
   await game.evaluate(setBallAtGoal, 0);
   await game.waitForFunction(() => window.__terryLan.scene.world.simTime > 0.15);
   assert.equal(await arena.locator('#scoreText').textContent(), '0');
-  for (const score of ['1', '2']) {
-    await game.evaluate(setBallAtGoal, 300);
-    await game.waitForFunction(n => document.getElementById('scoreText').textContent === n, score);
-  }
+  await arena.locator('#controlModeBtn').click();
+  await game.evaluate(() => {
+    const {scene, goalZone} = window.__terryLan;
+    Object.assign(scene.actor, {x: goalZone.x, y: 693, yaw: Math.PI, autoPlay: true, ballInterest: 1});
+    Object.assign(scene.world.toy, {x: goalZone.x, y: 618, vx: 0, vy: 0});
+  });
+  await game.waitForFunction(() => document.getElementById('scoreText').textContent === '1', null, {timeout: 10000});
+  await game.evaluate(setBallAtGoal, 300);
+  await game.waitForFunction(() => document.getElementById('scoreText').textContent === '2');
   await arena.getByRole('button', {name: '返回首页'}).click();
   await page.locator('#openArena').waitFor();
   await page.click('#openArena');

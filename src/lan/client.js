@@ -8,11 +8,12 @@ import {
   getFacilities, hitFacility, drawPlaygroundBackdrop, drawFacilities, drawCatHouseFront, clipCatHouseDoor
 } from './facilities.js';
 import {
-  getGoalZone, crossedGoalLine, collideBallWithGoal, collideBallWithFacilities, drawGoalBase, drawGoalFront,
+  ARENA_WORLD, getGoalZone, crossedGoalLine, collideBallWithGoal, collideBallWithFacilities, drawGoalBase, drawGoalFront,
   getMovingSunspot, drawMovingSunspot,
   drawRoomba, drawProps, drawEmoteBubble, drawSoundwaves,
   spawnConfetti, updateAndDrawConfetti
 } from './arena.js';
+import {planGoalShot} from './shot.js';
 import {loadSavedProfile, saveProfile, createOnboarding, buildPersonality} from './onboarding.js';
 import {sfx} from './sfx.js';
 
@@ -59,11 +60,10 @@ let activeFacility = null; // {id, action, phase: 'walk'|'using', timer: 0, targ
 let nextAutoFacTime = 14 + Math.random() * 12;
 let toastTimer = 0;
 let lanUrls = [location.origin];
-let viewport = {width: 1440, height: 820, screenW: innerWidth, screenH: innerHeight, dpr: 1, scale: 1.32};
-const WORLD_W = 1440;
-const WORLD_H = 820;
-const WORLD_SCALE = 1.32;
+let viewport = {...ARENA_WORLD, screenW: innerWidth, screenH: innerHeight, dpr: 1};
 let camera = {x: 0, y: 0, zoom: 1, ready: false};
+world.planBallShot = (actor, animalId, standOff) =>
+  planGoalShot(world, actor, animalId, goalZone, facilities, standOff, profile?.uuid);
 
 function screenToWorld(clientX, clientY) {
   return {
@@ -1276,11 +1276,11 @@ function drawNameTag(ctx, x, y, petName, ownerName, isSelf, scale) {
   const subText = !isSelf && ownerName ? ` · ${ownerName}` : '';
   const fullText = mainText + subText;
 
-  ctx.font = `800 ${Math.round(13.5 * s)}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.font = `700 ${Math.round(13.5 * s)}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 3.5;
+  ctx.lineWidth = 2.8;
   ctx.strokeStyle = '#3b2a23';
   ctx.strokeText(fullText, x, y);
   ctx.fillStyle = '#fff';
@@ -1648,16 +1648,12 @@ function resize() {
 
   // Unified canonical playground world (1440x820) on EVERY device so desktop, mobile, and 4K
   // share identical cozy room proportions, pet sizes, physics, and exact facility coordinates!
-  const worldW = WORLD_W;
-  const worldH = WORLD_H;
+  const {width: worldW, height: worldH, scale, topY, bottomY} = ARENA_WORLD;
   const coverZoom = max(screenW / worldW, screenH / worldH);
   // Fill screen edge-to-edge with zero black bars; on very small screens keep a minimum comfortable zoom
   camera.zoom = isMobile ? max(coverZoom, 0.62) : coverZoom;
 
-  const topPad = 68;
-  const botPad = 28;
-  const scale = WORLD_SCALE;
-  scene.resize(worldW, worldH, scale, topPad + scale * 88, worldH - botPad - scale * 22);
+  scene.resize(worldW, worldH, scale, topY, bottomY);
   viewport = {width: worldW, height: worldH, screenW, screenH, dpr, scale};
   facilities = getFacilities(world);
   goalZone = getGoalZone(world);
@@ -1875,6 +1871,7 @@ function loop(ts) {
   const prevBallX = toy.x;
   const prevBallY = toy.y;
   scene.advance(dt);
+  const aimedShot = toy.aimedShotAt === world.simTime;
   let scored = false;
   if (world.dragId === null) {
     const hitGoalSide = goalZone ? collideBallWithGoal(goalZone, toy, prevBallX, prevBallY) : false;
@@ -1917,12 +1914,13 @@ function loop(ts) {
   const curSpd = hypot(toy.vx, toy.vy);
   const maxSpd = 560 * sc;
 
-  if (world.dragId === null && ts - lastRemoteBallTs > 140 && ts - lastBallSend > 180 && curSpd > prevSpd + 65 * sc) {
+  if (world.dragId === null && (aimedShot
+    || (ts - lastRemoteBallTs > 140 && ts - lastBallSend > 180 && curSpd > prevSpd + 65 * sc))) {
     // Apply per-ball kick character once per genuine kick, strictly capped by maxSpd
     let vx = toy.vx * bSpec.speedMul;
     let vy = toy.vy * bSpec.speedMul;
     if (bSpec.zigzag > 0) {
-      const ang = (Math.random() - 0.5) * bSpec.zigzag;
+      const ang = (Math.random() - 0.5) * bSpec.zigzag * (aimedShot ? 0.25 : 1);
       const ca = cos(ang), sa = sin(ang);
       const nvx = vx * ca - vy * sa;
       const nvy = vx * sa + vy * ca;

@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLanServer} from '../server/lan-server.mjs';
 import {getFacilities, hitFacility} from '../src/lan/facilities.js';
-import {crossedGoalLine, getGoalZone, isBallInGoal, getMovingSunspot} from '../src/lan/arena.js';
+import {ARENA_WORLD, crossedGoalLine, getGoalZone, isBallInGoal, getMovingSunspot} from '../src/lan/arena.js';
 import {buildPersonality} from '../src/lan/onboarding.js';
+import {planGoalShot} from '../src/lan/shot.js';
+import {createPlayground} from '../src/playground/scene.js';
 import {animals} from '../src/animals/catalog.js';
 import {personalities} from '../src/animals/cat/personality.js';
 
@@ -126,6 +128,36 @@ test('Both cats and ducks support eat, drink, sit, and sleep facility clips; tux
   }
   assert.ok(personalities.tuxedo.rollChance > personalities.ginger.rollChance);
   assert.ok(personalities.tuxedo.rollChance > personalities.british.rollChance);
+});
+
+test('Every arena pet finds a shooting position and has its own accuracy', () => {
+  const {width, height, scale, topY, bottomY} = ARENA_WORLD;
+  const errors = new Set();
+  for (const animal of animals) {
+    const scene = createPlayground({random: () => 0.75});
+    scene.resize(width, height, scale, topY, bottomY);
+    scene.switchAnimal(animal);
+    const {actor, world} = scene;
+    const goal = getGoalZone(world);
+    const facilities = getFacilities(world);
+    world.planBallShot = (pet, animalId, distance) => planGoalShot(world, pet, animalId, goal, facilities, distance);
+    Object.assign(actor, {x: goal.x, y: 585, yaw: Math.PI, autoPlay: true, ballInterest: 1});
+    Object.assign(world.toy, {x: goal.x, y: 510, vx: 0, vy: 0});
+    const standOff = (animal.species === '鸭' ? 42 : 49) * scale;
+    const initialPlan = world.planBallShot(actor, animal.id, standOff);
+    assert.equal(initialPlan.ready, false, animal.id);
+    assert.notEqual(initialPlan.approach.x, actor.x, animal.id);
+    errors.add(initialPlan.aim.spread);
+    const petA = planGoalShot(world, actor, animal.id, goal, facilities, standOff, 'pet-001');
+    const petB = planGoalShot(world, actor, animal.id, goal, facilities, standOff, 'pet-002');
+    assert.notEqual(petA.aim.spread, petB.aim.spread, animal.id);
+    for (let i = 0; i < 360 && world.toy.aimedShotAt === undefined; i++) scene.advance(1 / 60);
+    assert.ok(world.toy.aimedShotAt > 0, animal.id);
+    assert.ok(actor.y < world.toy.y && world.toy.vy > 0, animal.id);
+    const xAtGoal = world.toy.x + world.toy.vx * (goal.yFront - world.toy.y) / world.toy.vy;
+    assert.ok(xAtGoal > goal.minX && xAtGoal < goal.maxX, animal.id);
+  }
+  assert.equal(errors.size, animals.length);
 });
 
 test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sync over LAN', async () => {

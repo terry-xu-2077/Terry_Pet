@@ -33,8 +33,18 @@ export function updateBall(toy, world, dt) {
   }
 }
 
-export function hitBall(toy, world, actor, power, random = Math.random) {
+export function hitBall(toy, world, actor, power, random = Math.random, aim) {
   const {width, scale, topY, bottomY, simTime} = world;
+  if (aim) {
+    const angle = Math.atan2(aim.y - toy.y, aim.x - toy.x) + (random() * 2 - 1) * aim.spread;
+    const dx = cos(angle), dy = sin(angle) / 0.72;
+    const speed = min(500, width * 0.80) * power / hypot(dx, dy);
+    toy.vx = dx * speed;
+    toy.vy = dy * speed * 0.72;
+    toy.aimedShotAt = simTime;
+    world.ripple = {x: toy.x, y: toy.y, t: simTime};
+    return;
+  }
   let ax = toy.x - actor.x, ay = toy.y - actor.y;
   const al = hypot(ax, ay);
   if (al < 1) { ax = sin(actor.yaw); ay = cos(actor.yaw); }
