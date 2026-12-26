@@ -29,8 +29,8 @@ button{border:0;background:none;display:flex;align-items:center;justify-content:
 button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9}
 #field{display:block;touch-action:none;background:radial-gradient(circle,#c1a96950 1px,transparent 1.3px) center/26px 26px}
-#field.orbit{cursor:grab}
-#field.orbit.dragging{cursor:grabbing}
+#field.orbit,#field.grabbable{cursor:grab}
+#field.orbit.dragging,#field.grabbing{cursor:grabbing}
 header{position:absolute;top:0;left:0;right:0;padding:20px 3vw;display:flex;align-items:center;pointer-events:none;z-index:4}
 h1{display:flex;align-items:center;gap:9px;margin:0;font:900 26px "Trebuchet MS",sans-serif;letter-spacing:-1px}
 h1 svg{width:34px;height:34px;fill:var(--clover);stroke:none;transform:rotate(-14deg)}

@@ -1,6 +1,6 @@
 import {addBall, addOval} from '../../engine/render/surface.js';
 import {packRGBA, velvet32} from '../../engine/render/color.js';
-import {TAU, ramp, add3, lerp3, turnAxes} from '../../engine/math.js';
+import {TAU, clamp, smoothstep, ramp, add3, lerp3, turnAxes} from '../../engine/math.js';
 
 const BODY = 1, HEAD = 2, BILL = 3, EYE = 4, WING = 5, FOOT = 6, MOUTH = 7;
 const colors = [0, packRGBA(255, 213, 91), packRGBA(255, 226, 119), packRGBA(254, 145, 57),
@@ -64,18 +64,40 @@ export const duckSkin = {
   },
   effects(c, rig, p) {
     const {amount, wave} = p.water;
-    if (amount < 0.01) return;
-    c.globalAlpha = amount;
-    c.lineCap = 'round';
-    for (const d of [-1, 1]) {
-      c.strokeStyle = '#68b8c4';
-      c.lineWidth = 1.8;
-      c.beginPath();
-      c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
-      c.stroke();
+    if (amount >= 0.01) {
+      c.globalAlpha = amount;
+      c.lineCap = 'round';
+      for (const d of [-1, 1]) {
+        c.strokeStyle = '#68b8c4';
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
+        c.stroke();
+      }
+      c.strokeStyle = '#d2fbfc';
+      c.lineWidth = 3;
+      c.beginPath(); c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6); c.stroke();
+      c.globalAlpha = 1;
     }
-    c.strokeStyle = '#d2fbfc';
-    c.lineWidth = 3;
-    c.beginPath(); c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6); c.stroke();
+    const qk = p.fx?.quack || 0;
+    if (qk > 0.04) {
+      const hx = rig.joints.head.x, hy = rig.joints.head.y;
+      c.save();
+      const pop = 0.88 + 0.12 * smoothstep(0, 0.35, qk);
+      c.globalAlpha = clamp(qk * 1.15);
+      c.translate(clamp(hx + 24, -65, 65), hy - 34);
+      c.scale(pop, pop);
+      c.fillStyle = '#FFFDF9';
+      c.strokeStyle = '#2E231D';
+      c.lineWidth = 2.0;
+      c.beginPath();
+      c.roundRect(-24, -12, 48, 24, 12);
+      c.fill(); c.stroke();
+      c.fillStyle = '#2E231D';
+      c.font = '700 12px "Microsoft YaHei",sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('嘎～', 0, 0);
+      c.restore();
+    }
   }
 };

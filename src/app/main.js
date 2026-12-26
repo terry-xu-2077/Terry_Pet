@@ -122,6 +122,12 @@ function stopStudioDrag() {
   field.classList.remove('dragging');
 }
 
+function syncCursor(x = world.rawCursor.x, y = world.rawCursor.y) {
+  const canGrab = !studioOpen && !paused && (scene.canGrabPet(x, y) || scene.inPetHover(x, y));
+  field.classList.toggle('grabbable', canGrab);
+  field.classList.toggle('grabbing', !studioOpen && world.grabId !== null);
+}
+
 function onPoint(e) {
   if (studioOpen) {
     if (studioDrag && e.pointerId === studioDrag.id) {
@@ -133,6 +139,7 @@ function onPoint(e) {
   }
   if (paused) return;
   scene.move(e.clientX, e.clientY, performance.now(), e.pointerId);
+  syncCursor(e.clientX, e.clientY);
   syncMode();
 }
 
@@ -147,11 +154,13 @@ field.onpointerdown = e => {
   }
   if (paused) return;
   if (scene.press(e.clientX, e.clientY, performance.now(), e.pointerId)) field.setPointerCapture(e.pointerId);
+  syncCursor(e.clientX, e.clientY);
   syncMode();
 };
 field.onpointerup = field.onpointercancel = e => {
   if (studioDrag && e.pointerId === studioDrag.id) stopStudioDrag();
   scene.release(performance.now(), e.pointerId);
+  syncCursor(e.clientX, e.clientY);
 };
 field.onlostpointercapture = field.onpointerup;
 el('speed').oninput = () => { world.speedFactor = Number(el('speed').value) / 100; };

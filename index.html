@@ -36,8 +36,8 @@ button{border:0;background:none;display:flex;align-items:center;justify-content:
 button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9}
 #field{display:block;touch-action:none;background:radial-gradient(circle,#c1a96950 1px,transparent 1.3px) center/26px 26px}
-#field.orbit{cursor:grab}
-#field.orbit.dragging{cursor:grabbing}
+#field.orbit,#field.grabbable{cursor:grab}
+#field.orbit.dragging,#field.grabbing{cursor:grabbing}
 header{position:absolute;top:0;left:0;right:0;padding:20px 3vw;display:flex;align-items:center;pointer-events:none;z-index:4}
 h1{display:flex;align-items:center;gap:9px;margin:0;font:900 26px "Trebuchet MS",sans-serif;letter-spacing:-1px}
 h1 svg{width:34px;height:34px;fill:var(--clover);stroke:none;transform:rotate(-14deg)}
@@ -1666,13 +1666,15 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     if (fx.hearts > 0.04) {
       c.save();
+      c.fillStyle = "#F28B94";
       for (let i = 0; i < 3; i++) {
-        const t = frac((fx.phase || 0) * 1.2 + i / 3);
-        const side = i === 0 ? -20 : i === 1 ? 22 : 12;
-        c.globalAlpha = fx.hearts * sin4(PI4 * t);
-        c.fillStyle = i === 1 ? "#F0B85A" : "#F28B94";
-        c.font = `700 ${round4(11 + 6 * sin4(PI4 * t))}px sans-serif`;
-        c.fillText("♥", hx + side + sin4(t * TAU + i) * 4, hy - 22 - 24 * t);
+        const t = frac((fx.phase || 0) * 0.72 + i / 3);
+        const fade = sin4(PI4 * t);
+        if (fade <= 0.18) continue;
+        const side = i === 0 ? -18 : i === 1 ? 20 : 6;
+        c.globalAlpha = fx.hearts * (fade - 0.18) * 1.15;
+        c.font = `700 ${round4((11 + 6 * fade) * 0.6)}px sans-serif`;
+        c.fillText("♥", hx + side + sin4(t * TAU + i) * 3, hy - 20 - 20 * t);
       }
       c.restore();
     }
@@ -2011,13 +2013,22 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       addPlushRound(s, rig, c, r, PART_TRUNK);
       if (i >= 6) bodyBalls.push({ c, r });
     }
-    const neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
+    const scruff = ramp(p.root.y, 6, 20) * ramp(-p.legBL.y, 2, 7);
+    let neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
+    if (scruff > 0.01) neckCtrl = add3(neckCtrl, axes.root.up, 8.5 * scruff);
     for (let i = 1; i < 14; i++) {
       const t = i / 14;
       const c = bez3(joints.chest, neckCtrl, joints.head, t);
       const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt5(t));
       addPlushRound(s, rig, c, r, PART_TRUNK);
       bodyBalls.push({ c, r });
+    }
+    if (scruff > 0.02) {
+      const scruffBase = add3(lerp3(joints.chest, joints.head, 0.22), axes.root.up, 11.5 * scruff);
+      for (let i = 0; i <= 3; i++) {
+        const u = i / 3;
+        addBall(s, add3(scruffBase, axes.root.up, u * 7.5 * scruff), mix(7.6, 4, u) * scruff, PART_TRUNK);
+      }
     }
     const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs8(p.root.roll), 0.6, 0.15);
     for (const [i, { name, front: isFront }] of limbs.entries()) {
@@ -3182,6 +3193,26 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     cat2.gaitMix = mix(cat2.gaitMix, targetMix, follow(targetMix > cat2.gaitMix ? 7 : 6, dt));
     const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat2.gaitMix) * scale * (1 - 0.22 * cos9(cat2.yaw) ** 2);
     if (moved > 0.01) cat2.gaitPhase = frac(cat2.gaitPhase + moved / max11(10, stridePx));
+    const ax = clamp((cat2.travelVx - cat2.prevVx) / max11(0.016, dt), -2400, 2400);
+    const az = clamp((cat2.travelVz - cat2.prevVz) / max11(0.016, dt), -2400, 2400);
+    cat2.prevVx = cat2.travelVx;
+    cat2.prevVz = cat2.travelVz;
+    if (cat2.grabbed || cat2.lift > 0.5) {
+      cat2.swingVx += (-ax * 0.018 - cat2.travelVx * 0.065 - cat2.swingX * 54 - cat2.swingVx * 6.5) * dt;
+      cat2.swingVz += (-az * 0.018 - cat2.travelVz * 0.065 - cat2.swingZ * 54 - cat2.swingVz * 6.5) * dt;
+      cat2.swingX = clamp(cat2.swingX + cat2.swingVx * dt, -1.25, 1.25);
+      cat2.swingZ = clamp(cat2.swingZ + cat2.swingVz * dt, -1.25, 1.25);
+      cat2.tailSwingVx += (-ax * 0.024 - cat2.travelVx * 0.085 - cat2.tailSwingX * 32 - cat2.tailSwingVx * 4.6) * dt;
+      cat2.tailSwingX = clamp(cat2.tailSwingX + cat2.tailSwingVx * dt, -1.4, 1.4);
+    } else {
+      const dec = follow(12, dt);
+      cat2.swingX = mix(cat2.swingX, 0, dec);
+      cat2.swingZ = mix(cat2.swingZ, 0, dec);
+      cat2.tailSwingX = mix(cat2.tailSwingX, 0, dec);
+      cat2.swingVx *= 0.8;
+      cat2.swingVz *= 0.8;
+      cat2.tailSwingVx *= 0.8;
+    }
   }
   function applyDynamics(cat2, p, footwork, scale, dt) {
     const locoInf = cat2.clip === "walk" || cat2.clip === "run" || cat2.clip === "idle" ? 1 : 0;
@@ -3199,7 +3230,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       p.tail.side -= cat2.tailSpring * 0.85;
       p.tail.curlSide -= cat2.tailSpring * 1.45;
     }
-    const quietIdle = cat2.clip === "idle" && cat2.blend >= 0.99 && !cat2.following && cat2.speed < 2 * scale;
+    const quietIdle = cat2.clip === "idle" && cat2.blend >= 0.99 && !cat2.following && !cat2.grabbed && cat2.lift <= 0.5 && cat2.speed < 2 * scale;
     const invScale = 1 / max11(0.35, scale);
     footwork.plant(
       p,
@@ -3212,6 +3243,40 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       dt,
       !quietIdle
     );
+    if (cat2.lift > 0.01) {
+      const air = smoothstep(0, 18, cat2.lift);
+      const cy = Math.cos(cat2.yaw), sy = Math.sin(cat2.yaw);
+      const swFwd = cat2.swingX * sy + cat2.swingZ * cy;
+      const swSide = cat2.swingX * cy - cat2.swingZ * sy;
+      const tailSide = cat2.tailSwingX * cy - cat2.swingZ * sy;
+      p.root.y += cat2.lift;
+      p.root.roll += swSide * 13 * DEG * air;
+      p.root.pitch += swFwd * 8 * DEG * air;
+      p.chest.y = mix(p.chest.y, 30.8, air);
+      p.pelvis.y = mix(p.pelvis.y, 16, air);
+      p.pelvis.z = mix(p.pelvis.z, -12, air);
+      p.head.y = mix(p.head.y, 38.2, air);
+      p.head.z = mix(p.head.z, 21.8, air);
+      p.head.pitch += 18 * DEG * air;
+      p.shadow.alpha = mix(p.shadow.alpha, 0.42, air);
+      for (const [name, fy, fz, sx, sz, curl] of [
+        ["legFL", -7, 13.5, 13, 12, 0.72],
+        ["legFR", -7, 13.5, 13, 12, 0.72],
+        ["legBL", -11.5, -11.5, 16, 15, 0.8],
+        ["legBR", -11.5, -11.5, 16, 15, 0.8]
+      ]) {
+        const leg = p[name];
+        leg.y = mix(leg.y, fy, air);
+        leg.z = mix(leg.z, fz, air) + swFwd * sz * air;
+        leg.x += swSide * sx * air;
+        leg.curl = mix(leg.curl || 0, curl, air);
+      }
+      p.tail.ground = mix(p.tail.ground, 0, air);
+      p.tail.lift = mix(p.tail.lift, -66 * DEG, air);
+      p.tail.curlUp = mix(p.tail.curlUp, 14 * DEG, air);
+      p.tail.side += tailSide * 38 * DEG * air;
+      p.tail.curlSide += tailSide * 54 * DEG * air;
+    }
     p.root.yaw = wrapAngle(p.root.yaw + cat2.yaw);
     p.root.roll += cat2.bankRoll * 6 * DEG * locoInf;
     const isBusy = cat2.clip === "sleep" || cat2.clip === "lieDown" || cat2.clip === "spinFall" || cat2.clip === "roll";
@@ -3485,6 +3550,23 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       autoReturnClip: null,
       justWoke: false,
       meowTime: -1,
+      grabbed: false,
+      lift: 0,
+      liftVel: 0,
+      liftTarget: 0,
+      grabOffX: 0,
+      grabOffY: 0,
+      grabMeowTimer: 0,
+      throwVx: 0,
+      throwVz: 0,
+      swingX: 0,
+      swingZ: 0,
+      swingVx: 0,
+      swingVz: 0,
+      tailSwingX: 0,
+      tailSwingVx: 0,
+      prevVx: 0,
+      prevVz: 0,
       nextIdleAct: mix(personality.idleMin, personality.idleMax, random())
     });
     const launchBallAway = (power) => hitBall(world2.toy, world2, cat2, power, random);
@@ -3493,16 +3575,61 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       cat2.personality = personality;
       cat2.ballInterest = clamp(mix(cat2.ballInterest, personality.ballDrive * 0.78, 0.5), 0, 1);
     }
+    function placeGrab(x, y) {
+      const { scale, bounds } = world2;
+      const sc = max14(0.4, scale);
+      const neckY = 41 * sc * 0.927;
+      const neckX = sin12(cat2.yaw) * 9 * sc;
+      const desiredY = y + neckY + 38 * sc * 0.927;
+      const p = bounds(x - neckX, desiredY);
+      cat2.x = p.x;
+      cat2.y = p.y;
+      cat2.liftTarget = clamp((cat2.y - y - neckY) / (sc * 0.927), 8, 120);
+    }
+    function grab(x, y) {
+      cat2.grabbed = true;
+      cat2.mode = "follow";
+      cat2.following = false;
+      cat2.speed = 0;
+      cat2.autoPlay = false;
+      cat2.returning = false;
+      cat2.autoStretch = false;
+      cat2.autoReturnClip = null;
+      cat2.pounce = null;
+      cat2.pendingHit = null;
+      cat2.petCharge = 0;
+      cat2.liftVel = 0;
+      placeGrab(x, y);
+      cat2._gx = cat2.x;
+      cat2._gy = cat2.y;
+      transitionTo("idle", 0.16);
+      if (cat2.meowTime < 0 && random() < 0.45 + personality.talkative * 0.4) cat2.meowTime = 0;
+      cat2.grabMeowTimer = 2.4 + random() * 3;
+    }
+    function drag(x, y) {
+      if (!cat2.grabbed) return;
+      placeGrab(x, y);
+    }
+    function drop() {
+      if (!cat2.grabbed) return;
+      cat2.grabbed = false;
+      cat2.liftTarget = 0;
+      cat2.liftVel = 0;
+      cat2.throwVx = clamp(cat2.travelVx * 0.48, -420, 420);
+      cat2.throwVz = clamp(cat2.travelVz * 0.42, -320, 320);
+      cat2.restTime = 0;
+    }
     function selectMode2(id) {
       const { toy: toy2, simTime } = world2;
       if (id === "meow") {
         cat2.meowTime = 0;
-        if (cat2.clip === "sleep" || cat2.clip === "lieDown") {
+        if (!cat2.grabbed && (cat2.clip === "sleep" || cat2.clip === "lieDown")) {
           cat2.mode = "follow";
           transitionTo("wake", 0.18);
         }
         return;
       }
+      if (cat2.grabbed) return;
       cat2.mode = id;
       cat2.restTime = 0;
       cat2.following = false;
@@ -3532,6 +3659,63 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (cat2.meowTime >= 0) {
         cat2.meowTime += dt;
         if (cat2.meowTime >= animal.clips.meow.duration) cat2.meowTime = -1;
+      }
+      if (cat2.grabbed) {
+        player.advance(dt);
+        cat2.lift = mix(cat2.lift, cat2.liftTarget, follow(16, dt));
+        const invScale2 = 1 / max14(0.35, scale);
+        cat2.travelVx = (cat2.x - (cat2._gx ?? cat2.x)) * invScale2 / max14(8e-3, dt);
+        cat2.travelVz = (cat2.y - (cat2._gy ?? cat2.y)) * invScale2 / max14(8e-3, dt);
+        cat2._gx = cat2.x;
+        cat2._gy = cat2.y;
+        const dragSpeed = hypot8(cat2.travelVx, cat2.travelVz);
+        if (dragSpeed > 35) {
+          const err = wrapAngle(atan23(cat2.travelVx, cat2.travelVz) - cat2.yaw);
+          const gain = clamp(dragSpeed / 260, 0.35, 1.8);
+          const targetRate = clamp(err * (4.5 + 3.5 * gain), -420 * DEG, 420 * DEG);
+          cat2.turnRate = mix(cat2.turnRate, targetRate, follow(9, dt));
+        } else {
+          cat2.turnRate *= Math.exp(-6.5 * dt);
+        }
+        cat2.yaw = wrapAngle(cat2.yaw + cat2.turnRate * dt);
+        cat2.grabMeowTimer -= dt;
+        if (cat2.grabMeowTimer <= 0) {
+          cat2.grabMeowTimer = 2.6 + random() * 3.2;
+          if (cat2.meowTime < 0 && random() < 0.35 + personality.talkative * 0.45) cat2.meowTime = 0;
+        }
+        updateDynamics(cat2, dt, {
+          prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
+          random, scale, moved: 0, isSwiping: false, target: null, heading: cat2.yaw, isSleeping: false
+        });
+        return;
+      }
+      cat2._gx = cat2.x;
+      cat2._gy = cat2.y;
+      if (cat2.lift > 0) {
+        player.advance(dt);
+        cat2.liftVel -= 880 * dt;
+        cat2.lift = max14(0, cat2.lift + cat2.liftVel * dt);
+        const nextP = bounds(cat2.x + cat2.throwVx * scale * dt, cat2.y + cat2.throwVz * scale * dt);
+        cat2.x = nextP.x;
+        cat2.y = nextP.y;
+        cat2.travelVx = cat2.throwVx;
+        cat2.travelVz = cat2.throwVz;
+        const airDrag = Math.exp(-2.8 * dt);
+        cat2.throwVx *= airDrag;
+        cat2.throwVz *= airDrag;
+        cat2.turnRate *= Math.exp(-6.5 * dt);
+        cat2.yaw = wrapAngle(cat2.yaw + cat2.turnRate * dt);
+        if (cat2.lift === 0) {
+          cat2.liftVel = 0;
+          cat2.throwVx = 0;
+          cat2.throwVz = 0;
+          cat2.restTime = 0;
+        }
+        updateDynamics(cat2, dt, {
+          prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
+          random, scale, moved: 0, isSwiping: false, target: null, heading: cat2.yaw, isSleeping: false
+        });
+        return;
       }
       player.advance(dt);
       const curDef = animal.clips[cat2.clip];
@@ -3823,7 +4007,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     function evaluate(dt) {
       return applyDynamics(cat2, player.current(), footwork, world2.scale, dt);
     }
-    return { actor: cat2, selectMode: selectMode2, setPersonality, update, evaluate, point, resetFeet: () => footwork.reset() };
+    return { actor: cat2, selectMode: selectMode2, setPersonality, grab, drag, drop, update, evaluate, point, resetFeet: () => footwork.reset() };
   }
 
   // src/animals/duckling/skin.js
@@ -3902,21 +4086,45 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     },
     effects(c, rig, p) {
       const { amount, wave } = p.water;
-      if (amount < 0.01) return;
-      c.globalAlpha = amount;
-      c.lineCap = "round";
-      for (const d of [-1, 1]) {
-        c.strokeStyle = "#68b8c4";
-        c.lineWidth = 1.8;
+      if (amount >= 0.01) {
+        c.globalAlpha = amount;
+        c.lineCap = "round";
+        for (const d of [-1, 1]) {
+          c.strokeStyle = "#68b8c4";
+          c.lineWidth = 1.8;
+          c.beginPath();
+          c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
+          c.stroke();
+        }
+        c.strokeStyle = "#d2fbfc";
+        c.lineWidth = 3;
         c.beginPath();
-        c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
+        c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6);
         c.stroke();
+        c.globalAlpha = 1;
       }
-      c.strokeStyle = "#d2fbfc";
-      c.lineWidth = 3;
-      c.beginPath();
-      c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6);
-      c.stroke();
+      const qk = p.fx?.quack || 0;
+      if (qk > 0.04) {
+        const hx = rig.joints.head.x, hy = rig.joints.head.y;
+        c.save();
+        const pop = 0.88 + 0.12 * smoothstep(0, 0.35, qk);
+        c.globalAlpha = clamp(qk * 1.15);
+        c.translate(clamp(hx + 24, -65, 65), hy - 34);
+        c.scale(pop, pop);
+        c.fillStyle = "#FFFDF9";
+        c.strokeStyle = "#2E231D";
+        c.lineWidth = 2;
+        c.beginPath();
+        c.roundRect(-24, -12, 48, 24, 12);
+        c.fill();
+        c.stroke();
+        c.fillStyle = "#2E231D";
+        c.font = '700 12px "Microsoft YaHei",sans-serif';
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText("嘎～", 0, 0);
+        c.restore();
+      }
     }
   };
 
@@ -3933,7 +4141,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     rightTip: { x: 0 },
     leftFoot: { x: 7, y: 0, z: 0, pitch: 0 },
     rightFoot: { x: -7, y: 0, z: 0, pitch: 0 },
-    water: { amount: 0, wave: 0 }
+    water: { amount: 0, wave: 0 },
+    fx: { quack: 0, phase: 0 }
   }, ["root.yaw", "head.yaw"]);
   var sides = [["left", 1], ["right", -1]];
   function wings(p, angle, extension = 0, sweep = 0) {
@@ -4248,7 +4457,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   };
   var dash = { ...motion2, near: 10, far: 74 };
   var gaits = ["walk", "jog", "run"];
-  function createDuckBehavior(animal, world2, random) {
+  function createDuckBehavior(animal, world2, random = Math.random) {
     let flyOnNextChance = true;
     let phase = 0, gait = 0, lastHit = -1, nextFlight = 0, gaze = 0;
     const strides = gaits.map((name) => animal.clips[name]);
@@ -4263,28 +4472,79 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         if (name === "fly") {
           gait = 0;
           if (actor.mode === "fly") world2.pointer = null;
-          if (actor.mode === "tennis") lastHit = world2.simTime;
+          if (actor.mode === "tennis" || actor.autoPlay) {
+            lastHit = world2.simTime;
+            actor.ballInterest = Math.max(0, actor.ballInterest - 0.12);
+          }
         }
         if (actor.mode !== "tennis") actor.mode = "follow";
         actor.restTime = 0;
       }
     });
     const actor = Object.assign(player.state, {
-      x: 0,
-      y: 0,
-      yaw: 0,
-      turnRate: 0,
-      speed: 0,
-      restTime: 0,
-      following: false,
-      mode: "follow"
+      x: 0, y: 0, yaw: 0, turnRate: 0, speed: 0, restTime: 0, following: false, mode: "follow",
+      ballInterest: 0.72, ballThreshold: 0.24,
+      autoPlay: false, returning: false, homeX: 0, homeY: 0,
+      quackTime: -1, autoEmoteTimer: 0,
+      nextIdleAct: 3.5 + random() * 4, quirkCooldown: 0,
+      grabbed: false, lift: 0, liftVel: 0, liftTarget: 0, grabOffX: 0, grabOffY: 0, grabQuackTimer: 0,
+      throwVx: 0, throwVz: 0,
+      flapPhase: 0, flapSpeed: 14,
+      swingX: 0, swingZ: 0, swingVx: 0, swingVz: 0, prevVx: 0, prevVz: 0, travelVx: 0, travelVz: 0
     });
+    function placeGrab(x, y) {
+      const { scale, bounds } = world2;
+      const sc = Math.max(0.4, scale);
+      const neckY = 35 * sc * 0.927;
+      const neckX = Math.sin(actor.yaw) * 4 * sc;
+      const desiredY = y + neckY + 34 * sc * 0.927;
+      const p = bounds(x - neckX, desiredY);
+      actor.x = p.x;
+      actor.y = p.y;
+      actor.liftTarget = clamp((actor.y - y - neckY) / (sc * 0.927), 8, 115);
+    }
+    function grab(x, y) {
+      actor.grabbed = true;
+      actor.mode = "follow";
+      actor.following = false;
+      actor.speed = 0;
+      actor.autoPlay = false;
+      actor.returning = false;
+      actor.autoEmoteTimer = 0;
+      actor.liftVel = 0;
+      placeGrab(x, y);
+      actor._gx = actor.x;
+      actor._gy = actor.y;
+      player.play("idle", 0.14);
+      if (actor.quackTime < 0 && random() < 0.7) actor.quackTime = 0;
+      actor.grabQuackTimer = 2 + random() * 2.6;
+    }
+    function drag(x, y) {
+      if (!actor.grabbed) return;
+      placeGrab(x, y);
+    }
+    function drop() {
+      if (!actor.grabbed) return;
+      actor.grabbed = false;
+      actor.liftTarget = 0;
+      actor.liftVel = 0;
+      actor.throwVx = clamp(actor.travelVx * 0.48, -400, 400);
+      actor.throwVz = clamp(actor.travelVz * 0.42, -300, 300);
+      actor.restTime = 0;
+    }
     function selectMode2(mode) {
+      if (actor.grabbed) {
+        if (mode === "quack") actor.quackTime = 0;
+        return;
+      }
       if (mode === "fly" && actor.mode === "fly") return;
       if (actor.mode === "run" || actor.mode === "fly") world2.pointer = null;
       actor.mode = mode;
       actor.restTime = 0;
       actor.following = false;
+      actor.autoPlay = false;
+      actor.returning = false;
+      actor.autoEmoteTimer = 0;
       if (mode === "run" || mode === "fly") {
         world2.pointer = travelTarget(actor, world2);
         if (mode === "fly") takeOff();
@@ -4292,6 +4552,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         return;
       }
       if (mode === "tennis") {
+        actor.ballInterest = 1;
         if (Math.abs(world2.toy.vx) < 20) world2.toy.vx = world2.toy.x > actor.x ? -75 : 75;
         player.play("idle");
       } else player.play(mode === "follow" ? "idle" : mode);
@@ -4303,45 +4564,148 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       player.play("fly", 0.1);
     }
     function point(x, y) {
+      if (actor.grabbed) return;
       if (actor.mode === "sleep" && actor.clipTime > 1.2) selectMode2("follow");
       if (actor.mode !== "follow") return;
+      actor.autoPlay = false;
+      actor.returning = false;
+      actor.autoEmoteTimer = 0;
       world2.pointer = world2.bounds(x, y + 14 * world2.scale);
       actor.restTime = 0;
     }
+    function updatePendulum(dt) {
+      const ax = clamp((actor.travelVx - actor.prevVx) / Math.max(0.016, dt), -2400, 2400);
+      const az = clamp((actor.travelVz - actor.prevVz) / Math.max(0.016, dt), -2400, 2400);
+      actor.prevVx = actor.travelVx;
+      actor.prevVz = actor.travelVz;
+      if (actor.grabbed || actor.lift > 0.5) {
+        actor.swingVx += (-ax * 0.018 - actor.travelVx * 0.065 - actor.swingX * 58 - actor.swingVx * 6.8) * dt;
+        actor.swingVz += (-az * 0.018 - actor.travelVz * 0.065 - actor.swingZ * 58 - actor.swingVz * 6.8) * dt;
+        actor.swingX = clamp(actor.swingX + actor.swingVx * dt, -1.25, 1.25);
+        actor.swingZ = clamp(actor.swingZ + actor.swingVz * dt, -1.25, 1.25);
+      } else {
+        const dec = follow(12, dt);
+        actor.swingX = mix(actor.swingX, 0, dec);
+        actor.swingZ = mix(actor.swingZ, 0, dec);
+        actor.swingVx *= 0.8;
+        actor.swingVz *= 0.8;
+      }
+    }
     function update(dt) {
       const { toy: toy2, scale, simTime, speedFactor, bounds } = world2;
+      actor.quirkCooldown = Math.max(0, actor.quirkCooldown - dt);
+      if (actor.quackTime >= 0) {
+        actor.quackTime += dt;
+        if (actor.quackTime >= animal.clips.quack.duration) actor.quackTime = -1;
+      }
+      if (actor.autoEmoteTimer > 0) {
+        actor.autoEmoteTimer -= dt;
+        if (actor.autoEmoteTimer <= 0) {
+          actor.autoEmoteTimer = 0;
+          if (actor.mode === "follow") player.play("idle", 0.22);
+        }
+      }
+      if (actor.grabbed) {
+        player.advance(dt);
+        actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
+        const invScale = 1 / Math.max(0.35, scale);
+        actor.travelVx = (actor.x - (actor._gx ?? actor.x)) * invScale / Math.max(8e-3, dt);
+        actor.travelVz = (actor.y - (actor._gy ?? actor.y)) * invScale / Math.max(8e-3, dt);
+        actor._gx = actor.x;
+        actor._gy = actor.y;
+        const dragSpeed = Math.hypot(actor.travelVx, actor.travelVz);
+        const targetFlap = clamp(14 + dragSpeed * 0.045, 14, 40);
+        actor.flapSpeed = mix(actor.flapSpeed, targetFlap, follow(10, dt));
+        actor.flapPhase += dt * actor.flapSpeed;
+        if (dragSpeed > 35) {
+          const err = wrapAngle(Math.atan2(actor.travelVx, actor.travelVz) - actor.yaw);
+          const gain = clamp(dragSpeed / 260, 0.35, 1.8);
+          const targetRate = clamp(err * (4.5 + 3.5 * gain), -420 * DEG, 420 * DEG);
+          actor.turnRate = mix(actor.turnRate, targetRate, follow(9, dt));
+        } else {
+          actor.turnRate *= Math.exp(-6.5 * dt);
+        }
+        actor.yaw = wrapAngle(actor.yaw + actor.turnRate * dt);
+        actor.grabQuackTimer -= dt;
+        if (actor.grabQuackTimer <= 0) {
+          actor.grabQuackTimer = 2 + random() * 2.8;
+          if (actor.quackTime < 0 && random() < 0.6) actor.quackTime = 0;
+        }
+        updatePendulum(dt);
+        return;
+      }
+      actor._gx = actor.x;
+      actor._gy = actor.y;
+      if (actor.lift > 0) {
+        player.advance(dt);
+        actor.liftVel -= 460 * dt;
+        actor.lift = Math.max(0, actor.lift + actor.liftVel * dt);
+        const nextP = bounds(actor.x + actor.throwVx * scale * dt, actor.y + actor.throwVz * scale * dt);
+        actor.x = nextP.x;
+        actor.y = nextP.y;
+        actor.travelVx = actor.throwVx;
+        actor.travelVz = actor.throwVz;
+        const airDrag = Math.exp(-2.6 * dt);
+        actor.throwVx *= airDrag;
+        actor.throwVz *= airDrag;
+        actor.turnRate *= Math.exp(-6.5 * dt);
+        actor.yaw = wrapAngle(actor.yaw + actor.turnRate * dt);
+        actor.flapSpeed = mix(actor.flapSpeed, 28, follow(10, dt));
+        actor.flapPhase += dt * actor.flapSpeed;
+        if (actor.lift === 0) {
+          actor.liftVel = 0;
+          actor.throwVx = 0;
+          actor.throwVz = 0;
+          actor.restTime = 0;
+        }
+        updatePendulum(dt);
+        return;
+      }
       const previous = actor.clipTime;
       player.advance(dt);
       if (actor.clip === "fly") {
         advanceFlight(animal, actor, world2, previous, dt, random);
         return;
       }
-      const playing = actor.mode === "tennis", running = actor.mode === "run";
-      const target = playing ? { x: toy2.x, y: toy2.y + 17 * scale } : world2.pointer;
+      const playing = actor.mode === "tennis" || actor.autoPlay, running = actor.mode === "run";
+      const target = playing ? { x: toy2.x, y: toy2.y + 17 * scale } : actor.returning ? { x: actor.homeX, y: actor.homeY } : world2.pointer;
       const dx = target ? target.x - actor.x : 0;
       const dy = target ? target.y - actor.y : 0;
       const dist = Math.hypot(dx, dy);
       const heading = dist > 1 ? Math.atan2(dx, dy) : actor.yaw;
       const stopDist = (running ? 6 : playing ? 33 : 42) * scale;
-      const active = running || playing || actor.mode === "follow";
+      const active = (running || playing || actor.mode === "follow") && actor.autoEmoteTimer <= 0;
       const peck2 = actor.clip === "peck";
-      if (!active || peck2 || dist <= stopDist) actor.following = false;
-      else if (dist > stopDist + 13 * scale) actor.following = true;
+      if (!active || peck2 || dist <= stopDist) {
+        actor.following = false;
+        if (actor.returning && dist <= stopDist) {
+          actor.returning = false;
+          actor.restTime = 0;
+          actor.nextIdleAct = 3.5 + random() * 4;
+        }
+      } else if (dist > stopDist + 13 * scale) actor.following = true;
+      if (playing && world2.dragId === null) {
+        actor.ballInterest = Math.max(0, actor.ballInterest - dt * 0.085);
+        if (actor.autoPlay && actor.ballInterest <= actor.ballThreshold && !peck2) {
+          actor.autoPlay = false;
+          actor.returning = true;
+          actor.following = true;
+        }
+      } else if (!playing) {
+        actor.ballInterest = Math.min(1, actor.ballInterest + dt * 0.042);
+      }
       if (running && !actor.following && actor.speed === 0) {
         selectMode2("follow");
         return;
       }
       const x = actor.x, y = actor.y;
       const { maxWalk } = steer(actor, dt, running ? dash : motion2, {
-        heading,
-        dist,
-        stopDist,
-        canMove: active && !peck2,
-        aim: playing && dist > 10,
-        scale,
-        speedFactor,
-        bounds
+        heading, dist, stopDist, canMove: active && !peck2, aim: playing && dist > 10, scale, speedFactor, bounds
       });
+      const invScale = 1 / Math.max(0.35, scale);
+      actor.travelVx = (actor.x - x) * invScale / Math.max(8e-3, dt);
+      actor.travelVz = (actor.y - y) * invScale / Math.max(8e-3, dt);
+      updatePendulum(dt);
       if (!active) return;
       const error = wrapAngle(heading - actor.yaw);
       gaze = mix(gaze, clamp(error, -0.56, 0.56), follow(9, dt));
@@ -4350,6 +4714,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
           const impact = animal.clips.peck.duration * 0.48;
           if (previous < impact && actor.clipTime >= impact && dist < 70 * scale) {
             hitBall(toy2, world2, actor, 0.62 + random() * 0.27, random);
+            actor.ballInterest = Math.max(0, actor.ballInterest - 0.06);
           }
         } else if (dist > 95 * scale && dist < 195 * scale && Math.abs(error) < 0.48 && simTime >= nextFlight && Math.hypot(toy2.vx, toy2.vy) < 380 * scale) {
           nextFlight = simTime + 2.8;
@@ -4379,6 +4744,31 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       } else {
         actor.restTime += dt;
         const t = actor.restTime;
+        if (!playing && !actor.returning && actor.mode === "follow" && t < 20 && t >= actor.nextIdleAct && actor.quirkCooldown <= 0) {
+          actor.nextIdleAct = t + 3.8 + random() * 4.2;
+          const canBall = world2.dragId === null && actor.ballInterest >= actor.ballThreshold + 0.18;
+          const wQuack = 0.85, wFlap = 0.55, wBall = canBall ? 0.8 : 0;
+          const pick = random() * (wQuack + wFlap + wBall);
+          if (pick < wQuack) {
+            actor.quirkCooldown = 3.5 + random() * 3;
+            actor.quackTime = 0;
+          } else if (pick < wQuack + wFlap) {
+            actor.quirkCooldown = 5 + random() * 3.5;
+            const emote = random() < 0.5 ? "flap" : "dance";
+            actor.autoEmoteTimer = animal.clips[emote].duration * (emote === "flap" ? 2 : 1);
+            player.play(emote, 0.18);
+            return;
+          } else if (canBall) {
+            actor.autoPlay = true;
+            actor.homeX = actor.x;
+            actor.homeY = actor.y;
+            actor.restTime = 0;
+            actor.quirkCooldown = 3;
+            if (Math.abs(toy2.vx) < 20) toy2.vx = toy2.x > actor.x ? -75 : 75;
+            player.play("idle", 0.14);
+            return;
+          }
+        }
         const rest = t > 24 ? "sleep" : t > 9 ? "sit" : t > 5 && t < 6.85 ? "wag" : "idle";
         player.play(playing ? "idle" : rest, 0.26);
       }
@@ -4387,9 +4777,42 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       const pose = player.current();
       pose.root.yaw = wrapAngle(pose.root.yaw + actor.yaw);
       if (actor.clip === "idle" || gaits.includes(actor.clip)) pose.head.yaw += gaze;
+      if (actor.lift > 0.01) {
+        const air = smoothstep(0, 16, actor.lift);
+        const cy = Math.cos(actor.yaw), sy = Math.sin(actor.yaw);
+        const swFwd = actor.swingX * sy + actor.swingZ * cy;
+        const swSide = actor.swingX * cy - actor.swingZ * sy;
+        const energy = clamp((actor.flapSpeed - 14) / 26, 0, 1);
+        pose.root.y += actor.lift;
+        pose.body.y += 2.2 * air;
+        pose.body.roll += swSide * 0.22 * air;
+        pose.body.pitch += swFwd * 0.14 * air;
+        pose.head.y -= 4.2 * air;
+        pose.head.pitch += 0.26 * air;
+        pose.tail.yaw += swSide * 0.55 * air;
+        const kick = Math.sin(actor.flapPhase * 0.85) * (0.22 + 0.16 * energy) * air;
+        pose.leftFoot.y = mix(pose.leftFoot.y, 2.5, air);
+        pose.rightFoot.y = mix(pose.rightFoot.y, 2.5, air);
+        pose.leftFoot.z += swFwd * 5 * air + kick * 8;
+        pose.rightFoot.z += swFwd * 5 * air - kick * 8;
+        pose.leftFoot.pitch = mix(pose.leftFoot.pitch, -0.25 + kick, air);
+        pose.rightFoot.pitch = mix(pose.rightFoot.pitch, -0.25 - kick, air);
+        const amp = 0.45 + 0.45 * energy;
+        const flutter = -0.2 + amp * Math.sin(actor.flapPhase);
+        wings(pose, mix(-1.1, flutter, air), 2.5 * energy * air);
+      }
+      if (actor.quackTime >= 0 && actor.clip !== "quack") {
+        const q = clamp(actor.quackTime / animal.clips.quack.duration);
+        const call = bump(q, 0.28, 0.2) + 0.8 * bump(q, 0.61, 0.16);
+        pose.face.open = Math.max(pose.face.open, call);
+        pose.head.pitch -= 0.26 * call;
+        pose.head.y += 2.2 * call;
+        pose.fx.quack = Math.max(pose.fx.quack, win(q, 0.16, 0.82, 0.1));
+        pose.fx.phase = q;
+      }
       return pose;
     }
-    return { actor, selectMode: selectMode2, update, evaluate, point, resetFeet: () => player.feet.reset() };
+    return { actor, selectMode: selectMode2, grab, drag, drop, update, evaluate, point, resetFeet: () => player.feet.reset() };
   }
 
   // src/animals/catalog.js
@@ -4451,6 +4874,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       pointer: null,
       ripple: null,
       dragId: null,
+      grabId: null,
       toy: createBall(),
       bounds
     };
@@ -4477,6 +4901,25 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       behavior.resetFeet();
       pose = behavior.evaluate(0);
     }
+    function canGrabPet(x, y) {
+      if (world2.dragId !== null || world2.grabId !== null) return false;
+      if (hypot9(x - toy2.x, y - toy2.y) < 42) return false;
+      const sc = max15(0.4, world2.scale);
+      const liftPx = (actor.lift || 0) * sc * 0.927;
+      const isCat = animal.species === "猫";
+      const neckX = Math.sin(actor.yaw || 0) * (isCat ? 9 : 4) * sc;
+      const neckY = (isCat ? 40 : 34) * sc * 0.927;
+      const gx = (x - (actor.x + neckX)) / (28 * sc);
+      const gy = (y - (actor.y - neckY - liftPx)) / (24 * sc);
+      return gx * gx + gy * gy <= 1;
+    }
+    function inPetHover(x, y) {
+      if (animal.species !== "猫" || world2.dragId !== null || world2.grabId !== null) return false;
+      const sc = max15(0.4, world2.scale);
+      const hx = (x - actor.x) / (44 * sc);
+      const hy = (y - (actor.y - 32 * sc)) / (38 * sc);
+      return hx * hx + hy * hy <= 1;
+    }
     function move(x, y, now, id) {
       const dt = max15(8e-3, (now - lastPointTime) / 1e3);
       rawCursor.speed = hypot9(x - rawCursor.x, y - rawCursor.y) / dt;
@@ -4484,6 +4927,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       rawCursor.y = y;
       lastPointTime = now;
       if (world2.dragId !== null && id === world2.dragId) dragBall(toy2, world2, x, y, now);
+      else if (world2.grabId !== null && id === world2.grabId) behavior.drag?.(x, y);
       else behavior.point(x, y);
     }
     function press(x, y, now, id) {
@@ -4494,6 +4938,14 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
         move(x, y, now, id);
         return true;
       }
+      if (canGrabPet(x, y)) {
+        world2.grabId = id;
+        behavior.grab?.(x, y);
+        rawCursor.x = x;
+        rawCursor.y = y;
+        lastPointTime = now;
+        return true;
+      }
       behavior.selectMode("follow");
       move(x, y, now, id);
       world2.ripple = { x, y, t: world2.simTime };
@@ -4501,7 +4953,12 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (p && hypot9(actor.x - p.x, actor.y - p.y) < 64 * world2.scale) behavior.selectMode(animal.tap);
       return false;
     }
-    function release(now, id = world2.dragId) {
+    function release(now, id = world2.dragId ?? world2.grabId) {
+      if (id !== null && id === world2.grabId) {
+        world2.grabId = null;
+        behavior.drop?.();
+        return;
+      }
       if (id === null || id !== world2.dragId) return;
       world2.dragId = null;
       throwBall(toy2, now);
@@ -4518,6 +4975,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       if (entry.createBehavior !== animal.createBehavior) {
         const { x, y, yaw } = actor;
         world2.dragId = null;
+        world2.grabId = null;
         toy2.dragTrail = [];
         world2.pointer = null;
         rawCursor.speed = 0;
@@ -4549,6 +5007,8 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
       press,
       release,
       switchAnimal,
+      canGrabPet,
+      inPetHover,
       selectMode: (id) => behavior.selectMode(id)
     };
   }
@@ -5194,6 +5654,11 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     studioDrag = null;
     field.classList.remove("dragging");
   }
+  function syncCursor(x = world.rawCursor.x, y = world.rawCursor.y) {
+    const canGrab = !studioOpen && !paused && (scene.canGrabPet(x, y) || scene.inPetHover(x, y));
+    field.classList.toggle("grabbable", canGrab);
+    field.classList.toggle("grabbing", !studioOpen && world.grabId !== null);
+  }
   function onPoint(e) {
     if (studioOpen) {
       if (studioDrag && e.pointerId === studioDrag.id) {
@@ -5205,6 +5670,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     if (paused) return;
     scene.move(e.clientX, e.clientY, performance.now(), e.pointerId);
+    syncCursor(e.clientX, e.clientY);
     syncMode();
   }
   field.onpointermove = onPoint;
@@ -5218,11 +5684,13 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
     }
     if (paused) return;
     if (scene.press(e.clientX, e.clientY, performance.now(), e.pointerId)) field.setPointerCapture(e.pointerId);
+    syncCursor(e.clientX, e.clientY);
     syncMode();
   };
   field.onpointerup = field.onpointercancel = (e) => {
     if (studioDrag && e.pointerId === studioDrag.id) stopStudioDrag();
     scene.release(performance.now(), e.pointerId);
+    syncCursor(e.clientX, e.clientY);
   };
   field.onlostpointercapture = field.onpointerup;
   el("speed").oninput = () => {

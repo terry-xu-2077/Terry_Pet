@@ -1,6 +1,6 @@
 import { WALK_CFG, RUN_CFG } from './locomotion.js';
 import { DEG, clamp, mix, smoothstep, ramp, frac, wrapAngle, follow, bump, win, hold4 } from '../../engine/math.js';
-const {cos, abs, min, max} = Math;
+const {sin, cos, abs, min, max} = Math;
 
 export function updateDynamics(cat, dt, {random, scale, moved, prevSpeed, maxWalk, maxTurn, yawErr, isSwiping, target, heading, isSleeping}) {
   // PawCursor liquid-cat secondary dynamics: wave-turn lead, tail spring rudder, brake dip & ear spring!
@@ -44,6 +44,26 @@ export function updateDynamics(cat, dt, {random, scale, moved, prevSpeed, maxWal
   cat.gaitMix = mix(cat.gaitMix, targetMix, follow(targetMix > cat.gaitMix ? 7 : 6, dt));
   const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat.gaitMix) * scale * (1 - 0.22 * cos(cat.yaw) ** 2);
   if (moved > 0.01) cat.gaitPhase = frac(cat.gaitPhase + moved / max(10, stridePx));
+
+  // Pendulum inertia for dangling limbs and tail while scruff-carried or dropping.
+  const ax = clamp((cat.travelVx - cat.prevVx) / max(0.016, dt), -2400, 2400);
+  const az = clamp((cat.travelVz - cat.prevVz) / max(0.016, dt), -2400, 2400);
+  cat.prevVx = cat.travelVx;
+  cat.prevVz = cat.travelVz;
+  if (cat.grabbed || cat.lift > 0.5) {
+    cat.swingVx += (-ax * 0.018 - cat.travelVx * 0.065 - cat.swingX * 54 - cat.swingVx * 6.5) * dt;
+    cat.swingVz += (-az * 0.018 - cat.travelVz * 0.065 - cat.swingZ * 54 - cat.swingVz * 6.5) * dt;
+    cat.swingX = clamp(cat.swingX + cat.swingVx * dt, -1.25, 1.25);
+    cat.swingZ = clamp(cat.swingZ + cat.swingVz * dt, -1.25, 1.25);
+    cat.tailSwingVx += (-ax * 0.024 - cat.travelVx * 0.085 - cat.tailSwingX * 32 - cat.tailSwingVx * 4.6) * dt;
+    cat.tailSwingX = clamp(cat.tailSwingX + cat.tailSwingVx * dt, -1.4, 1.4);
+  } else {
+    const dec = follow(12, dt);
+    cat.swingX = mix(cat.swingX, 0, dec);
+    cat.swingZ = mix(cat.swingZ, 0, dec);
+    cat.tailSwingX = mix(cat.tailSwingX, 0, dec);
+    cat.swingVx *= 0.8; cat.swingVz *= 0.8; cat.tailSwingVx *= 0.8;
+  }
 }
 
 export function applyDynamics(cat, p, footwork, scale, dt) {
@@ -66,13 +86,47 @@ export function applyDynamics(cat, p, footwork, scale, dt) {
   }
 
   // Only use world-space footwork settling while completely stationary in idle (never override or fight walk/run or transitions!)
-  const quietIdle = cat.clip === 'idle' && cat.blend >= 0.99 && !cat.following && cat.speed < 2 * scale;
+  const quietIdle = cat.clip === 'idle' && cat.blend >= 0.99 && !cat.following && !cat.grabbed && cat.lift <= 0.5 && cat.speed < 2 * scale;
   const invScale = 1 / max(0.35, scale);
   footwork.plant(
     p, cat.x * invScale, cat.y * invScale,
     wrapAngle(p.root.yaw + cat.yaw),
     cat.travelVx, cat.travelVz, cat.turnRate, dt, !quietIdle
   );
+
+  // Scruff-carry airborne dangle: naturally drooping limbs & tail swinging with drag inertia.
+  if (cat.lift > 0.01) {
+    const air = smoothstep(0, 18, cat.lift);
+    const cy = cos(cat.yaw), sy = sin(cat.yaw);
+    const swFwd = cat.swingX * sy + cat.swingZ * cy;
+    const swSide = cat.swingX * cy - cat.swingZ * sy;
+    const tailSide = cat.tailSwingX * cy - cat.swingZ * sy;
+    p.root.y += cat.lift;
+    p.root.roll += swSide * 13 * DEG * air;
+    p.root.pitch += swFwd * 8 * DEG * air;
+    p.chest.y = mix(p.chest.y, 30.8, air);
+    p.pelvis.y = mix(p.pelvis.y, 16.0, air);
+    p.pelvis.z = mix(p.pelvis.z, -12.0, air);
+    p.head.y = mix(p.head.y, 38.2, air);
+    p.head.z = mix(p.head.z, 21.8, air);
+    p.head.pitch += 18 * DEG * air;
+    p.shadow.alpha = mix(p.shadow.alpha, 0.42, air);
+    for (const [name, fy, fz, sx, sz, curl] of [
+      ['legFL', -7.0, 13.5, 13, 12, 0.72], ['legFR', -7.0, 13.5, 13, 12, 0.72],
+      ['legBL', -11.5, -11.5, 16, 15, 0.80], ['legBR', -11.5, -11.5, 16, 15, 0.80]
+    ]) {
+      const leg = p[name];
+      leg.y = mix(leg.y, fy, air);
+      leg.z = mix(leg.z, fz, air) + swFwd * sz * air;
+      leg.x += swSide * sx * air;
+      leg.curl = mix(leg.curl || 0, curl, air);
+    }
+    p.tail.ground = mix(p.tail.ground, 0, air);
+    p.tail.lift = mix(p.tail.lift, -66 * DEG, air);
+    p.tail.curlUp = mix(p.tail.curlUp, 14 * DEG, air);
+    p.tail.side += tailSide * 38 * DEG * air;
+    p.tail.curlSide += tailSide * 54 * DEG * air;
+  }
 
   // World yaw, bank, gaze, ear spring & organic blinks/twitches
   p.root.yaw = wrapAngle(p.root.yaw + cat.yaw);

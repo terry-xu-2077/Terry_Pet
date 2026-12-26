@@ -47,13 +47,22 @@ export function buildCatSurface(s, rig, coat) {
     addPlushRound(s, rig, c, r, PART_TRUNK);
     if (i >= 6) bodyBalls.push({c, r});
   }
-  const neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
+  const scruff = ramp(p.root.y, 6, 20) * ramp(-p.legBL.y, 2, 7);
+  let neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
+  if (scruff > 0.01) neckCtrl = add3(neckCtrl, axes.root.up, 8.5 * scruff);
   for (let i = 1; i < 14; i++) {
     const t = i / 14;
     const c = bez3(joints.chest, neckCtrl, joints.head, t);
     const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt(t));
     addPlushRound(s, rig, c, r, PART_TRUNK);
     bodyBalls.push({c, r});
+  }
+  if (scruff > 0.02) {
+    const scruffBase = add3(lerp3(joints.chest, joints.head, 0.22), axes.root.up, 11.5 * scruff);
+    for (let i = 0; i <= 3; i++) {
+      const u = i / 3;
+      addBall(s, add3(scruffBase, axes.root.up, u * 7.5 * scruff), mix(7.6, 4.0, u) * scruff, PART_TRUNK);
+    }
   }
 
   // 3. Four short chubby limbs + rounded pill paws (slenderer in front when seated so cream pear hips frame them!)

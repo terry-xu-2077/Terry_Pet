@@ -351,3 +351,71 @@ test('Cat breed personalities drive idle meow, stretch, autonomous ball play and
     assert.ok(scene.pose.mouth.open > 0.5 && scene.pose.fx.meow > 0.5);
   }
 });
+
+test('Mouse can grab and lift cat and duckling with inertial limb/tail swing and vocalization', () => {
+  for (const id of ['siamese', 'duckling']) {
+    const scene = createPlayground({random: seeded(99)});
+    scene.resize(1280, 720, 1, 120, 600);
+    scene.switchAnimal(animals.find(a => a.id === id));
+    const {actor} = scene;
+    const bx = actor.x, by = actor.y - 32;
+    assert.equal(scene.canGrabPet(bx, by), true, id + ' grab zone');
+    assert.equal(scene.press(bx, by, 100, 1), true, id + ' press grabs');
+    assert.equal(actor.grabbed, true);
+    for (let i = 1; i <= 15; i++) {
+      scene.move(bx + i * 14, by - 20, 100 + i * 16, 1);
+      scene.advance(1 / 60);
+    }
+    assert.ok(actor.lift > 20, id + ' lifted into air');
+    assert.ok(actor.yaw > 0.4, id + ' turns toward rightward drag direction');
+    assert.ok(Math.abs(actor.swingX) > 0.05, id + ' inertial limb swing');
+    if (id === 'siamese') {
+      assert.ok(Math.abs(actor.tailSwingX) > 0.05, 'cat inertial tail swing');
+      assert.ok(scene.pose.legBL.y < -5 && scene.pose.legFL.y < -3, 'cat limbs dangle');
+      scene.selectMode('meow');
+      for (let i = 0; i < 20; i++) scene.advance(1 / 60);
+      assert.ok(actor.grabbed && scene.pose.mouth.open > 0.5 && scene.pose.fx.meow > 0.5, 'cat meows while grabbed');
+    } else {
+      assert.ok(scene.pose.leftFoot.y >= 0, 'duck feet stay tucked rather than drooping');
+      assert.ok(actor.flapSpeed > 20, 'duck wing flap speeds up with mouse drag velocity');
+      scene.selectMode('quack');
+      for (let i = 0; i < 20; i++) scene.advance(1 / 60);
+      assert.ok(actor.grabbed && scene.pose.face.open > 0.3 && scene.pose.fx.quack > 0.5, 'duck quacks while grabbed');
+    }
+    // Drag one more step right before release to verify inertial horizontal glide during fall
+    const rx = actor.x + 120;
+    scene.move(rx, by - 20, 480, 1);
+    scene.advance(1 / 60);
+    const dropX = actor.x;
+    const flapBefore = actor.flapPhase || 0;
+    scene.release(500, 1);
+    assert.equal(actor.grabbed, false);
+    for (let i = 0; i < 60; i++) scene.advance(1 / 60);
+    assert.equal(actor.lift, 0, id + ' lands softly on ground');
+    assert.ok(actor.x > dropX + 10, id + ' glides forward with inertia while falling');
+    if (id === 'duckling') assert.ok(actor.flapPhase > flapBefore + 1, 'duck keeps flapping while falling');
+  }
+});
+
+test('Duckling performs autonomous quack, idle emotes, ball play and returns when bored', () => {
+  const scene = createPlayground({random: seeded(77)});
+  scene.resize(1280, 720, 1, 120, 600);
+  scene.switchAnimal(animals.find(a => a.id === 'duckling'));
+  let quacks = 0, emotes = 0, playFrames = 0, returned = 0;
+  let wasQuacking = false, wasReturning = false;
+  for (let f = 0; f < 180 * 60; f++) {
+    scene.advance(1 / 60);
+    const {actor} = scene;
+    const quacking = actor.quackTime >= 0;
+    if (quacking && !wasQuacking) quacks++;
+    if (actor.autoEmoteTimer > 0) emotes++;
+    if (actor.autoPlay) playFrames++;
+    if (wasReturning && !actor.returning && !actor.autoPlay) returned++;
+    wasQuacking = quacking;
+    wasReturning = actor.returning;
+  }
+  assert.ok(quacks > 0, 'duckling random quacks');
+  assert.ok(emotes > 0, 'duckling random idle emotes');
+  assert.ok(playFrames > 0, 'duckling autonomous ball play');
+  assert.ok(returned > 0, 'duckling returns to idle below ball-interest threshold');
+});

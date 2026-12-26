@@ -69,13 +69,15 @@ export function drawFX(c, rig, pose) {
   }
   if (fx.hearts > 0.04) {
     c.save();
+    c.fillStyle = '#F28B94';
     for (let i = 0; i < 3; i++) {
-      const t = frac((fx.phase || 0) * 1.2 + i / 3);
-      const side = i === 0 ? -20 : i === 1 ? 22 : 12;
-      c.globalAlpha = fx.hearts * sin(PI * t);
-      c.fillStyle = i === 1 ? '#F0B85A' : '#F28B94';
-      c.font = `700 ${round(11 + 6 * sin(PI * t))}px sans-serif`;
-      c.fillText('♥', hx + side + sin(t * TAU + i) * 4, hy - 22 - 24 * t);
+      const t = frac((fx.phase || 0) * 0.72 + i / 3);
+      const fade = sin(PI * t);
+      if (fade <= 0.18) continue;
+      const side = i === 0 ? -18 : i === 1 ? 20 : 6;
+      c.globalAlpha = fx.hearts * (fade - 0.18) * 1.15;
+      c.font = `700 ${round((11 + 6 * fade) * 0.6)}px sans-serif`;
+      c.fillText('♥', hx + side + sin(t * TAU + i) * 3, hy - 20 - 20 * t);
     }
     c.restore();
   }

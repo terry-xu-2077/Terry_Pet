@@ -11,7 +11,8 @@ export const duckPose = createPose({
   leftTip: {x: 0}, rightTip: {x: 0},
   leftFoot: {x: 7, y: 0, z: 0, pitch: 0},
   rightFoot: {x: -7, y: 0, z: 0, pitch: 0},
-  water: {amount: 0, wave: 0}
+  water: {amount: 0, wave: 0},
+  fx: {quack: 0, phase: 0}
 }, ['root.yaw', 'head.yaw']);
 
 export const sides = [['left', 1], ['right', -1]];

@@ -52,6 +52,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
     autoPlay: false, returning: false, homeX: 0, homeY: 0,
     autoStretch: false, autoStretchTimer: 0, autoReturnClip: null, justWoke: false,
     meowTime: -1,
+    grabbed: false, lift: 0, liftVel: 0, liftTarget: 0, grabOffX: 0, grabOffY: 0, grabMeowTimer: 0,
+    throwVx: 0, throwVz: 0,
+    swingX: 0, swingZ: 0, swingVx: 0, swingVz: 0, tailSwingX: 0, tailSwingVx: 0, prevVx: 0, prevVz: 0,
     nextIdleAct: mix(personality.idleMin, personality.idleMax, random())
   });
   const launchBallAway = power => hitBall(world.toy, world, cat, power, random);
@@ -62,17 +65,67 @@ export function createCatBehavior(animal, world, random = Math.random) {
     cat.ballInterest = clamp(mix(cat.ballInterest, personality.ballDrive * 0.78, 0.5), 0, 1);
   }
 
+  function placeGrab(x, y) {
+    const {scale, topY, bottomY, bounds} = world;
+    const sc = max(0.4, scale);
+    const neckY = 41 * sc * 0.927;
+    const neckX = sin(cat.yaw) * 9 * sc;
+    const defaultLift = 38;
+    const desiredY = y + neckY + defaultLift * sc * 0.927;
+    const p = bounds(x - neckX, desiredY);
+    cat.x = p.x;
+    cat.y = p.y;
+    cat.liftTarget = clamp((cat.y - y - neckY) / (sc * 0.927), 8, 120);
+  }
+
+  function grab(x, y) {
+    cat.grabbed = true;
+    cat.mode = 'follow';
+    cat.following = false;
+    cat.speed = 0;
+    cat.autoPlay = false;
+    cat.returning = false;
+    cat.autoStretch = false;
+    cat.autoReturnClip = null;
+    cat.pounce = null;
+    cat.pendingHit = null;
+    cat.petCharge = 0;
+    cat.liftVel = 0;
+    placeGrab(x, y);
+    cat._gx = cat.x;
+    cat._gy = cat.y;
+    transitionTo('idle', 0.16);
+    if (cat.meowTime < 0 && random() < 0.45 + personality.talkative * 0.4) cat.meowTime = 0;
+    cat.grabMeowTimer = 2.4 + random() * 3.0;
+  }
+
+  function drag(x, y) {
+    if (!cat.grabbed) return;
+    placeGrab(x, y);
+  }
+
+  function drop() {
+    if (!cat.grabbed) return;
+    cat.grabbed = false;
+    cat.liftTarget = 0;
+    cat.liftVel = 0;
+    cat.throwVx = clamp(cat.travelVx * 0.48, -420, 420);
+    cat.throwVz = clamp(cat.travelVz * 0.42, -320, 320);
+    cat.restTime = 0;
+  }
+
   function selectMode(id) {
     const {toy, simTime} = world;
     if (id === 'meow') {
-      // Head-only meow overlays cleanly onto sit, walk, stretch, idle without breaking posture.
+      // Head-only meow overlays cleanly onto sit, walk, stretch, idle and grabbed without breaking posture.
       cat.meowTime = 0;
-      if (cat.clip === 'sleep' || cat.clip === 'lieDown') {
+      if (!cat.grabbed && (cat.clip === 'sleep' || cat.clip === 'lieDown')) {
         cat.mode = 'follow';
         transitionTo('wake', 0.18);
       }
       return;
     }
+    if (cat.grabbed) return;
     cat.mode = id;
     cat.restTime = 0;
     cat.following = false;
@@ -103,6 +156,57 @@ export function createCatBehavior(animal, world, random = Math.random) {
     if (cat.meowTime >= 0) {
       cat.meowTime += dt;
       if (cat.meowTime >= animal.clips.meow.duration) cat.meowTime = -1;
+    }
+    if (cat.grabbed) {
+      player.advance(dt);
+      cat.lift = mix(cat.lift, cat.liftTarget, follow(16, dt));
+      const invScale = 1 / max(0.35, scale);
+      cat.travelVx = ((cat.x - (cat._gx ?? cat.x)) * invScale) / max(0.008, dt);
+      cat.travelVz = ((cat.y - (cat._gy ?? cat.y)) * invScale) / max(0.008, dt);
+      cat._gx = cat.x; cat._gy = cat.y;
+      const dragSpeed = hypot(cat.travelVx, cat.travelVz);
+      if (dragSpeed > 35) {
+        const err = wrapAngle(atan2(cat.travelVx, cat.travelVz) - cat.yaw);
+        const gain = clamp(dragSpeed / 260, 0.35, 1.8);
+        const targetRate = clamp(err * (4.5 + 3.5 * gain), -420 * DEG, 420 * DEG);
+        cat.turnRate = mix(cat.turnRate, targetRate, follow(9, dt));
+      } else {
+        cat.turnRate *= Math.exp(-6.5 * dt);
+      }
+      cat.yaw = wrapAngle(cat.yaw + cat.turnRate * dt);
+      cat.grabMeowTimer -= dt;
+      if (cat.grabMeowTimer <= 0) {
+        cat.grabMeowTimer = 2.6 + random() * 3.2;
+        if (cat.meowTime < 0 && random() < 0.35 + personality.talkative * 0.45) cat.meowTime = 0;
+      }
+      updateDynamics(cat, dt, {
+        prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
+        random, scale, moved: 0, isSwiping: false, target: null, heading: cat.yaw, isSleeping: false
+      });
+      return;
+    }
+    cat._gx = cat.x; cat._gy = cat.y;
+    if (cat.lift > 0) {
+      player.advance(dt);
+      cat.liftVel -= 880 * dt;
+      cat.lift = max(0, cat.lift + cat.liftVel * dt);
+      const nextP = bounds(cat.x + cat.throwVx * scale * dt, cat.y + cat.throwVz * scale * dt);
+      cat.x = nextP.x; cat.y = nextP.y;
+      cat.travelVx = cat.throwVx;
+      cat.travelVz = cat.throwVz;
+      const airDrag = Math.exp(-2.8 * dt);
+      cat.throwVx *= airDrag;
+      cat.throwVz *= airDrag;
+      cat.turnRate *= Math.exp(-6.5 * dt);
+      cat.yaw = wrapAngle(cat.yaw + cat.turnRate * dt);
+      if (cat.lift === 0) {
+        cat.liftVel = 0; cat.throwVx = 0; cat.throwVz = 0; cat.restTime = 0;
+      }
+      updateDynamics(cat, dt, {
+        prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
+        random, scale, moved: 0, isSwiping: false, target: null, heading: cat.yaw, isSleeping: false
+      });
+      return;
     }
     player.advance(dt);
     const curDef = animal.clips[cat.clip];
@@ -415,5 +519,5 @@ export function createCatBehavior(animal, world, random = Math.random) {
     return applyDynamics(cat, player.current(), footwork, world.scale, dt);
   }
 
-  return {actor: cat, selectMode, setPersonality, update, evaluate, point, resetFeet: () => footwork.reset()};
+  return {actor: cat, selectMode, setPersonality, grab, drag, drop, update, evaluate, point, resetFeet: () => footwork.reset()};
 }
