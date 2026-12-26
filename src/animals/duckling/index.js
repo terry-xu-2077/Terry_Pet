@@ -1,8 +1,9 @@
-import { duckSkin } from './skin.js';
+import { createDuckSkin } from './skin.js';
 import { defineAnimal } from '../../engine/runtime.js';
 import {V3} from '../../engine/math.js';
 import {duckPose, sides} from './pose.js';
 import {duckClips} from './clips.js';
+import {whiteDuck, mallard} from './plumages.js';
 
 const skeleton = {
   // Foot targets stay in model space while the torso sways over them.
@@ -26,6 +27,15 @@ const skeleton = {
   ]
 };
 
-export const duckling = defineAnimal({
-  id: 'duckling', label: '小黄鸭', pose: duckPose, skeleton, skin: duckSkin, clips: duckClips
-});
+function duck(id, label, plumage) {
+  return defineAnimal({
+    id, label, pose: duckPose, skeleton, skin: createDuckSkin(plumage), clips: duckClips
+  });
+}
+
+export const duckling = duck('duckling', '小黄鸭');
+export const ducks = [
+  duckling,
+  duck('whiteDuck', '小白鸭', whiteDuck),
+  duck('mallard', '绿头鸭', mallard)
+];

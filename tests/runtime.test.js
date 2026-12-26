@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {siamese, cats} from '../src/animals/cat/index.js';
 import {animals} from '../src/animals/catalog.js';
-import {duckling} from '../src/animals/duckling/index.js';
+import {duckling, ducks} from '../src/animals/duckling/index.js';
 import {createPlayer, frameIndex, frameProgress} from '../src/engine/runtime.js';
 import {compileSkeleton} from '../src/engine/skeleton.js';
 import {createPlayground} from '../src/playground/scene.js';
@@ -15,7 +15,7 @@ function finite(joints) {
   }
 }
 
-for (const [animal, expected] of [...cats.map(a => [a, 4624]), [duckling, 4272]]) {
+for (const [animal, expected] of [...cats.map(a => [a, 4624]), ...ducks.map(a => [a, 4272])]) {
   test(animal.id + ' | every preview frame at eight headings', () => {
     let count = 0;
     for (const [name, clip] of Object.entries(animal.clips)) {

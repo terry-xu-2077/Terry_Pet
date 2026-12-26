@@ -22,10 +22,16 @@ function build(s, rig) {
     bodyBalls,
     bodyOvals: [{c: j.body, axes: a.body, rx: 17, ry: 15, rz: 21}]
   };
+  // Sculpted kawaii duckbill: domed central bridge + broad smiling flange + tapered rounded tip.
   const gap = p.face.open * 6;
-  addOval(s, add3(j.bill, a.head.up, 1), a.head, 9, 3.2, 7, BILL);
-  if (gap > 0.1) addOval(s, add3(j.bill, a.head.up, -gap / 2), a.head, 7.8, gap / 2 + 1, 5.9, MOUTH);
-  addOval(s, add3(j.bill, a.head.up, -gap - 1.4), a.head, 8, 2, 6, BILL);
+  const billAx = turnAxes(a.head, 0, 0.24, 0);
+  const billBase = add3(j.bill, a.head.nose, 0.8);
+  addOval(s, add3(billBase, a.head.up, 0.4), a.head, 9.6, 2.15, 7.2, BILL);
+  addOval(s, add3(add3(billBase, a.head.up, 2.3), a.head.nose, -1.2), billAx, 4.7, 2.95, 5.4, BILL);
+  addOval(s, add3(add3(billBase, a.head.up, 0.25), a.head.nose, 4.4), a.head, 5.6, 1.75, 5.2, BILL);
+  if (gap > 0.1) addOval(s, add3(billBase, a.head.up, -gap / 2), a.head, 7.6, gap / 2 + 1, 5.8, MOUTH);
+  addOval(s, add3(add3(billBase, a.head.up, -gap - 1.15), a.head.nose, 0.4), a.head, 7.8, 1.8, 6.4, BILL);
+  addOval(s, add3(add3(billBase, a.head.up, -gap - 1.05), a.head.nose, 3.6), a.head, 4.6, 1.35, 4.2, BILL);
   for (const side of ['left', 'right']) {
     const blink = p.face.blink;
     addOval(s, j[side + 'Eye'], a.head, 2.5 + blink * 0.9, 2.65 - 1.98 * blink, 2.5, EYE);
@@ -48,56 +54,86 @@ function build(s, rig) {
   }
 }
 
-export const duckSkin = {
-  build,
-  material: {
-    castsCrease: id => id === HEAD || id === WING || id === BILL,
-    creaseWeight: (id, other, dz) => ramp(dz, 2, 6),
-    samePlushGroup: (a, b) => a === b,
-    prepare: () => (id, x, y, z, shade, rim) => velvet32(colors[id], shade, rim)
-  },
-  shadow(c, rig, p) {
-    const {amount, wave} = p.water;
-    const size = 1 - p.root.y / 110;
-    c.fillStyle = amount > 0.5 ? '#9dd9dcaa' : '#65433320';
-    c.beginPath(); c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU); c.fill();
-  },
-  effects(c, rig, p) {
-    const {amount, wave} = p.water;
-    if (amount >= 0.01) {
-      c.globalAlpha = amount;
-      c.lineCap = 'round';
-      for (const d of [-1, 1]) {
-        c.strokeStyle = '#68b8c4';
-        c.lineWidth = 1.8;
-        c.beginPath();
-        c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
-        c.stroke();
+export function createDuckSkin(plumage = null) {
+  return {
+    build,
+    material: {
+      castsCrease: id => id === HEAD || id === WING || id === BILL,
+      creaseWeight: (id, other, dz) => ramp(dz, 2, 6),
+      samePlushGroup: (a, b) => a === b,
+      prepare(rig) {
+        if (!plumage) return (id, x, y, z, shade, rim) => velvet32(colors[id], shade, rim);
+        const h0 = rig.joints.head, ha = rig.axes.head;
+        const b0 = rig.joints.body, ba = rig.axes.body;
+        const footCol = plumage.foot ?? colors[FOOT];
+        const eyeCol = plumage.eye ?? colors[EYE];
+        const mouthCol = plumage.mouth ?? colors[MOUTH];
+        return (id, x, y, z, shade, rim) => {
+          let col;
+          if (id === HEAD || id === BILL) {
+            const dx = x - h0.x, dy = y - h0.y, dz = z - h0.z;
+            const hx = dx * ha.side.x + dy * ha.side.y + dz * ha.side.z;
+            const hy = dx * ha.up.x   + dy * ha.up.y   + dz * ha.up.z;
+            const hz = dx * ha.nose.x + dy * ha.nose.y + dz * ha.nose.z;
+            col = id === HEAD ? plumage.head(hx, hy, hz) : plumage.bill(hx, hy, hz);
+          } else if (id === BODY || id === WING) {
+            const dx = x - b0.x, dy = y - b0.y, dz = z - b0.z;
+            const bx = dx * ba.side.x + dy * ba.side.y + dz * ba.side.z;
+            const by = dx * ba.up.x   + dy * ba.up.y   + dz * ba.up.z;
+            const bz = dx * ba.nose.x + dy * ba.nose.y + dz * ba.nose.z;
+            col = id === BODY ? plumage.body(bx, by, bz) : plumage.wing(bx, by, bz);
+          } else if (id === FOOT) col = footCol;
+          else if (id === EYE) col = eyeCol;
+          else col = mouthCol;
+          return velvet32(col, shade, rim);
+        };
       }
-      c.strokeStyle = '#d2fbfc';
-      c.lineWidth = 3;
-      c.beginPath(); c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6); c.stroke();
-      c.globalAlpha = 1;
+    },
+    shadow(c, rig, p) {
+      const {amount, wave} = p.water;
+      const size = 1 - p.root.y / 110;
+      c.fillStyle = amount > 0.5 ? '#9dd9dcaa' : '#65433320';
+      c.beginPath(); c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU); c.fill();
+    },
+    effects(c, rig, p) {
+      const {amount, wave} = p.water;
+      if (amount >= 0.01) {
+        c.globalAlpha = amount;
+        c.lineCap = 'round';
+        for (const d of [-1, 1]) {
+          c.strokeStyle = '#68b8c4';
+          c.lineWidth = 1.8;
+          c.beginPath();
+          c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
+          c.stroke();
+        }
+        c.strokeStyle = '#d2fbfc';
+        c.lineWidth = 3;
+        c.beginPath(); c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6); c.stroke();
+        c.globalAlpha = 1;
+      }
+      const qk = p.fx?.quack || 0;
+      if (qk > 0.04) {
+        const hx = rig.joints.head.x, hy = rig.joints.head.y;
+        c.save();
+        const pop = 0.88 + 0.12 * smoothstep(0, 0.35, qk);
+        c.globalAlpha = clamp(qk * 1.15);
+        c.translate(clamp(hx + 24, -65, 65), hy - 34);
+        c.scale(pop, pop);
+        c.fillStyle = '#FFFDF9';
+        c.strokeStyle = '#2E231D';
+        c.lineWidth = 2.0;
+        c.beginPath();
+        c.roundRect(-24, -12, 48, 24, 12);
+        c.fill(); c.stroke();
+        c.fillStyle = '#2E231D';
+        c.font = '700 12px "Microsoft YaHei",sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('嘎～', 0, 0);
+        c.restore();
+      }
     }
-    const qk = p.fx?.quack || 0;
-    if (qk > 0.04) {
-      const hx = rig.joints.head.x, hy = rig.joints.head.y;
-      c.save();
-      const pop = 0.88 + 0.12 * smoothstep(0, 0.35, qk);
-      c.globalAlpha = clamp(qk * 1.15);
-      c.translate(clamp(hx + 24, -65, 65), hy - 34);
-      c.scale(pop, pop);
-      c.fillStyle = '#FFFDF9';
-      c.strokeStyle = '#2E231D';
-      c.lineWidth = 2.0;
-      c.beginPath();
-      c.roundRect(-24, -12, 48, 24, 12);
-      c.fill(); c.stroke();
-      c.fillStyle = '#2E231D';
-      c.font = '700 12px "Microsoft YaHei",sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText('嘎～', 0, 0);
-      c.restore();
-    }
-  }
-};
+  };
+}
+
+export const duckSkin = createDuckSkin();

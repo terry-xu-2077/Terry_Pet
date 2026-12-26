@@ -1,6 +1,6 @@
 import {cats} from './cat/index.js';
 import {createCatBehavior} from './cat/behavior.js';
-import {duckling} from './duckling/index.js';
+import {ducks} from './duckling/index.js';
 import {createDuckBehavior} from './duckling/behavior.js';
 
 // Each action specifies a mode and the pose, heading and phase used by its thumbnail.
@@ -37,5 +37,5 @@ const duck = {
 
 export const animals = [
   ...cats.map(cat => ({...cat, ...feline})),
-  {...duckling, ...duck}
+  ...ducks.map(entry => ({...entry, ...duck}))
 ];
