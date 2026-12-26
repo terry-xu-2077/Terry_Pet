@@ -53,7 +53,7 @@ let lanUrls = [location.origin];
 let viewport = {width: innerWidth, height: innerHeight, scale: 1};
 
 // Core gameplay state ("萌宠客厅大乱斗")
-let mouseFollow = false;   // false = 🐾 自由行动 (default), true = 🖱️ 鼠标跟随
+let mouseControl = false;  // false = 🐾 自由行动 (default), true = 🖱️ 鼠标操作 (100% player-controlled)
 let roomEpoch = Date.now();
 let watchCharge = 0;       // 0..1 progressive ball-interest buildup
 let chasePhase = 'none';   // 'none' | 'watching' | 'stalking' | 'chasing'
@@ -219,7 +219,7 @@ function applyPeerState(peer, st) {
 // Core Mechanic 1: Progressive Ball Interest State Machine
 // =========================================================
 function updateProgressiveBallInterest(dt) {
-  if (!profile) return;
+  if (!profile || mouseControl) return;
   const a = scene.actor;
   const sc = max(0.6, world.scale);
 
@@ -528,8 +528,8 @@ function updateFacilityLogic(dt, sunspot) {
     return;
   }
 
-  // Autonomous visit to a corner facility or moving sunspot during calm idle
-  if (world.simTime > nextAutoFacTime && !world.pointer && a.speed < 8 && (a.mode === 'follow' || a.mode === 'sit')) {
+  // Autonomous visit to a corner facility or moving sunspot during calm idle (only in 自由行动 mode)
+  if (!mouseControl && world.simTime > nextAutoFacTime && !world.pointer && a.speed < 8 && (a.mode === 'follow' || a.mode === 'sit')) {
     const lazy = profile?.personality?.lazy ?? 0.5;
     nextAutoFacTime = world.simTime + mix(18, 10, lazy) + Math.random() * 14;
     if (Math.random() < 0.48 + lazy * 0.25 && facilities.length) {
@@ -642,8 +642,8 @@ function handleIncomingSoundwave(msg) {
 function handleSpawnedProp(prop) {
   if (prop.kind === 'feed') {
     showToast(`🍖 ${prop.ownerName} 给猫粮碗加餐啦！`, 2200);
-    // Hungry/idle pets may walk over to eat!
-    if (!scene.actor.grabbed && !scene.actor.autoPlay && Math.random() < 0.65) {
+    // Hungry/idle pets may walk over to eat (only in 自由行动 mode)
+    if (!mouseControl && !scene.actor.grabbed && !scene.actor.autoPlay && Math.random() < 0.65) {
       goToFacility('foodBowl', false);
     }
     return;
@@ -652,9 +652,9 @@ function handleSpawnedProp(prop) {
   if (activeProps.length > 4) activeProps.shift();
   const label = prop.kind === 'box' ? '空纸箱' : '逗猫棒';
   showToast(`✨ ${prop.ownerName} 放出了一个${label}！`, 2000);
-  // Curious pets walk over to investigate the new toy/box!
+  // Curious pets walk over to investigate the new toy/box (only in 自由行动 mode)
   const a = scene.actor;
-  if (!a.grabbed && !a.autoPlay && Math.random() < 0.72) {
+  if (!mouseControl && !a.grabbed && !a.autoPlay && Math.random() < 0.72) {
     const pos = fromNorm(prop.nx, prop.ny);
     activeFacility = null;
     syncFacilityButtons();
@@ -799,17 +799,23 @@ function rebuildActionBar() {
     btn.className = 'act-btn';
     btn.dataset.mode = id;
     if (id === 'follow') {
-      btn.textContent = mouseFollow ? '🖱️ 鼠标跟随' : '🐾 自由行动';
-      btn.title = '点击切换 自由行动 / 鼠标跟随';
+      btn.textContent = mouseControl ? '🖱️ 鼠标操作' : '🐾 自由行动';
+      btn.title = '点击切换 自由行动 / 鼠标操作';
       btn.onclick = () => {
-        mouseFollow = !mouseFollow;
+        mouseControl = !mouseControl;
         activeFacility = null;
+        chasePhase = 'none';
+        watchCharge = 0;
+        world.speedFactor = 1;
         syncFacilityButtons();
-        if (!mouseFollow) {
+        if (!mouseControl) {
           world.pointer = null;
           showToast('🐾 已切换为「自由行动」：宠物将自主玩耍与休息', 1800);
         } else {
-          showToast('🖱️ 已切换为「鼠标跟随」：宠物会跟着你的鼠标移动', 1800);
+          scene.actor.autoPlay = false;
+          scene.actor.returning = false;
+          world.pointer = null;
+          showToast('🖱️ 已切换为「鼠标操作」：点地板走位，点球冲上去拍球射门！', 2400);
         }
         scene.selectMode('follow');
         syncActionButtons();
@@ -838,8 +844,8 @@ function rebuildActionBar() {
 function syncActionButtons() {
   for (const btn of actionBar.children) {
     if (btn.dataset.mode === 'follow') {
-      btn.textContent = mouseFollow ? '🖱️ 鼠标跟随' : '🐾 自由行动';
-      btn.setAttribute('aria-pressed', String(mouseFollow));
+      btn.textContent = mouseControl ? '🖱️ 鼠标操作' : '🐾 自由行动';
+      btn.setAttribute('aria-pressed', String(mouseControl));
     } else {
       btn.setAttribute('aria-pressed', String(btn.dataset.mode === scene.actor.mode));
     }
@@ -1145,11 +1151,12 @@ function hitActiveProp(x, y) {
 function syncCursor(x, y) {
   const fac = hitFacility(facilities, x, y);
   const prop = hitActiveProp(x, y);
+  const onBall = hypot(x - toy.x, y - toy.y) < 46;
   hoveredFacId = fac ? fac.id : null;
   const canGrab = scene.canGrabPet(x, y) || scene.inPetHover(x, y) || Boolean(prop);
   field.classList.toggle('grabbable', canGrab && !draggingProp);
   field.classList.toggle('grabbing', world.grabId !== null || Boolean(draggingProp));
-  field.classList.toggle('pointer', !canGrab && world.grabId === null && !draggingProp && Boolean(fac));
+  field.classList.toggle('pointer', !canGrab && world.grabId === null && !draggingProp && (Boolean(fac) || (mouseControl && onBall)));
 }
 
 field.onpointermove = e => {
@@ -1171,10 +1178,10 @@ field.onpointermove = e => {
     syncCursor(e.clientX, e.clientY);
     return;
   }
-  if (mouseFollow || world.grabId !== null) {
+  if (world.grabId !== null) {
     scene.move(e.clientX, e.clientY, performance.now(), e.pointerId);
   } else {
-    // In 自由行动 mode, still track cursor speed over the pet for head-petting, without steering world.pointer!
+    // Keep head-petting & grab detection alive without auto-steering world.pointer on passive hover
     const prevPtr = world.pointer;
     scene.move(e.clientX, e.clientY, performance.now(), e.pointerId);
     world.pointer = prevPtr;
@@ -1198,13 +1205,25 @@ field.onpointerdown = e => {
     goToFacility(fac.id, true);
     return;
   }
-  // 3. The goal ball belongs strictly to the pets — players cannot drag/throw it!
-  if (hypot(e.clientX - toy.x, e.clientY - toy.y) < 44 && !scene.canGrabPet(e.clientX, e.clientY)) {
-    showToast('⚽ 比赛用球由萌宠自己踢，试试拖动「逗猫棒」或「纸箱」互动吧！', 2200);
+  // 3. Clicking the ball:
+  //    - In 鼠标操作 mode: command our pet to sprint straight to the ball and swat it!
+  //    - In 自由行动 mode: players cannot drag/control the goal ball directly.
+  if (hypot(e.clientX - toy.x, e.clientY - toy.y) < 46 && !scene.canGrabPet(e.clientX, e.clientY)) {
+    if (mouseControl) {
+      activeFacility = null;
+      chasePhase = 'none';
+      world.speedFactor = 1;
+      syncFacilityButtons();
+      world.ripple = {x: toy.x, y: toy.y, t: world.simTime};
+      scene.selectMode('tennis');
+      syncActionButtons();
+      return;
+    }
+    showToast('⚽ 自由行动下由萌宠自己踢球，切到「鼠标操作」可指挥宠物去拍球！', 2400);
     return;
   }
   // 4. In 自由行动 mode: floor clicks attract the pet ONLY if it doesn't already have an active goal
-  if (!mouseFollow && !scene.canGrabPet(e.clientX, e.clientY)) {
+  if (!mouseControl && !scene.canGrabPet(e.clientX, e.clientY)) {
     const a = scene.actor;
     const sc = max(0.6, world.scale);
     const walkingToTarget = world.pointer && hypot(world.pointer.x - a.x, world.pointer.y - a.y) > 52 * sc;
@@ -1218,12 +1237,19 @@ field.onpointerdown = e => {
     }
     return;
   }
+  // 5. In 鼠标操作 mode (or grabbing pet): full direct user control!
   activeFacility = null;
   chasePhase = 'none';
   world.speedFactor = 1;
   syncFacilityButtons();
-  if (scene.press(e.clientX, e.clientY, performance.now(), e.pointerId)) {
-    field.setPointerCapture(e.pointerId);
+  if (scene.canGrabPet(e.clientX, e.clientY)) {
+    if (scene.press(e.clientX, e.clientY, performance.now(), e.pointerId)) {
+      field.setPointerCapture(e.pointerId);
+    }
+  } else {
+    scene.selectMode('follow');
+    world.pointer = world.bounds(e.clientX, e.clientY);
+    world.ripple = {x: e.clientX, y: e.clientY, t: world.simTime};
   }
   syncCursor(e.clientX, e.clientY);
   syncActionButtons();
@@ -1273,6 +1299,10 @@ function loop(ts) {
   }
 
   scene.advance(dt);
+  if (mouseControl && scene.actor.autoPlay) {
+    scene.actor.autoPlay = false;
+    scene.actor.returning = false;
+  }
   updateRoomba(dt);
   updateProgressiveBallInterest(dt);
   updatePetCollisions();
