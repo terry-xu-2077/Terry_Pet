@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright-core';
+import {execFileSync} from 'node:child_process';
+
+execFileSync(process.execPath, ['scripts/build.mjs', '--check'], {stdio: 'inherit'});
+const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome'});
+try {
+  const page = await browser.newPage({viewport: {width: 1360, height: 820}, offline: true});
+  const errors = [], requests = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => requests.push(r.url()));
+  const url = new URL('../index.html', import.meta.url).href;
+  await page.goto(url);
+  assert.deepEqual(errors, []);
+  assert.equal(await page.locator('#actions button').count(), 8);
+
+  await page.click('#studioBtn');
+  await page.click('#stPlay');
+  await page.click('[data-clip="lieDown"]');
+  await page.click('#stPrev');
+  assert.equal(await page.textContent('#frameInfo'), '32 / 32');
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.progress), 1);
+  await page.click('#stNext');
+  await page.click('[data-clip="walk"]');
+  await page.click('#stNext');
+  await page.click('#dirList button:nth-child(3)');
+  assert.equal(await page.textContent('#frameInfo'), '2 / 16');
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.yawDeg), 90);
+  async function choose(id) {
+    await page.click('#petSwitch');
+    await page.click('[data-animal="' + id + '"]');
+    assert.equal(await page.evaluate(() => window.TerryPet.animal.id), id);
+  }
+  assert.equal(await page.locator('#animalList button').count(), 9);
+  for (const name of ['british', 'ginger', 'ragdoll', 'silver', 'tuxedo', 'golden', 'lihua']) {
+    await choose(name);
+    assert.equal(await page.textContent('#frameInfo'), '2 / 16');
+  }
+  await page.click('[data-clip="pounce"]');
+  await choose('duckling');
+  assert.equal(await page.locator('#clipList button').count(), 16);
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'fly');
+  await page.click('#stNext');
+  assert.equal(await page.textContent('#frameInfo'), '2 / 48');
+  await choose('tuxedo');
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
+  await choose('duckling');
+  await page.click('[data-clip="run"]');
+  assert.equal(await page.textContent('#frameInfo'), '1 / 24');
+  await page.click('[data-clip="flap"]');
+  await page.click('#tune');
+  await page.check('#bones');
+  await page.click('#tune');
+  await page.mouse.move(750, 430);
+  await page.mouse.down();
+  await page.mouse.move(860, 430, {steps: 3});
+  await page.mouse.up();
+  assert.ok(await page.evaluate(() => window.TerryPet.studio.yawDeg > 90));
+
+  const result = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 300;
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    const {animals, DIRS} = window.TerryPet;
+    let draws = 0;
+    for (const animal of animals) {
+      for (const name of Object.keys(animal.clips)) {
+        for (const [, angle] of DIRS) {
+          ctx.clearRect(0, 0, 300, 300);
+          const pose = animal.sample(name, 0.35, angle * Math.PI / 180);
+          animal.draw(ctx, 150, 185, 1.35, pose, false);
+          const data = ctx.getImageData(0, 0, 300, 300).data;
+          let visible = 0;
+          for (let j = 3; j < data.length; j += 4) if (data[j] > 200) visible++;
+          if (visible < 1000) throw Error('Empty preview: ' + animal.id + '/' + name);
+          draws++;
+        }
+      }
+    }
+    return draws;
+  });
+  assert.equal(result, 1408);
+  await page.click('#studioBtn');
+  assert.equal(await page.locator('#actions button').count(), 10);
+  await page.click('[data-mode="run"]');
+  await page.waitForFunction(() => window.TerryPet.actor.clip === 'run');
+  await page.click('[data-mode="fly"]');
+  await page.waitForFunction(() => window.TerryPet.actor.clip === 'fly');
+  await page.click('[data-mode="dance"]');
+  assert.equal(await page.evaluate(() => window.TerryPet.cat.clip), 'dance');
+  assert.equal(await page.locator('[data-mode="meow"]').count(), 0);
+  await choose('siamese');
+  await page.click('#studioBtn');
+  assert.equal(await page.locator('#clipList button').count(), 20);
+  await page.click('#studioBtn');
+  await page.click('[data-mode="sit"]');
+  assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'sit');
+  const {x, y} = await page.evaluate(() => window.TerryPet.toy);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 170, y + 40, {steps: 4});
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'tennis');
+  assert.deepEqual(requests, [url]);
+  assert.deepEqual(errors, []);
+  console.log('Offline preview passed: ' + result + ' combinations, studio controls, drag and throw');
+} finally {
+  await browser.close();
+}

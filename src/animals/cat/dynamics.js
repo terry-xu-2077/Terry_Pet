@@ -1,0 +1,104 @@
+import { WALK_CFG, RUN_CFG } from './locomotion.js';
+import { DEG, clamp, mix, smoothstep, ramp, frac, wrapAngle, follow, bump, hold4 } from '../../engine/math.js';
+const {cos, abs, min, max} = Math;
+
+export function updateDynamics(cat, dt, {random, scale, moved, prevSpeed, maxWalk, maxTurn, yawErr, isSwiping, target, heading, isSleeping}) {
+  // PawCursor liquid-cat secondary dynamics: wave-turn lead, tail spring rudder, brake dip & ear spring!
+  const decel = max(0, (prevSpeed - cat.speed) / max(dt, 0.001));
+  cat.brakeTilt = mix(cat.brakeTilt, clamp(decel / (1850 * scale), 0, 1), follow(12, dt));
+  cat.bankRoll  = mix(cat.bankRoll, clamp(cat.turnRate / maxTurn, -1, 1), follow(10, dt));
+  const wantLead = clamp(yawErr * 0.45 + cat.turnRate * 0.04, -0.52, 0.52) * ramp(abs(cat.turnRate) + abs(yawErr) * 2, 0.25, 1.8);
+  cat.turnLead = mix(cat.turnLead, wantLead, follow(14, dt));
+
+  cat.tailTorque += ((cat.turnRate * 0.075 - cat.tailSpring) * 180 - cat.tailTorque * 16) * dt;
+  cat.tailSpring = clamp(cat.tailSpring + cat.tailTorque * dt, -0.75, 0.75);
+
+  const accelImp = clamp(((cat.speed - cat.prevSpeed) / max(0.008, dt)) * 0.00035, -0.25, 0.25) + (isSwiping && cat.clipTime < 0.05 ? 0.22 : 0);
+  cat.prevSpeed = cat.speed;
+  cat.earVel += ((-cat.earSpring) * 220 - cat.earVel * 15 + accelImp * 38) * dt;
+  cat.earSpring = clamp(cat.earSpring + cat.earVel * dt, -0.32, 0.32);
+
+  // Organic irregular blinks (normal / double / affectionate slow-blink) & independent ear flicks
+  cat.blinkTimer += dt;
+  if (cat.blinkTimer >= cat.nextBlink + cat.blinkDur) {
+    cat.blinkTimer = 0;
+    cat.nextBlink = 2.2 + random() * 4.2;
+    const r = random();
+    if ((cat.clip === 'idle' || cat.clip === 'sit') && r < 0.16) { cat.blinkKind = 2; cat.blinkDur = 0.68; }
+    else if (r < 0.30) { cat.blinkKind = 1; cat.blinkDur = 0.34; }
+    else { cat.blinkKind = 0; cat.blinkDur = 0.17; }
+  }
+  cat.twitchTimer += dt;
+  if (cat.twitchTimer >= cat.nextTwitch + 0.25) {
+    cat.twitchTimer = 0;
+    cat.nextTwitch = 3.2 + random() * 5.2;
+    cat.twitchSide = random() < 0.5 ? 1 : -1;
+  }
+
+  // Head gaze tracks cursor before body turns
+  const gazeTarget = target && !isSleeping ? clamp(wrapAngle(heading - cat.yaw), -0.65, 0.65) : 0;
+  cat.lookYaw = mix(cat.lookYaw, gazeTarget, follow(12, dt));
+
+  // Smooth continuous Walk -> Trot -> Gallop blendspace
+  const targetMix = smoothstep(maxWalk * 0.85, maxWalk * 2.1, cat.speed);
+  cat.gaitMix = mix(cat.gaitMix, targetMix, follow(targetMix > cat.gaitMix ? 7 : 6, dt));
+  const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat.gaitMix) * scale * (1 - 0.22 * cos(cat.yaw) ** 2);
+  if (moved > 0.01) cat.gaitPhase = frac(cat.gaitPhase + moved / max(10, stridePx));
+}
+
+export function applyDynamics(cat, p, footwork, scale, dt) {
+  const locoInf = (cat.clip === 'walk' || cat.clip === 'run' || cat.clip === 'idle') ? 1 : 0;
+
+  // Wave-turn propagation (PawCursor Sway): head leads -> chest follows -> hips trail -> tail counter-steers!
+  if (locoInf > 0) {
+    p.pelvis.x -= 1.1 * cat.turnLead;
+    p.chest.x  += 1.6 * cat.turnLead;
+    p.head.x   += 3.2 * cat.turnLead;
+    p.pelvis.roll += 5 * DEG * cat.turnLead;
+    p.chest.roll  -= 7 * DEG * cat.turnLead;
+    p.chest.y -= cat.brakeTilt * 2.6;
+    p.head.pitch += cat.brakeTilt * 7 * DEG;
+    p.legFL.z += cat.brakeTilt * 3.5;
+    p.legFR.z += cat.brakeTilt * 3.5;
+    p.tail.lift += cat.brakeTilt * 14 * DEG;
+    p.tail.side -= cat.tailSpring * 0.85;
+    p.tail.curlSide -= cat.tailSpring * 1.45;
+  }
+
+  // Only use world-space footwork settling while completely stationary in idle (never override or fight walk/run or transitions!)
+  const quietIdle = cat.clip === 'idle' && cat.blend >= 0.99 && !cat.following && cat.speed < 2 * scale;
+  const invScale = 1 / max(0.35, scale);
+  footwork.plant(
+    p, cat.x * invScale, cat.y * invScale,
+    wrapAngle(p.root.yaw + cat.yaw),
+    cat.travelVx, cat.travelVz, cat.turnRate, dt, !quietIdle
+  );
+
+  // World yaw, bank, gaze, ear spring & organic blinks/twitches
+  p.root.yaw = wrapAngle(p.root.yaw + cat.yaw);
+  p.root.roll += cat.bankRoll * 6 * DEG * locoInf;
+
+  const isBusy = cat.clip === 'sleep' || cat.clip === 'lieDown' || cat.clip === 'spinFall' || cat.clip === 'roll';
+  if (!isBusy) {
+    p.head.yaw = wrapAngle(p.head.yaw + cat.lookYaw * 0.72);
+    p.eyes.lookX = clamp(cat.lookYaw * 1.15, -1, 1);
+    p.earL.pitch += cat.earSpring;
+    p.earR.pitch += cat.earSpring;
+
+    if (cat.twitchTimer >= cat.nextTwitch) {
+      const tu = clamp((cat.twitchTimer - cat.nextTwitch) / 0.25);
+      const fl = bump(tu, 0.45, 0.45) * 18 * DEG;
+      if (cat.twitchSide > 0) { p.earL.splay += fl; p.earL.pitch += fl * 0.5; }
+      else { p.earR.splay += fl; p.earR.pitch += fl * 0.5; }
+    }
+    if (cat.clip !== 'pet' && p.eyes.open > 0.6 && p.eyes.happy < 0.3 && cat.blinkTimer >= cat.nextBlink) {
+      const bu = clamp((cat.blinkTimer - cat.nextBlink) / max(0.08, cat.blinkDur));
+      const dip = cat.blinkKind === 1 ? max(bump(bu, 0.24, 0.22), bump(bu, 0.76, 0.22))
+                : cat.blinkKind === 2 ? hold4(bu, 0, 0.35, 0.65, 1)
+                : bump(bu, 0.48, 0.48);
+      p.eyes.open = min(p.eyes.open, 1 - 0.95 * dip);
+      if (cat.blinkKind === 2) p.eyes.happy = max(p.eyes.happy, 0.45 * dip);
+    }
+  }
+  return p;
+}

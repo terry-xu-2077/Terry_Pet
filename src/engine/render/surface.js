@@ -1,0 +1,256 @@
+import { clamp } from '../math.js';
+const {sqrt, min, max, hypot, floor, ceil, round} = Math;
+
+export const MODEL_W = 216;
+export const MODEL_H = 200;
+export const MODEL_X0 = 108;
+export const MODEL_Y0 = 142;
+export const OUTLINE_R_MODEL = 2.65; // Crisp kawaii sticker outline (~3.8% of head width)
+const SOFTEN_R_MODEL  = 1.75; // Plush morphological inner-corner rounding
+const pools = new WeakMap();
+
+export function getSurface(samples, owner) {
+  let surfacePool = pools.get(owner);
+  if (!surfacePool) {
+    surfacePool = new Map();
+    pools.set(owner, surfacePool);
+  }
+  let s = surfacePool.get(samples);
+  if (s) return s;
+  const w = MODEL_W * samples;
+  const h = MODEL_H * samples;
+  const canvas = owner.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx2d = canvas.getContext('2d');
+  const imgData = ctx2d.createImageData(w, h);
+  const pix32 = new Uint32Array(imgData.data.buffer);
+  const depth = new Float32Array(w * h);
+  const parts = new Uint8Array(w * h);
+  const integral = new Int32Array(w * h);
+  const outAlpha = new Uint8Array(w * h);
+  const creaseAlpha = new Uint8Array(w * h);
+
+  const outR = OUTLINE_R_MODEL * samples;
+  const kRad = ceil(outR + 0.75);
+  const kOffsets = [];
+  for (let dy = -kRad; dy <= kRad; dy++) {
+    for (let dx = -kRad; dx <= kRad; dx++) {
+      const dist = hypot(dx, dy);
+      const a = clamp(outR + 0.5 - dist, 0, 1);
+      const av = (a * 255 + 0.5) | 0;
+      if (av > 0) kOffsets.push(dy * w + dx, av);
+    }
+  }
+
+  // Precomputed outward Euclidean disk kernel up to OUTLINE_R_MODEL so Y-junctions fillet smoothly from 2.65 -> 1.85!
+  const cRad = ceil(OUTLINE_R_MODEL * samples + 0.75);
+  const cOffsets = [];
+  for (let dy = -cRad; dy <= cRad; dy++) {
+    for (let dx = -cRad; dx <= cRad; dx++) {
+      const distModel = hypot(dx, dy) / samples;
+      if (distModel <= OUTLINE_R_MODEL + 0.6 / samples) {
+        cOffsets.push(dy * w + dx, (distModel * 256 + 0.5) | 0);
+      }
+    }
+  }
+
+  const softD = max(1, round(SOFTEN_R_MODEL * samples));
+  s = {
+    samples, w, h, canvas, ctx2d, imgData, pix32, depth, parts, integral, outAlpha, creaseAlpha,
+    kRad, kOffsets: new Int32Array(kOffsets), cOffsets: new Int32Array(cOffsets), softD,
+    dirtyX0: 0, dirtyX1: -1, dirtyY0: 0, dirtyY1: -1,
+    xMin: w, xMax: 0, yMin: h, yMax: 0
+  };
+  surfacePool.set(samples, s);
+  return s;
+}
+
+export function clearSurface(s) {
+  const {w, h, parts, pix32, outAlpha, creaseAlpha} = s;
+  if (s.dirtyX1 >= s.dirtyX0 && s.dirtyY1 >= s.dirtyY0) {
+    const x0 = max(0, s.dirtyX0), x1 = min(w - 1, s.dirtyX1);
+    const y0 = max(0, s.dirtyY0), y1 = min(h - 1, s.dirtyY1);
+    for (let y = y0; y <= y1; y++) {
+      const a = y * w + x0, b = y * w + x1 + 1;
+      parts.fill(0, a, b);
+      pix32.fill(0, a, b);
+      outAlpha.fill(0, a, b);
+      creaseAlpha.fill(0, a, b);
+    }
+  }
+  s.xMin = w; s.yMin = h; s.xMax = 0; s.yMax = 0;
+}
+
+function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion) {
+  const {samples, w, h, kRad, softD, parts, depth} = s;
+  const margin = kRad + softD + 3;
+  const cx = (center.x + MODEL_X0) * samples - 0.5;
+  const cy = (center.y + MODEL_Y0) * samples - 0.5;
+  const radPx = r * samples;
+  const x0 = max(margin, (cx - radPx) | 0);
+  const x1 = min(w - margin - 1, (cx + radPx + 1) | 0);
+  const y0 = max(margin, (cy - radPx) | 0);
+  const y1 = min(h - margin - 1, (cy + radPx + 1) | 0);
+  if (x0 > x1 || y0 > y1) return;
+  if (x0 < s.xMin) s.xMin = x0;
+  if (x1 > s.xMax) s.xMax = x1;
+  if (y0 < s.yMin) s.yMin = y0;
+  if (y1 > s.yMax) s.yMax = y1;
+
+  const k = 1 / samples;
+  const rZ = sqrt(zz);
+  const cz = center.z;
+  const inv2xx = 0.5 / xx;
+  const fourXX = 4 * xx;
+
+  if (!fusion) {
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y - cy) * k;
+      const line = 1 - yy * dy * dy;
+      const skew = dy * xy;
+      const disc = skew * skew + fourXX * line;
+      if (disc <= 0) continue;
+      const half = sqrt(disc) * inv2xx;
+      const mid = -skew * inv2xx;
+      let rx0 = ceil(cx + (mid - half) * samples);
+      let rx1 = floor(cx + (mid + half) * samples);
+      if (rx0 < x0) rx0 = x0;
+      if (rx1 > x1) rx1 = x1;
+      if (rx0 > rx1) continue;
+
+      const z0 = cz + dy * zy;
+      let idx = y * w + rx0;
+      let dx = (rx0 - cx) * k;
+      for (let x = rx0; x <= rx1; x++, dx += k, idx++) {
+        const inside = line - dx * (xx * dx + skew);
+        if (inside <= 0) continue;
+        const zBase = z0 + dx * zx;
+        const old = parts[idx];
+        if (old !== 0 && zBase + rZ <= depth[idx]) continue;
+        const z = zBase + sqrt(inside * zz);
+        if (old !== 0 && z <= depth[idx]) continue;
+        parts[idx] = part;
+        depth[idx] = z;
+      }
+    }
+  } else {
+    const {radius: fuseK, accepts} = fusion;
+    const invFuseK = 1 / fuseK;
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y - cy) * k;
+      const line = 1 - yy * dy * dy;
+      const skew = dy * xy;
+      const disc = skew * skew + fourXX * line;
+      if (disc <= 0) continue;
+      const half = sqrt(disc) * inv2xx;
+      const mid = -skew * inv2xx;
+      let rx0 = ceil(cx + (mid - half) * samples);
+      let rx1 = floor(cx + (mid + half) * samples);
+      if (rx0 < x0) rx0 = x0;
+      if (rx1 > x1) rx1 = x1;
+      if (rx0 > rx1) continue;
+
+      const z0 = cz + dy * zy;
+      let idx = y * w + rx0;
+      let dx = (rx0 - cx) * k;
+      for (let x = rx0; x <= rx1; x++, dx += k, idx++) {
+        const inside = line - dx * (xx * dx + skew);
+        if (inside <= 0) continue;
+        const zBase = z0 + dx * zx;
+        const old = parts[idx];
+        if (old !== 0) {
+          const zOld = depth[idx];
+          const canFuse = accepts(old);
+          if (zBase + rZ <= (canFuse ? zOld - fuseK : zOld)) continue;
+          const z = zBase + sqrt(inside * zz);
+          if (canFuse) {
+            const diff = z - zOld;
+            const adiff = diff < 0 ? -diff : diff;
+            if (adiff < fuseK) {
+              const f = (fuseK - adiff) * invFuseK;
+              depth[idx] = (diff > 0 ? z : zOld) + f * f * (fuseK * 0.25);
+              if (diff > 0) parts[idx] = part;
+              continue;
+            }
+          }
+          if (z <= zOld) continue;
+          parts[idx] = part;
+          depth[idx] = z;
+        } else {
+          parts[idx] = part;
+          depth[idx] = zBase + sqrt(inside * zz);
+        }
+      }
+    }
+  }
+}
+
+export function addBall(s, center, r, part, fusion = null) {
+  const k = r * r;
+  rasterSpan(s, center, r, part, 1 / k, 1 / k, 0, 0, 0, k, fusion);
+}
+
+export function addOval(s, center, axes, a, b, c, part, fusion = null) {
+  const ia = 1 / a, ib = 1 / b, ic = 1 / c;
+  const ux = axes.side.x * ia, uy = axes.side.y * ia, uz = axes.side.z * ia;
+  const vx = axes.up.x   * ib, vy = axes.up.y   * ib, vz = axes.up.z   * ib;
+  const qx = axes.nose.x * ic, qy = axes.nose.y * ic, qz = axes.nose.z * ic;
+  const xx = ux * ux + vx * vx + qx * qx;
+  const yy = uy * uy + vy * vy + qy * qy;
+  const zz = uz * uz + vz * vz + qz * qz;
+  const izz = 1 / zz;
+  const xy = ux * uy + vx * vy + qx * qy;
+  const xz = ux * uz + vx * vz + qx * qz;
+  const yz = uy * uz + vy * vz + qy * qz;
+  rasterSpan(
+    s, center, max(a, b, c), part,
+    xx - xz * xz * izz,
+    yy - yz * yz * izz,
+    2 * (xy - xz * yz * izz),
+    -xz * izz, -yz * izz, izz,
+    fusion
+  );
+}
+// Integral-image morphological corner rounding (rounds ear roots, cheeks & tucked paws at model scale)
+export function softenSurface(s) {
+  const {w, softD: d, parts, depth, integral} = s;
+  const left = s.xMin - d - 1, right = s.xMax + d;
+  const top = s.yMin - d - 1, bottom = s.yMax + d;
+  const fullArea = (2 * d + 1) * (2 * d + 1);
+  const low = (0.468 * fullArea) | 0;
+  const up = w * (d + 1), down = w * d;
+
+  const topOff = top * w;
+  for (let x = left; x <= right; x++) integral[topOff + x] = 0;
+  for (let y = top + 1; y <= bottom; y++) {
+    let sum = 0;
+    const rowOff = y * w;
+    const prevOff = rowOff - w;
+    integral[rowOff + left] = 0;
+    for (let x = left + 1; x <= right; x++) {
+      if (parts[rowOff + x] !== 0) sum++;
+      integral[rowOff + x] = sum + integral[prevOff + x];
+    }
+  }
+
+  for (let y = s.yMin; y <= s.yMax; y++) {
+    const row = y * w;
+    for (let x = s.xMin, i = row + s.xMin; x <= s.xMax; x++, i++) {
+      const score = integral[i + down + d] - integral[i + down - d - 1] - integral[i - up + d] + integral[i - up - d - 1];
+      if (score === fullArea && parts[i] !== 0) continue;
+      if (score < low) { parts[i] = 0; continue; }
+      if (parts[i] !== 0) continue;
+      for (let n = 1; n <= d; n++) {
+        const j = parts[i + n] !== 0 ? i + n
+                : parts[i + w * n] !== 0 ? i + w * n
+                : parts[i - n] !== 0 ? i - n
+                : i - w * n;
+        if (parts[j] === 0) continue;
+        parts[i] = parts[j];
+        depth[i] = depth[j];
+        break;
+      }
+    }
+  }
+}

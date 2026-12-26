@@ -1,0 +1,135 @@
+import { el } from './dom.js';
+import { frameProgress, frameIndex } from '../engine/runtime.js';
+import { TAU, DEG, clamp, frac } from '../engine/math.js';
+const {abs, min, round} = Math;
+
+export const DIRS = [
+  ['下', 0], ['右下', 45], ['右', 90], ['右上', 135],
+  ['上', 180], ['左上', 225], ['左', 270], ['左下', 315]
+];
+
+export function createStudio(animal, renderScene, initialClip) {
+  const studio = {
+    animal: animal.id, clip: initialClip ?? animal.initial,
+    dirIndex: 0, yawDeg: 0, rate: 1, playing: true, progress: 0
+  };
+
+  function rebuildClips() {
+    el('clipList').replaceChildren();
+    el('clipCount').textContent = Object.keys(animal.clips).length + ' 套动作';
+    for (const name of Object.keys(animal.clips)) {
+      const btn = document.createElement('button');
+      btn.textContent = animal.clips[name].label;
+      btn.dataset.clip = name;
+      btn.setAttribute('aria-pressed', name === studio.clip);
+      btn.onclick = () => {
+        studio.clip = name;
+        studio.progress = 0;
+        for (const b of el('clipList').children) b.setAttribute('aria-pressed', b.dataset.clip === name);
+        renderScene();
+      };
+      el('clipList').append(btn);
+    }
+  }
+
+  function switchAnimal(entry) {
+    const shared = animal.clips === entry.clips;
+    if (studio.clip === animal.intercept && entry.intercept) studio.clip = entry.intercept;
+    animal = entry;
+    studio.animal = entry.id;
+    if (!Object.hasOwn(entry.clips, studio.clip)) studio.clip = entry.initial;
+    if (!shared) studio.progress = 0;
+    rebuildClips();
+  }
+  rebuildClips();
+
+  function setStudioYaw(deg, doRender = true) {
+    const norm = ((deg % 360) + 360) % 360;
+    studio.yawDeg = norm;
+    const disp = round(norm) % 360;
+    let exactIdx = -1, nearIdx = 0, bestDiff = 999;
+    DIRS.forEach(([, d], i) => {
+      const diff = min(abs(norm - d), 360 - abs(norm - d));
+      if (diff < bestDiff) { bestDiff = diff; nearIdx = i; }
+      if (diff <= 1.5) exactIdx = i;
+    });
+    if (exactIdx >= 0) studio.dirIndex = exactIdx;
+    el('yawSlider').value = disp;
+    el('dirMeta').textContent = bestDiff <= 1.5
+      ? `${DIRS[nearIdx][1]}° · ${DIRS[nearIdx][0]}`
+      : `${disp}° · 自由视角（近${DIRS[nearIdx][0]}）`;
+    for (const [j, b] of [...el('dirList').children].entries()) {
+      b.setAttribute('aria-pressed', j === exactIdx);
+    }
+    if (doRender) renderScene();
+  }
+
+  DIRS.forEach(([label, deg], i) => {
+    const btn = document.createElement('button');
+    btn.textContent = `${label} ${deg}°`;
+    btn.setAttribute('aria-pressed', i === studio.dirIndex);
+    btn.onclick = () => setStudioYaw(deg, true);
+    el('dirList').append(btn);
+  });
+  el('yawSlider').oninput = e => setStudioYaw(parseFloat(e.target.value) || 0, true);
+  setStudioYaw(DIRS[studio.dirIndex][1], false);
+
+  function setPlaying(playing) {
+    studio.playing = playing;
+    el('stPlay').textContent = playing ? '暂停' : '播放';
+    el('stPlay').setAttribute('aria-pressed', String(!playing));
+  }
+  el('stPlay').onclick = () => setPlaying(!studio.playing);
+
+  function step(delta) {
+    setPlaying(false);
+    const clip = animal.clips[studio.clip];
+    const i = (frameIndex(clip, studio.progress) + delta + clip.frames) % clip.frames;
+    studio.progress = frameProgress(clip, i);
+    renderScene();
+  }
+  el('stPrev').onclick = () => step(-1);
+  el('stNext').onclick = () => step(1);
+  for (const b of document.querySelectorAll('#studio [data-rate]')) {
+    b.onclick = () => {
+      studio.rate = parseFloat(b.dataset.rate);
+      el('rateMeta').textContent = studio.rate + '×';
+      for (const x of document.querySelectorAll('#studio [data-rate]')) x.setAttribute('aria-pressed', x === b);
+    };
+  }
+  el('scrub').oninput = e => {
+    setPlaying(false);
+    studio.progress = clamp(e.target.value / 1000);
+    renderScene();
+  };
+
+  function advance(dt) {
+    if (!studio.playing) return;
+    const clip = animal.clips[studio.clip];
+    studio.progress = frac(studio.progress + dt * studio.rate / clip.duration);
+  }
+
+  function draw(ctx, {width, height, scale}, showBones) {
+    const def = animal.clips[studio.clip];
+    const narrow = width <= 700;
+    const cx = narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
+    const cy = narrow ? height * 0.39 : height * 0.58;
+    const sc = min(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
+    ctx.save();
+    ctx.strokeStyle = '#9da9bf';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4, 68 * sc, 24 * sc, 0, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+    const p = animal.sample(studio.clip, studio.progress, studio.yawDeg * DEG);
+    animal.draw(ctx, cx, cy, sc, p, showBones);
+    const frameIdx = frameIndex(def, studio.progress);
+    el('frameInfo').textContent = `${frameIdx + 1} / ${def.frames}`;
+    el('clipMeta').textContent = `${def.duration.toFixed(2)}s · ${def.loop ? '循环' : '单次'}`;
+    el('scrub').value = round(studio.progress * 1000);
+  }
+
+  return {studio, switchAnimal, setStudioYaw, advance, draw};
+}

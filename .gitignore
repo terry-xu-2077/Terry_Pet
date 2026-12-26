@@ -6,3 +6,6 @@ work/
 .DS_Store
 Thumbs.db
 *.tmp
+
+node_modules/
+/动态参考/

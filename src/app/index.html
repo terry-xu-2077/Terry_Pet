@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TerryPet · 宠物游乐场</title>
+<link rel="stylesheet" href="./styles.css">
+<canvas id="field" aria-label="宠物游乐场"></canvas>
+<header>
+  <h1><svg viewBox="0 0 40 40"><ellipse cx="6" cy="16" rx="4.2" ry="5.8" transform="rotate(-24 6 16)"/><ellipse cx="15" cy="8" rx="4.3" ry="6"/><ellipse cx="26" cy="8.5" rx="4.3" ry="6"/><ellipse cx="35" cy="17" rx="4.2" ry="5.8" transform="rotate(24 35 17)"/><path d="M8 27Q10 24 14 19C17 15 23 15 26 19L33 28C37 35 30 39 24 36Q20 34 16 36C8 39 4 33 8 27"/></svg>TerryPet</h1>
+  <button id="petSwitch" aria-expanded="false" aria-controls="petPicker" aria-label="切换宠物">
+    <canvas width="88" height="80" aria-hidden="true"></canvas>
+    <span id="petName"></span>
+    <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+  </button>
+  <section id="petPicker" hidden aria-label="选择宠物">
+    <h2>切换宠物</h2>
+    <div id="animalList" role="group" aria-label="宠物品种"></div>
+  </section>
+  <nav>
+    <button id="studioBtn" aria-label="动作调试" title="动作工坊 / 8朝向逐帧调试" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 20h8M10 9l5 3-5 3V9z"/></svg>
+      <span>动作调试</span>
+    </button>
+    <button id="pause" aria-pressed="false" title="暂停" aria-label="暂停"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.2"/></svg></button>
+    <button id="tune" title="设置" aria-label="设置" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg></button>
+    <button id="full" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+  </nav>
+</header>
+<section id="settings" hidden>
+  <label>宠物大小<input id="size" type="range" min="65" max="150" value="105"></label>
+  <label>追逐速度<input id="speed" type="range" min="60" max="180" value="100"></label>
+  <label>显示骨骼<input id="bones" type="checkbox"></label>
+</section>
+<aside id="studio" hidden>
+  <h3>动作工坊 <span class="meta" id="frameInfo">0 / 32</span></h3>
+  <div class="lbl"><span id="clipCount"></span><span id="clipMeta"></span></div>
+  <div class="chips" id="clipList"></div>
+  <div class="sec">
+    <div class="lbl"><span>视角旋转（可拖拽画布）</span><span id="dirMeta">0° · 下</span></div>
+    <input id="yawSlider" type="range" min="0" max="360" step="1" value="0" aria-label="旋转视角">
+    <div class="dir-grid chips" id="dirList"></div>
+  </div>
+  <div class="sec">
+    <div class="lbl"><span>播放控制与逐帧</span><span id="rateMeta">1×</span></div>
+    <div class="row">
+      <button id="stPlay" aria-pressed="false">暂停</button>
+      <button id="stPrev">上帧</button>
+      <button id="stNext">下帧</button>
+      <button data-rate="0.25">0.25×</button>
+      <button data-rate="0.5">0.5×</button>
+      <button data-rate="1" aria-pressed="true">1×</button>
+    </div>
+    <input id="scrub" type="range" min="0" max="1000" value="0">
+  </div>
+</aside>
+<footer>
+  <p id="hint"><svg viewBox="0 0 18 22"><rect x="2" y="1" width="14" height="20" rx="7"/><path d="M9 5v4"/></svg><span><span id="hintStart"></span><span class="hint-divider"> · </span><span id="hintEnd"></span></span></p>
+  <div id="actions" role="group" aria-label="宠物动作"></div>
+</footer>
+<script type="module" src="./main.js"></script>
+</html>

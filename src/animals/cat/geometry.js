@@ -1,0 +1,115 @@
+import { TAIL_SEGS, limbs } from './skeleton.js';
+import { PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PART_TAIL } from './parts.js';
+import { addBall, addOval } from '../../engine/render/surface.js';
+import {
+  DEG, clamp, mix, ramp, add3, sub3, mul3, dot3, len3, lerp3, bez3, CAM_AXES, xfAxes,
+  xfAxesXYZ, turnAxes
+} from '../../engine/math.js';
+const {sin, cos, sqrt, abs, max, pow} = Math;
+
+const cheeks = {radius: 8.2, accepts: id => id === PART_SKULL};
+
+// Floor-flattening plush sphere ("mochi resting on table" effect for sit/loaf/sleep!)
+function addPlushRound(s, rig, center, r, part) {
+  const y = dot3(center, CAM_AXES.up) - rig.pose.root.y;
+  if (y < r - 0.3 && part < PART_TAIL) {
+    const f = clamp(y / r, 0.28, 1);
+    const rw = r * pow(f, 0.24);
+    addOval(s, center, CAM_AXES, rw, r * f, rw, part);
+  } else {
+    addBall(s, center, r, part);
+  }
+}
+
+export function buildCatSurface(s, rig, coat) {
+  const p = rig.pose;
+  const {joints, axes} = rig;
+  const stand = rig.stand;
+
+  // 1. Tail (slender at base 2.85 -> softly plump rounded tip 3.45, matching character sheet)
+  for (let i = 0; i <= TAIL_SEGS; i++) {
+    const u = i / TAIL_SEGS;
+    const r = mix(2.85, 3.45, pow(u, 0.65)) * (coat?.tailWidth ?? 1);
+    addBall(s, joints['tail' + i], r, PART_TAIL + i);
+  }
+
+  // 2. Plump mochi torso & smooth neck bridge
+  const wScale = clamp(pow(26.5 / rig.spanLen, 0.24), 0.94, 1.14) * (coat?.bodyWidth ?? 1);
+  const ha = (15.2 + 4.4 * stand) * wScale;
+  const waist = (15.0 + 4.4 * stand + 1.8 * rig.rolled) * wScale;
+  const shoulder = (14.4 + 1.4 * stand) * wScale;
+  const ctrl = add3(mul3(joints.spine, 2), lerp3(joints.pelvis, joints.chest, 0.5), -1);
+  for (let i = 0; i <= 20; i++) {
+    const t = i / 20;
+    const r = mix(mix(ha, waist, t), mix(waist, shoulder, t), t);
+    addPlushRound(s, rig, bez3(joints.pelvis, ctrl, joints.chest, t), r, PART_TRUNK);
+  }
+  const neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
+  for (let i = 1; i < 14; i++) {
+    const t = i / 14;
+    addPlushRound(s, rig, bez3(joints.chest, neckCtrl, joints.head, t), mix(shoulder, 11.8 + 1.2 * stand, sqrt(t)), PART_TRUNK);
+  }
+
+  // 3. Four short chubby limbs + rounded pill paws (slenderer in front when seated so cream pear hips frame them!)
+  const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
+  for (const [i, {name, front: isFront}] of limbs.entries()) {
+    const slim = isFront ? sitSlim : 1;
+    const anchor = isFront ? joints.chest : joints.pelvis;
+    const a = lerp3(joints[name], anchor, 0.24);
+    const b = joints[name + 'Paw'];
+    const hinge = joints[name + 'Knee'];
+    const rThigh = (isFront ? 9.8 + 0.6 * stand : 11.2 + 1.4 * stand) * slim;
+    const rElbow = (isFront ? 6.3 : 7.1 + 0.8 * stand) * slim;
+    const steps = max(14, (len3(sub3(b, a)) * 0.85) | 0);
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps;
+      const r = mix(mix(rThigh, rElbow, t), mix(rElbow, 4.9 * slim, t), t);
+      addPlushRound(s, rig, bez3(a, hinge, b, t), r, PART_LEG + i);
+    }
+    addOval(s, joints[name + 'Toe'], axes[name + 'Toe'], 5.1 * slim, 4.5 * slim, 6.5 * slim, PART_TIP + i);
+  }
+
+  // 4. Seated / Loaf haunch spread (wide cream flat-bottomed pear haunches framing the neat central front paws!)
+  const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
+  if (sitAmt > 0.02) {
+    for (const side of [1, -1]) {
+      const hMid = add3(add3(add3(joints.pelvis, axes.root.side, side * 11.4 * sitAmt), CAM_AXES.up, -3.5 * sitAmt), axes.root.nose, 3.5 * sitAmt);
+      addPlushRound(s, rig, hMid, 12.2 * sitAmt, PART_TRUNK);
+      const hLow = add3(add3(add3(joints.pelvis, axes.root.side, side * 13.2 * sitAmt), CAM_AXES.up, -7.8 * sitAmt), axes.root.nose, 5.5 * sitAmt);
+      addPlushRound(s, rig, hLow, 9.8 * sitAmt, PART_TRUNK);
+    }
+  }
+
+  // 5. Smooth, plump horizontal mochi head (eliminates temple pinch!)
+  const hs = rig.headSize;
+  const crownC = add3(joints.head, axes.head.up, 0.9 * hs);
+  const cheekC = add3(add3(joints.head, axes.head.up, -1.8 * hs), axes.head.nose, 0.5 * hs);
+  addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
+  addOval(s, cheekC, axes.head, 23.6 * hs * (coat?.cheeks ?? 1), 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+
+  // 6. Plump 3D rounded-triangle ears angled 34° outward so inner-ear triangle reads cleanly in BOTH 0° front and 90° profile!
+  const earFrames = [null, null];
+  const earBases  = [null, null];
+  for (const [sign, partId, idx] of [[1, PART_EAR_L, 0], [-1, PART_EAR_R, 1]]) {
+    const ep = sign > 0 ? p.earL : p.earR;
+    const fold = ep.pitch || 0;
+    const splay = (ep.splay || 0) + 0.18;
+    const es = hs * 0.96;
+    const eAxes = turnAxes(axes.head, sign * 34 * DEG, fold, -splay * sign);
+    earFrames[idx] = eAxes;
+    earBases[idx] = add3(joints.head, mul3(xfAxesXYZ(axes.head, 12.2 * sign, 13.4, -0.6), es));
+    for (let n = 0; n <= 16; n++) {
+      const u = n / 16;
+      const height = 15.2 * (1 - u) * (coat?.earHeight ?? 1);
+      const fan = 1 - pow(1 - u, 1.55);
+      const radW = es * (2.2 + 7.0 * pow(fan, 0.85));
+      const lx = 13.4 - fan * 1.3 + height * sin(splay);
+      const ly = 13.4 + height * cos(splay) * cos(fold);
+      const lz = -0.6 - height * sin(fold);
+      const origin = add3(joints.head, mul3(xfAxesXYZ(axes.head, lx * sign, ly, lz), es));
+      addOval(s, origin, eAxes, radW, (2.2 + fan * 2.3) * es, (2.5 + 4.3 * fan) * es, partId);
+    }
+  }
+  rig.earFrames = earFrames;
+  rig.earBases  = earBases;
+}
