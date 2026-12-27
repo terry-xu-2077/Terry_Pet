@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 
 execFileSync(process.execPath, ['scripts/build.mjs', '--check'], {stdio: 'inherit'});
 const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome'});
@@ -95,13 +96,56 @@ try {
   await page.click('#studioBtn');
   await page.click('[data-mode="sit"]');
   assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'sit');
+  const field = await page.locator('#field').boundingBox();
   const {x, y} = await page.evaluate(() => window.TerryPet.toy);
-  await page.mouse.move(x, y);
+  await page.mouse.move(field.x + x, field.y + y);
   await page.mouse.down();
-  await page.mouse.move(x - 170, y + 40, {steps: 4});
+  await page.mouse.move(field.x + x - 120, field.y + y + 40, {steps: 4});
   await page.mouse.up();
   assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'tennis');
   assert.deepEqual(requests, [url]);
+  // Reproduce an incoming ball and a scripted passing companion without the arena.
+  await page.click('[data-scenario="mixed"]');
+  await page.locator('#ballRoute').selectOption('rear');
+  await page.locator('#companionAnimal').selectOption('ginger');
+  assert.equal(await page.locator('#replayHint').isVisible(), true);
+  const pending = await page.evaluate(() => TerryPet.validation.inputs);
+  assert.equal(pending.ballRoute, 'cross');
+  await page.click('#replayScenario');
+  await page.click('#stepScenario');
+  const mixed = await page.evaluate(() => TerryPet.validation);
+  assert.equal(mixed.scenario, 'mixed');
+  assert.equal(mixed.inputs.ballRoute, 'rear');
+  assert.equal(mixed.companion.id, 'ginger');
+  assert.ok(mixed.ball.vx > 0 && mixed.ball.y < mixed.pet.y);
+  assert.equal(await page.locator('#replayHint').isVisible(), false);
+  await page.click('#stepScenario');
+  assert.ok(Math.abs(await page.evaluate(() => TerryPet.validation.time) - mixed.time - 1 / 60) < 1e-8);
+
+  await page.locator('#labTraits summary').click();
+  const setPoints = (name, points) => page.getByRole('slider', {name, exact:true}).evaluate((input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+  }, points);
+  await setPoints('话痨', 1);
+  await setPoints('好奇心', 6);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#saveSnapshot')]);
+  const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
+  assert.equal(exported.scenario, 'mixed');
+  assert.equal(exported.pet.attributes.curiosity, 6);
+  assert.ok(exported.events.some(event => event.message.includes('同伴')));
+
+  await page.click('[data-scenario="peer"]');
+  await page.click('#stepScenario');
+  const quiet = await page.evaluate(() => TerryPet.validation);
+  assert.equal(quiet.companion.moving, false);
+  assert.equal(quiet.ball.vx, 0);
+  assert.equal(await page.locator('#ballSpeed').isDisabled(), true);
+
+  await page.setViewportSize({width:390,height:844});
+  const fitsMobile = await page.evaluate(() => document.documentElement.scrollWidth === innerWidth);
+  assert.equal(fitsMobile, true);
+  await page.setViewportSize({width:1360,height:820});
   const sockets = [];
   page.on('websocket', ws => sockets.push(ws.url()));
   await page.click('#openArena');
@@ -136,7 +180,7 @@ try {
   assert.deepEqual(requests, [url]);
   assert.deepEqual(sockets, []);
   assert.deepEqual(errors, []);
-  console.log('Offline preview and solo arena passed: ' + result + ' combinations, studio controls, ball play and scoring');
+  console.log('Offline preview and solo arena passed: ' + result + ' combinations, behavior lab, studio controls, ball play and scoring');
 } finally {
   await browser.close();
 }

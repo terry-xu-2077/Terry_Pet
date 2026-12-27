@@ -4,6 +4,7 @@ import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/
 import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
 import {readRoster} from '../src/desktop/profile.js';
+import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from '../src/desktop/yarn-play.js';
 import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/yarn-interest.js';
 import {desktopTypingPose, wagDesktopTail, withinDesktopTypingRange} from '../src/desktop/typing.js';
 import {createDesktopActions, desktopActionSequences} from '../src/desktop/actions.js';
@@ -157,10 +158,22 @@ test('Yarn interest gains on acceleration, fades as the ball slows and holds at 
   // At 0.5 or above the pet always stays engaged, even when the ball decelerates.
   interest.advance(0.1, 0, 0.25, 0.5, {seed: true});
   assert.ok(interest.value >= 0.5);
-  const seeded = interest.value;
   assert.equal(interest.advance(0.1, 300, 0.25).engaged, true);
+  const peak = interest.value;
   assert.equal(interest.advance(0.5, 100, 0.25).engaged, true);
-  assert.ok(interest.value < seeded);
+  assert.ok(interest.value < peak);
+});
+
+test('Desktop yarn stays in the running range while a pet is actively pursuing and playing', () => {
+  const interest = createYarnInterest();
+  interest.advance(0.02, 240, 0.3, 0.6, {cue:{id:1, speed:280, striker:null}, playful:0.6});
+  const initial = interest.value;
+  for (let i = 0; i < 180; i++) {
+    const speed = 240 * Math.exp(-0.024 * i);
+    interest.advance(1 / 60, speed, 0.3, 0.6, {decay:0.12, approaching:true});
+  }
+  for (let i = 0; i < 120; i++) interest.advance(1 / 60, 0, 0.3, 0.6, {decay:0.12, playing:true});
+  assert.ok(interest.value > 0.40 && interest.value < initial);
 });
 
 test('One visible throw engages both pets, and ball position can change which pet continues playing', () => {
@@ -386,6 +399,47 @@ test('Low ball interest keeps a walking pace and high interest opens a run-up in
   assert.equal(impacts,1);
 });
 
+test('At 40% desktop yarn pursuit switches from walking to a run', () => {
+  const motion = {maxTurn:9,walk:110,run:570,accelerate:1350,brake:1850,decelerate:1900,near:60,far:230};
+  const speedFor = interest => {
+    const pet = {x:0,y:0,yaw:Math.PI/2,speed:0,turnRate:0,following:true};
+    for (let i = 0; i < 60; i++) {
+      steer(pet, 1 / 60, motion, {heading:pet.yaw,canMove:true,dist:230,stopDist:8,scale:1,speedFactor:0.56,
+        pursuit:desktopYarnPursuit(interest),externalMotion:true});
+    }
+    return pet.speed;
+  };
+  assert.ok(speedFor(0.39) < 65);
+  assert.ok(speedFor(0.40) > 250);
+});
+
+test('Desktop cats pounce and ducks fly at a ball after a run-up, with one contact per leap', () => {
+  for (const id of ['siamese', 'duckling']) {
+    const animal = animals.find(entry => entry.id === id);
+    const pet = {slot:0,x:0,y:0,yaw:Math.PI/2,scale:1,play_available:true,want_yarn:true,keeps_yarn:true,
+      aerial_clear:true,running:false,ball_interest:0.62,is_duck:id === 'duckling'};
+    const toy = {x:165,y:0,vx:0,vy:0};
+    const controller = createDesktopYarnPlay(() => 0.5);
+    const world = {toy,pets:[pet],land:(x,y)=>({x,y}),invited:'interested'};
+    assert.equal(controller.advance(1 / 60,world).job.phase,'seek');
+    pet.running = true;
+    assert.equal(controller.advance(1 / 60,world).job.phase,'pounce');
+
+    let height = 0, hits = 0;
+    for (let i = 0; i < 84; i++) {
+      const result = controller.advance(1 / 60, world);
+      if (result.launched) hits++;
+      if (result.job?.phase !== 'pounce') continue;
+      moveDesktopYarnAerial(animal, result.job, pet, toy, 1, 1 / 60, world.land);
+      const pose = desktopYarnPose(animal, animal.sample('idle',0,pet.yaw), result.job, null);
+      height = Math.max(height, pet.is_duck ? pose.root.y : pose.legFL.y);
+    }
+    assert.ok(pet.x > 100);
+    assert.ok(height > (pet.is_duck ? 12 : 6), animal.label + ' uses its airborne pose');
+    assert.equal(hits, 1);
+  }
+});
+
 test('An idle pet keeps its facing briefly and eventually settles into a three-quarter pose', () => {
   const actor = {yaw: 2.75};
   const facing = createDesktopIdleFacing(() => 0.5);
@@ -522,6 +576,27 @@ test('A sampled round prop keeps its texture and outlasts lost interest until it
   assert.ok(frames.some(frame => frame?.break_progress > 0));
   assert.equal(frames.at(-1), null);
   assert.equal(toy.interest, 0);
+});
+
+test('A screen prop bounces at the same work-area floor as yarn above a desktop dock', async () => {
+  const frames = [];
+  const screen = {left:0,top:0,right:800,bottom:500,workLeft:0,workTop:0,workRight:800,workBottom:430,scale:1};
+  const floor = desktopYarnBounds(screen).bottomY;
+  const toy = createScreenToy(async (name, args) => {
+    if (name === 'find_screen_circle') return {x:200,y:floor-12,radius:13,texture:[]};
+    if (args.visual) frames.push(args.visual);
+    return true;
+  }, () => {}, () => 0.5);
+  const actor = {x:200,y:floor-46,yaw:0,speed:0};
+  const options = {allow:true,active:true,automatic:false,time:0,scale:1,duck:false,screen};
+  toy.setEnabled(true);
+  for (let i = 0; i < 24; i++) {
+    options.time += 0.04;
+    toy.advance(0.04, actor, options);
+    await Promise.resolve();
+  }
+  assert.equal(Math.max(...frames.map(frame => frame.y)), floor);
+  assert.ok(frames.at(-1).y < floor - 10);
 });
 
 test('A small screen prop breaks from repeated strikes before its lifetime ends', async () => {

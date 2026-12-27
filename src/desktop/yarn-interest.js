@@ -52,7 +52,7 @@ export function createYarnInterest(random = Math.random) {
         const interest = thrown
           ? threshold + 0.07 + 0.24 * playful + 0.12 * drive + 0.12 * energy
           : threshold + 0.03 + 0.12 * playful + 0.08 * drive + 0.05 * energy;
-        value = Math.max(value, clamp(interest));
+        value = Math.max(value, clamp(thrown && energy > 0.12 ? Math.max(0.53, interest) : interest));
         engaged = true;
       }
     }
@@ -64,11 +64,11 @@ export function createYarnInterest(random = Math.random) {
       value = Math.min(1, value + gain * dt);
     } else if (speed > 0 && !playing) {
       // Slowing ball: interest fades with the ball's speed.
-      value = Math.max(0, value - decay * dt * (approaching ? 0.4 : 1.25));
+      value = Math.max(0, value - decay * dt * (approaching ? 0.20 : 0.56));
     } else if (rebuilding && restBeforeRecovery === 0) {
       value = Math.min(1, value + (0.030 + 0.039 * drive) * dt);
     } else if (!rebuilding && !approaching) {
-      value = Math.max(0, value - decay * dt * (playing && speed > 0 ? 0.53 : 1));
+      value = Math.max(0, value - decay * dt * (playing ? 0.36 : 1));
     }
     const start = speed > 0 ? threshold : Math.max(threshold, 0.49 + 0.10 * drive);
     // At half interest or more the pet always keeps going for the toy.

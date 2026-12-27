@@ -5,7 +5,6 @@
 <title>TerryPet · 宠物游乐场</title>
 <link rel="stylesheet" href="./styles.css">
 <div id="previewApp">
-<canvas id="field" aria-label="宠物游乐场"></canvas>
 <header>
   <h1><svg viewBox="0 0 40 40"><ellipse cx="6" cy="16" rx="4.2" ry="5.8" transform="rotate(-24 6 16)"/><ellipse cx="15" cy="8" rx="4.3" ry="6"/><ellipse cx="26" cy="8.5" rx="4.3" ry="6"/><ellipse cx="35" cy="17" rx="4.2" ry="5.8" transform="rotate(24 35 17)"/><path d="M8 27Q10 24 14 19C17 15 23 15 26 19L33 28C37 35 30 39 24 36Q20 34 16 36C8 39 4 33 8 27"/></svg>TerryPet</h1>
   <button id="petSwitch" aria-expanded="false" aria-controls="petPicker" aria-label="切换宠物">
@@ -52,6 +51,14 @@
   <label>追逐速度<input id="speed" type="range" min="60" max="180" value="100"></label>
   <label>显示骨骼<input id="bones" type="checkbox"></label>
 </section>
+<main id="playgroundWorkspace">
+<section id="stagePanel" class="workbench-card" aria-labelledby="stageTitle">
+<div class="panel-heading stage-heading">
+  <h2 id="stageTitle">游乐场</h2>
+  <output id="playgroundClock" aria-label="模拟时间">0.0 秒</output>
+</div>
+<div id="fieldFrame">
+<canvas id="field" aria-label="宠物游乐场"></canvas>
 <aside id="studio" hidden>
   <h3>动作工坊 <span class="meta" id="frameInfo">0 / 32</span></h3>
   <div class="lbl"><span id="clipCount"></span><span id="clipMeta"></span></div>
@@ -74,10 +81,61 @@
     <input id="scrub" type="range" min="0" max="1000" value="0">
   </div>
 </aside>
+</div>
 <footer>
   <p id="hint"><svg viewBox="0 0 18 22"><rect x="2" y="1" width="14" height="20" rx="7"/><path d="M9 5v4"/></svg><span><span id="hintStart"></span><span class="hint-divider"> · </span><span id="hintEnd"></span></span></p>
   <div id="actions" role="group" aria-label="宠物动作"></div>
 </footer>
+</section>
+<aside id="behaviorControls" aria-label="行为验证设置">
+  <section class="workbench-card">
+    <div class="panel-heading"><h2>验证场景</h2><span id="sceneStatus">运行中</span></div>
+    <div class="scenario-grid" id="scenarioList" role="group" aria-label="场景预设">
+      <button type="button" data-scenario="free" aria-pressed="true">自由观察</button>
+      <button type="button" data-scenario="ball" aria-pressed="false">来球</button>
+      <button type="button" data-scenario="peer" aria-pressed="false">同伴</button>
+      <button type="button" data-scenario="mixed" aria-pressed="false">来球与同伴</button>
+    </div>
+    <div class="scenario-options">
+      <label>球路<select id="ballRoute">
+        <option value="direct">正面来球</option><option value="cross">视野内横过</option>
+        <option value="rear">身后横过</option><option value="still">静止球</option>
+      </select></label>
+      <label><span>起始球速 <output id="ballSpeedValue">400</output></span>
+        <input id="ballSpeed" type="range" min="120" max="640" step="20" value="400" aria-label="起始球速">
+      </label>
+      <label>预设同伴<select id="companionAnimal">
+        <option value="duckling">小黄鸭</option><option value="siamese">暹罗猫</option><option value="ginger">田园橘白</option>
+      </select></label>
+      <label>同伴轨迹<select id="companionRoute">
+        <option value="still">原地休息</option><option value="approach">慢慢靠近</option><option value="pass">快速擦身</option>
+      </select></label>
+    </div>
+    <div class="lab-toolbar">
+      <button id="replayScenario" class="primary-button" type="button">重放场景</button>
+      <button id="stepScenario" type="button">逐帧</button>
+    </div>
+    <p class="lab-note" id="replayHint" hidden>新场景参数将在重放时应用。</p>
+  </section>
+  <section class="workbench-card">
+    <div class="panel-heading">
+      <h2>行为观察</h2>
+      <label class="heading-toggle"><input type="checkbox" id="showVectors"> 显示方向</label>
+    </div>
+    <dl class="lab-readout">
+      <div><dt>当前动作</dt><dd id="observedAction">—</dd></div>
+      <div><dt>球速</dt><dd id="observedBall">—</dd></div>
+      <div><dt>同伴</dt><dd id="observedPeer">—</dd></div>
+    </dl>
+    <ol id="behaviorLog" aria-label="最近场景事件"></ol>
+    <button id="saveSnapshot" type="button">导出场景快照</button>
+  </section>
+  <details class="workbench-card" id="labTraits">
+    <summary>性格与能力</summary>
+    <div id="labTraitInputs"></div>
+  </details>
+</aside>
+</main>
 </div>
 <iframe id="soloArena" title="离线单人球场" data-dev-src="../lan/index.html?mode=solo" hidden></iframe>
 <script id="soloArenaDocument" type="application/json">null</script>

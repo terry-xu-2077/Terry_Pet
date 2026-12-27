@@ -1,0 +1,327 @@
+import {animals} from '../animals/catalog.js';
+import {clamp, DEG, mix} from '../engine/math.js';
+import {createPlayground} from '../playground/scene.js';
+import {el} from './dom.js';
+
+export const labStep = 1 / 60;
+const duckBaseline = {talkative: 0.62, playful: 0.68, lazy: 0.38, ballDrive: 0.65};
+
+const presets = {
+  free: {ball: false, peer: false},
+  ball: {ball: true, peer: false, route: 'direct'},
+  peer: {ball: false, peer: true, motion: 'still'},
+  mixed: {ball: true, peer: true, route: 'cross', motion: 'pass'}
+};
+
+const labels = {
+  idle: '观察', follow: '跟随', walk: '走路', run: '奔跑', jog: '小跑',
+  sit: '坐下', lieDown: '趴下', sleep: '睡觉', wake: '起床', fly: '飞行',
+  paw: '拍爪', pawLeft: '左爪', pawRight: '右爪', pawBoth: '双爪',
+  pounce: '扑跃', roll: '翻滚', peck: '啄', meow: '喵叫', quack: '嘎嘎叫',
+  loading: '活动', dance: '摇摆', stretch: '伸懒腰', wash: '洗脸', knead: '踩奶',
+  flap: '拍翅', wag: '摆尾', march: '踏步', pet: '被抚摸'
+};
+
+const budgetGroups = [
+  {label: '性格', limit: 42, fields: [
+    ['talkative', '话痨'], ['playful', '贪玩'], ['lazy', '慵懒'], ['ballDrive', '追球执着'],
+    ['clingy', '粘人'], ['curiosity', '好奇心'], ['shyness', '胆小程度']
+  ]},
+  {label: '能力', limit: 14, fields: [['agility', '敏捷'], ['endurance', '耐力']]}
+];
+
+function seededRandom() {
+  let seed = 0x54455252;
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+}
+
+function initialAttributes(animal) {
+  const base = animal.personality ?? duckBaseline;
+  const attributes = {};
+  for (const {fields, limit} of budgetGroups) {
+    const values = fields.map(([key]) => [key, clamp(Math.round((base[key] ??
+      (key === 'shyness' ? (animal.species === '鸭' ? 0.7 : 0.3) : 0.5)) * 10), 1, 10)]);
+    let excess = values.reduce((sum, [, points]) => sum + points, 0) - limit;
+    while (excess > 0) {
+      const largest = values.reduce((best, value) => value[1] > best[1] ? value : best);
+      largest[1]--;
+      excess--;
+    }
+    for (const [key, value] of values) attributes[key] = value;
+  }
+  return attributes;
+}
+
+function setAttributes(scene, points) {
+  const values = Object.fromEntries(Object.entries(points).map(([key, amount]) => [key, amount / 10]));
+  const {ballDrive, lazy} = values;
+  const personality = {
+    rollChance: 0.04,
+    ...scene.animal.personality,
+    ...values,
+    ballDecay: mix(0.18, 0.045, ballDrive),
+    ballThreshold: mix(0.40, 0.14, ballDrive),
+    idleMin: mix(2.2, 6.2, lazy),
+    idleMax: mix(4.8, 10.5, lazy)
+  };
+  scene.world.petPersonality = personality;
+  scene.setPersonality(personality);
+}
+
+function companionPose(scene, role, animal) {
+  const {world} = scene;
+  const {scale, width, simTime} = world;
+  const point = entry => world.bounds(entry.x * width, mix(world.topY, world.bottomY, entry.y));
+  const start = point(role.origin), end = point(role.target);
+  const t = clamp(simTime / role.duration);
+  const moving = role.motion !== 'still' && t < 1;
+  const bounds = {x:mix(start.x, end.x, t), y:mix(start.y, end.y, t)};
+  const clip = moving ? (role.motion === 'pass' ? 'run' : 'walk') : 'sit';
+  const yaw = moving ? Math.atan2(end.x - start.x, end.y - start.y) : -45 * DEG;
+  return {
+    animal,
+    actor: {...bounds, yaw, scale, slot: 1, moving, available: true, airborne: false,
+      is_duck: animal.species === '鸭', play_available: false},
+    clip,
+    phase: moving ? (simTime / animal.clips[clip].duration) % 1 : 0.18
+  };
+}
+
+function launchBall(scene, route, speed) {
+  const {world, actor} = scene;
+  const {width, topY, bottomY, scale, toy} = world;
+  const ahead = Math.min(115 * scale, (bottomY - topY) * 0.30);
+  const behind = Math.min(110 * scale, (bottomY - topY) * 0.32);
+  const sideways = Math.min(164 * scale, width * 0.28);
+  const direct = route === 'direct';
+  const still = route === 'still';
+  Object.assign(toy, {
+    x: actor.x - (direct ? 0 : sideways),
+    y: actor.y + (route === 'rear' ? -behind : ahead),
+    vx: direct || still ? 0 : speed * scale,
+    vy: direct ? -speed * scale : 0,
+    spin: 0
+  });
+}
+
+export function createBehaviorLab() {
+  let scene = createPlayground({random: seededRandom()});
+  let scenario = 'free';
+  let role = null;
+  let companion = null;
+  let events = [];
+  let applied = {};
+  let last = {};
+  let sampleAt = 0;
+  const attributes = new Map();
+  const log = el('behaviorLog');
+  const speed = el('ballSpeed');
+  const route = el('ballRoute');
+  const motion = el('companionRoute');
+  const companionAnimal = el('companionAnimal');
+  const panels = [];
+
+  function pointsFor(animal) {
+    if (!attributes.has(animal.id)) attributes.set(animal.id, initialAttributes(animal));
+    return attributes.get(animal.id);
+  }
+
+  function record(message) {
+    events.push({time: Number(scene.world.simTime.toFixed(2)), message});
+    if (events.length > 80) events.shift();
+    const entry = document.createElement('li');
+    const time = document.createElement('time');
+    time.textContent = scene.world.simTime.toFixed(1) + ' 秒';
+    entry.append(time, message);
+    log.prepend(entry);
+    if (log.children.length > 5) log.lastElementChild.remove();
+  }
+
+  function inputs() {
+    const preset = presets[scenario];
+    return {
+      ballRoute:preset.ball ? route.value : null,
+      ballSpeed:preset.ball && route.value !== 'still' ? Number(speed.value) : 0,
+      companion:preset.peer ? companionAnimal.value : null,
+      companionRoute:preset.peer ? motion.value : null
+    };
+  }
+
+  function syncInputs() {
+    const preset = presets[scenario];
+    const points = pointsFor(scene.animal);
+    route.disabled = !preset.ball;
+    speed.disabled = !preset.ball || route.value === 'still';
+    motion.disabled = companionAnimal.disabled = !preset.peer;
+    el('ballSpeedValue').value = speed.value;
+    el('replayHint').hidden = Object.entries(inputs()).every(([key, value]) => applied[key] === value);
+    for (const {fields, limit, balance, controls} of panels) {
+      const total = fields.reduce((sum, [key]) => sum + points[key], 0);
+      balance.value = `剩余 ${limit - total} / ${limit} 点`;
+      for (const [key, input, value] of controls) {
+        input.value = points[key];
+        value.value = points[key];
+      }
+    }
+  }
+
+  for (const group of budgetGroups) {
+    const groupEl = document.createElement('fieldset');
+    const legend = document.createElement('legend');
+    const balance = document.createElement('output');
+    legend.append(group.label, balance);
+    groupEl.append(legend);
+    const controls = [];
+    for (const [key, label] of group.fields) {
+      const row = document.createElement('label');
+      const caption = document.createElement('span');
+      const value = document.createElement('output');
+      caption.append(label, value);
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = 1;
+      input.max = 10;
+      input.setAttribute('aria-label', label);
+      if (key === 'curiosity' || key === 'shyness') {
+        input.setAttribute('aria-description', '场景参数，待接入行为系统');
+      }
+      input.oninput = () => {
+        const points = pointsFor(scene.animal);
+        const spent = group.fields.reduce((sum, [other]) => sum + (other === key ? 0 : points[other]), 0);
+        points[key] = Math.min(Number(input.value), group.limit - spent);
+        setAttributes(scene, points);
+        syncInputs();
+      };
+      row.append(caption, input);
+      groupEl.append(row);
+      controls.push([key, input, value]);
+    }
+    el('labTraitInputs').append(groupEl);
+    panels.push({...group, balance, controls});
+  }
+  const hint = document.createElement('p');
+  hint.className = 'lab-note';
+  hint.textContent = '好奇心和胆小程度随快照保存，待接入行为系统。';
+  el('labTraitInputs').append(hint);
+
+  function updateReadout(force = false) {
+    const {world, actor, encounter} = scene;
+    const ballSpeed = Math.hypot(world.toy.vx, world.toy.vy) / world.scale;
+    const action = labels[actor.clip] ?? actor.clip;
+    const greeting = Boolean(encounter?.greet);
+    if (last.clip !== actor.clip) record('宠物 · ' + action);
+    if (greeting && !last.greeting) record('宠物朝同伴打招呼');
+    if (scene.playedBall && !last.played) record('球被拍动');
+    if (last.rolling && ballSpeed < 4) record('球停下');
+    if (last.moving && !companion?.actor.moving) record('同伴停下');
+    last = {clip:actor.clip, greeting, played:scene.playedBall, rolling:ballSpeed >= 4, moving:companion?.actor.moving};
+    if (!force && world.simTime < sampleAt) return;
+    sampleAt = world.simTime + 0.12;
+    el('playgroundClock').value = world.simTime.toFixed(1) + ' 秒';
+    el('observedAction').textContent = action;
+    el('observedBall').textContent = Math.round(ballSpeed) + ' px/s';
+    el('observedPeer').textContent = companion ? (companion.actor.moving ? '移动中' : '静止') : '未放置';
+  }
+
+  function reset() {
+    const {animal, world} = scene;
+    const view = {width: world.width, height: world.height, scale: world.scale,
+      topY: world.topY, bottomY: world.bottomY, speedFactor: world.speedFactor};
+    scene = createPlayground({random: seededRandom()});
+    scene.switchAnimal(animal);
+    scene.resize(view.width, view.height, view.scale, view.topY, view.bottomY);
+    scene.world.speedFactor = view.speedFactor;
+    scene.selectMode('follow');
+    setAttributes(scene, pointsFor(animal));
+    events = [];
+    last = {};
+    role = companion = null;
+    sampleAt = 0;
+    log.replaceChildren();
+    const preset = presets[scenario];
+    applied = inputs();
+    if (preset.ball) {
+      launchBall(scene, applied.ballRoute, applied.ballSpeed);
+      record(route.value === 'still' ? '放置静止球' : '放出' + route.selectedOptions[0].textContent);
+    }
+    if (preset.peer) {
+      const approach = motion.value === 'approach';
+      const still = motion.value === 'still';
+      role = {motion:motion.value,
+        origin: still ? {x:0.7,y:0.64} : {x:0.8,y:approach ? 0.72 : 0.47},
+        target: still ? {x:0.7,y:0.64} : {x:approach ? 0.60 : 0.22, y:approach ? 0.58 : 0.47},
+        duration: still ? 1 : approach ? 2.8 : 1.15};
+      companion = companionPose(scene, role, animals.find(animal => animal.id === companionAnimal.value));
+      record('预设同伴 · ' + motion.selectedOptions[0].textContent);
+    }
+    if (!preset.ball && !preset.peer) record('开始自由观察');
+    syncInputs();
+    updateReadout(true);
+  }
+
+  function selectScenario(id) {
+    scenario = id;
+    const preset = presets[id];
+    if (preset.route) route.value = preset.route;
+    if (preset.motion) motion.value = preset.motion;
+    for (const button of el('scenarioList').children) {
+      button.setAttribute('aria-pressed', String(button.dataset.scenario === id));
+    }
+    reset();
+  }
+
+  function advance(dt) {
+    if (role) companion = companionPose(scene, role, companion.animal);
+    const {width, scale, topY, bottomY} = scene.world;
+    scene.advance(dt, {companions: companion ? [companion.actor] : [], socializing: Boolean(companion),
+      landmarks:[
+        {x:width * 0.22,y:bottomY - 28 * scale,kind:'edge',interest:0.62},
+        {x:width * 0.78,y:bottomY - 28 * scale,kind:'edge',interest:0.58},
+        {x:width * 0.55,y:topY + 32 * scale,kind:'edge',interest:0.52}
+      ]});
+    updateReadout();
+  }
+
+  function snapshot() {
+    const {actor, world, animal, encounter} = scene;
+    const {toy} = world;
+    return {
+      scenario,
+      inputs: {...applied},
+      time: world.simTime,
+      room: {width:world.width, height:world.height, scale:world.scale, topY:world.topY, bottomY:world.bottomY, speedFactor:world.speedFactor},
+      pet: {id:animal.id, x:actor.x, y:actor.y, yaw:actor.yaw, speed:actor.speed, clip:actor.clip, mode:actor.mode,
+        attributes: {...pointsFor(animal)}, greetingTo:encounter?.greetingTo ?? null},
+      ball: {x:toy.x, y:toy.y, vx:toy.vx, vy:toy.vy},
+      companion: companion ? {id:companion.animal.id, ...companion.actor} : null,
+      events: events.map(event => ({...event}))
+    };
+  }
+
+  for (const control of [route, speed, motion, companionAnimal]) control.oninput = syncInputs;
+  el('saveSnapshot').onclick = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 2)], {type:'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'terrypet-' + scenario + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  return {
+    get scene() { return scene; }, get companion() { return companion; }, advance, reset, selectScenario, snapshot, record,
+    selectAnimal(animal) {
+      scene.switchAnimal(animal);
+      setAttributes(scene, pointsFor(animal));
+      syncInputs();
+      updateReadout(true);
+    },
+    resize(...args) {
+      scene.resize(...args);
+      if (role) companion = companionPose(scene, role, companion.animal);
+    }
+  };
+}

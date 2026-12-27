@@ -1,7 +1,7 @@
 import { DIRS, createStudio } from './studio.js';
 import { el } from './dom.js';
 import { drawPlayground } from '../playground/draw.js';
-import { createPlayground } from '../playground/scene.js';
+import {createBehaviorLab, labStep} from './behavior-lab.js';
 import { drawTennisBall } from '../toys/tennis-draw.js';
 import {animals} from '../animals/catalog.js';
 import {createWardrobe} from './wardrobe.js';
@@ -19,13 +19,12 @@ const previewApp = el('previewApp');
 const arenaFrame = el('soloArena');
 const openArena = el('openArena');
 const ctx = field.getContext('2d');
-const scene = createPlayground();
-const {world} = scene;
-const {toy} = world;
+const lab = createBehaviorLab();
+let scene = lab.scene, world = scene.world;
 const preview = createStudio(scene.animal, renderScene, 'sit');
 const {studio, setStudioYaw} = preview;
 let paused = false, lastTs = 0, studioOpen = false, studioDrag = null;
-let lastMode, viewport;
+let lastMode, viewport, frameBudget = 0;
 
 function syncMode() {
   if (scene.actor.mode === lastMode) return;
@@ -44,8 +43,42 @@ function renderScene() {
   const showBones = el('bones').checked;
   const layer = layerFor(scene.animal);
   if (studioOpen) preview.draw(ctx, viewport, showBones, layer);
-  else drawPlayground(ctx, scene, showBones, layer);
+  else {
+    const companion = lab.companion;
+    const drawCompanion = () => {
+      const {animal, actor, clip, phase} = companion;
+      const pose = animal.sample(clip, phase, actor.yaw);
+      animal.draw(ctx, actor.x, actor.y, world.scale, pose, showBones, layerFor(animal));
+    };
+    if (companion && companion.actor.y < scene.actor.y) drawCompanion();
+    drawPlayground(ctx, scene, showBones, layer);
+    if (companion && companion.actor.y >= scene.actor.y) drawCompanion();
+    if (el('showVectors').checked) {
+      const {actor} = scene;
+      const v = world.toy;
+      drawDirection(actor.x, actor.y, Math.sin(actor.yaw) * 46 * world.scale,
+        Math.cos(actor.yaw) * 46 * world.scale, '#26776e');
+      if (Math.hypot(v.vx, v.vy) > 4) drawDirection(v.x, v.y, v.vx * 0.15, v.vy * 0.15, '#925a22');
+    }
+  }
   syncMode();
+}
+
+function drawDirection(x, y, dx, dy, color) {
+  const angle = Math.atan2(dy, dx);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + dx, y + dy);
+  for (const side of [-0.55, 0.55]) {
+    ctx.moveTo(x + dx, y + dy);
+    ctx.lineTo(x + dx - 9 * Math.cos(angle + side), y + dy - 9 * Math.sin(angle + side));
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function rebuildActions(animal) {
@@ -78,7 +111,7 @@ const {layerFor} = createWardrobe(animals, () => scene.animal, committed => {
 });
 rebuildActions(scene.animal);
 const refreshPortrait = createPicker(animals, entry => {
-  scene.switchAnimal(entry);
+  lab.selectAnimal(entry);
   preview.switchAnimal(entry);
   rebuildActions(entry);
   renderScene();
@@ -93,12 +126,17 @@ el('studioBtn').onclick = () => {
   el('studio').hidden = !studioOpen;
   el('studioBtn').setAttribute('aria-pressed', studioOpen);
   document.querySelector('footer').hidden = studioOpen;
+  el('behaviorControls').hidden = studioOpen;
+  el('playgroundWorkspace').classList.toggle('workshop-open', studioOpen);
+  el('stageTitle').textContent = studioOpen ? '动作工坊' : '游乐场';
   scene.release(performance.now());
   resize();
 };
 
 function setPause(v) {
   paused = v;
+  frameBudget = 0;
+  el('sceneStatus').textContent = v ? '已暂停' : '运行中';
   const b = el('pause');
   b.setAttribute('aria-pressed', String(v));
   b.title = v ? '继续' : '暂停'; b.setAttribute('aria-label', b.title);
@@ -107,15 +145,14 @@ function setPause(v) {
 
 function resize() {
   if (!arenaFrame.hidden) return;
-  const width = innerWidth, height = innerHeight;
+  const {width, height} = field.getBoundingClientRect();
+  if (!width || !height) return;
   const dpr = min(devicePixelRatio || 1, 2);
-  field.width = width * dpr; field.height = height * dpr;
-  field.style.width = width + 'px'; field.style.height = height + 'px';
+  field.width = Math.round(width * dpr);
+  field.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const ceilH = document.querySelector('header').offsetHeight;
-  const flr = studioOpen ? height - 30 : document.querySelector('footer').getBoundingClientRect().top;
-  const scale = min(1.55 * el('size').value / 100, width / 260, (flr - ceilH) / 160);
-  if (!studioOpen) scene.resize(width, height, scale, ceilH + scale * 115, flr - scale * 22);
+  const scale = min(1.46 * el('size').value / 100, width / 354, height / 218);
+  if (!studioOpen) lab.resize(width, height, scale, scale * 85, height - scale * 22);
   viewport = {width, height, scale};
   renderScene();
 }
@@ -166,8 +203,10 @@ function onPoint(e) {
     return;
   }
   if (paused) return;
-  scene.move(e.clientX, e.clientY, performance.now(), e.pointerId);
-  syncCursor(e.clientX, e.clientY);
+  const {left, top} = field.getBoundingClientRect();
+  const x = e.clientX - left, y = e.clientY - top;
+  scene.move(x, y, performance.now(), e.pointerId);
+  syncCursor(x, y);
   syncMode();
 }
 
@@ -181,19 +220,51 @@ field.onpointerdown = e => {
     return;
   }
   if (paused) return;
-  if (scene.press(e.clientX, e.clientY, performance.now(), e.pointerId)) field.setPointerCapture(e.pointerId);
-  syncCursor(e.clientX, e.clientY);
+  const {left, top} = field.getBoundingClientRect();
+  const x = e.clientX - left, y = e.clientY - top;
+  if (scene.press(x, y, performance.now(), e.pointerId)) {
+    field.setPointerCapture(e.pointerId);
+    if (world.dragId === e.pointerId) lab.record('抓住球');
+  }
+  syncCursor(x, y);
   syncMode();
 };
 field.onpointerup = field.onpointercancel = e => {
   if (studioDrag && e.pointerId === studioDrag.id) stopStudioDrag();
+  const releasedBall = world.dragId !== null && world.dragId === e.pointerId;
   scene.release(performance.now(), e.pointerId);
+  if (releasedBall) lab.record(Math.hypot(world.toy.vx, world.toy.vy) > 4 ? '手动丢球' : '放下球');
   syncCursor(e.clientX, e.clientY);
 };
 field.onlostpointercapture = field.onpointerup;
 el('speed').oninput = () => { world.speedFactor = Number(el('speed').value) / 100; };
 el('size').oninput = resize;
 el('bones').onchange = () => renderScene();
+el('showVectors').onchange = () => renderScene();
+
+function replay(change) {
+  scene.release(performance.now());
+  const speedFactor = world.speedFactor;
+  change();
+  scene = lab.scene;
+  world = scene.world;
+  world.speedFactor = speedFactor;
+  lastMode = null;
+  setPause(false);
+  syncCursor();
+  renderScene();
+}
+
+el('scenarioList').onclick = event => {
+  const button = event.target.closest('[data-scenario]');
+  if (button) replay(() => lab.selectScenario(button.dataset.scenario));
+};
+el('replayScenario').onclick = () => replay(lab.reset);
+el('stepScenario').onclick = () => {
+  setPause(true);
+  lab.advance(labStep);
+  renderScene();
+};
 el('pause').onclick = () => setPause(!paused);
 el('tune').onclick = () => {
   el('settings').hidden = !el('settings').hidden;
@@ -216,7 +287,8 @@ if (!document.fullscreenEnabled) el('full').hidden = true;
 // Expose API for automated visual verification
 window.TerryPet = {
   animals, createPlayer, Pose, CLIPS, solveRig: siamese.solve, renderCat: siamese.draw,
-  drawTennisBall, studio, setStudioYaw, get actor() { return scene.actor; }, get cat() { return scene.actor; }, get animal() { return scene.animal; }, toy, DIRS, LOAF_BASE, SLEEP_BASE
+  drawTennisBall, studio, setStudioYaw, get actor() { return scene.actor; }, get cat() { return scene.actor; }, get animal() { return scene.animal; }, get toy() { return world.toy; },
+  get validation() { return lab.snapshot(); }, DIRS, LOAF_BASE, SLEEP_BASE
 };
 
 function tick(now) {
@@ -232,17 +304,21 @@ function tick(now) {
       renderScene();
     }
   } else if (!paused) {
-    scene.advance(dt, {landmarks:[
-      {x:world.width * 0.22,y:world.bottomY - 28 * world.scale,kind:'edge',interest:0.62},
-      {x:world.width * 0.78,y:world.bottomY - 28 * world.scale,kind:'edge',interest:0.58},
-      {x:world.width * 0.55,y:world.topY + 32 * world.scale,kind:'edge',interest:0.52}
-    ]});
+    frameBudget += dt;
+    while (frameBudget >= labStep) {
+      lab.advance(labStep);
+      frameBudget -= labStep;
+    }
     renderScene();
   }
   requestAnimationFrame(tick);
 }
 
 selectMode('follow');
-window.onresize = resize;
+window.addEventListener('resize', resize);
+new ResizeObserver(resize).observe(field);
 resize();
+lab.selectScenario('free');
+scene = lab.scene;
+world = scene.world;
 requestAnimationFrame(tick);

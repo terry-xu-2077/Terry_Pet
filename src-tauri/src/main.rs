@@ -42,6 +42,7 @@ struct PetPoint {
     moving: bool,
     #[serde(default)]
     running: bool,
+    aerial_clear: Option<bool>,
     airborne: bool,
     available: bool,
     greeting_to: Option<usize>,

@@ -15,8 +15,9 @@ import {createDesktopIdleFacing, createDesktopObservation, isDesktopIdle} from '
 import {createDesktopRoutine} from './routine.js';
 import {defaultDesktopAnimal, profileKey, readDesktopProfile, readRoster, rosterKey} from './profile.js';
 import {createPetSocial, petSpacing, socialCuriosity} from '../playground/social.js';
+import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from './yarn-play.js';
 import {createYarnCue, createYarnInterest, visibleYarnCue} from './yarn-interest.js';
-import {carriedBallScale, createYarnPlay, moveYarnPounce, yarnNoticeRadius, yarnPursuit, yarnCarryWeight, yarnChaseGuide, yarnInMouth, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
+import {carriedBallScale, yarnNoticeRadius, yarnCarryWeight, yarnChaseGuide, yarnInMouth, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
 import {desktopTypingPose, drawDesktopKeyboard, typingTailSide, wagDesktopTail, withinDesktopTypingRange} from './typing.js';
 import {createScreenToy} from './screen-toy.js';
 import {coversInput, crossesInput, desktopInputZone, routeAroundInput} from './input-avoidance.js';
@@ -68,7 +69,7 @@ const observation = createDesktopObservation();
 const idleFacing = createDesktopIdleFacing();
 const yarnCue = createYarnCue();
 const nap = createPetNap();
-const yarnPlay = createYarnPlay(Math.random, {interestDriven: true});
+const yarnPlay = createDesktopYarnPlay();
 let frame;
 let lastTime = 0;
 let lastPosition;
@@ -241,15 +242,9 @@ function pickWanderTarget(display) {
   });
 }
 
-function yarnBounds(display) {
-  const {workLeft, workTop, workRight, workBottom, scale} = display;
-  const margin = Math.min(28 * scale, (workBottom - workTop) * 0.22, (workRight - workLeft) / 3);
-  return {leftX: workLeft, width: workRight - workLeft, topY: workTop + margin, bottomY: workBottom - margin, ballMargin: margin};
-}
-
 function rollYarn(display, dt) {
   const {scale} = display;
-  Object.assign(world, yarnBounds(display));
+  Object.assign(world, desktopYarnBounds(display));
   const speed = Math.hypot(toy.vx, toy.vy);
   if (speed === 0) yarnThrown = false;
   if (world.dragId !== null || speed === 0) return;
@@ -275,7 +270,7 @@ function faceUser(cursor, dt, rate = 3.1) {
 
 function moveHeldYarn(x, y, now) {
   const display = nearestDisplay(x, y);
-  const bounds = yarnBounds(display);
+  const bounds = desktopYarnBounds(display);
   Object.assign(world, bounds);
   dragBall(toy, {...bounds, scale: display.scale}, x + yarnOffset.x, y + yarnOffset.y, now);
 }
@@ -398,7 +393,7 @@ function advance(dt) {
   world.simTime += dt;
   if (!primary) playJob = sharedYarn?.play ?? null;
   const carrying = playJob?.phase === 'lift' || playJob?.phase === 'carry' || playJob?.phase === 'drop';
-  if (!primary) Object.assign(world, yarnBounds(display));
+  if (!primary) Object.assign(world, desktopYarnBounds(display));
   else if (world.dragId === 'yarn') moveHeldYarn(x, y, performance.now());
   else if (!carrying) rollYarn(yarnDisplay, dt);
   const lastYarn = previousYarn ?? toy;
@@ -441,7 +436,7 @@ function advance(dt) {
       actor.lift <= 0 ? visibleYarnCue(cue, actor, toy, world.scale, yarnNearby, slot) : null,
     playing: Boolean(playJob?.free_play && playJob.has_struck && (playingYarn || keepsYarn)),
     seed: playingYarn && playJob.seed_interest === slot,
-    approaching: playingYarn && playJob.phase === 'seek' && !playJob.has_struck,
+    approaching: playingYarn && playJob.phase === 'seek',
     canRecover: yarnNearby && !playJob && !yarnHeld && !napping && !typing &&
       grabId === null && actor.lift <= 0 && activity !== 'mouse'
   });
@@ -455,6 +450,7 @@ function advance(dt) {
     const self = {slot, x:actor.x, y:actor.y, yaw:actor.yaw, scale:world.scale, moving:actor.speed > 10 * world.scale,
       airborne:actor.lift > 0 || grabId !== null, play_available:playAvailable,
       is_duck:animal.species === '鸭', running:actor.clip === 'run' && actor.speed > 95 * world.scale,
+      aerial_clear: !crossesInput(actor, toy, inputZone),
       ball_drive:drive, agility:world.petPersonality.agility, ball_interest:yarnInterest.value, want_yarn:wantsYarn, keeps_yarn:keepsYarn};
     const pets = [self, ...frame.peers];
     const invited = !playJob && !yarnHeld &&
@@ -464,7 +460,7 @@ function advance(dt) {
       released: cue?.striker === null ? cue.id : null,
       land(x, y) {
         const area = nearestDisplay(x, y);
-        const bounds = yarnBounds(area);
+        const bounds = desktopYarnBounds(area);
         return {x:clamp(x, bounds.leftX + bounds.ballMargin, bounds.leftX + bounds.width - bounds.ballMargin),
           y:clamp(y, bounds.topY, bounds.bottomY)};
       }
@@ -482,7 +478,7 @@ function advance(dt) {
   const joiningYarn = !activePlay && playAvailable && wantsYarn &&
     ((!playJob && speed > 14) || playJob?.free_play);
   const pouncing = ownPlay?.phase === 'pounce' && !crossesInput(actor, toy, inputZone);
-  world.pursuit = (ownPlay?.phase === 'seek' || joiningYarn) ? yarnPursuit(yarnInterest.value) : undefined;
+  world.pursuit = (ownPlay?.phase === 'seek' || joiningYarn) ? desktopYarnPursuit(yarnInterest.value) : undefined;
   const screenPlay = screenToy.advance(dt, actor, {
     allow: !inputCovered && !activePlay && !joiningYarn && !yarnHeld && !actor.autoPlay && !napping && !typing && !typingPrep &&
       !encounter.active && grabId === null && actor.lift <= 0 && !actions.playing && actor.mode !== 'fly',
@@ -607,7 +603,7 @@ function advance(dt) {
   world.suppressBallDodge = activePlay || joiningYarn || typing || typingPrep > 0 || napping;
   if (napping || activePlay || screenToyBusy || typing || typingPrep > 0) raw.speed = 0;
   behavior.update(dt);
-  if (pouncing) moveYarnPounce(ownPlay, actor, toy, scale, dt, world.bounds);
+  if (pouncing) moveDesktopYarnAerial(animal, ownPlay, actor, toy, scale, dt, world.bounds);
   if (napping || actor.clip === 'sleep') {
     actor.yaw = yawBefore;
     actor.turnRate = 0;
@@ -680,7 +676,7 @@ function advance(dt) {
     const amount = Math.max(smoothstep(0, 1, typingBlend), smoothstep(0, 0.48, typingPrep) * 0.35);
     pose = animal.pose.lerp(pose, desktopTypingPose(animal, actor.yaw, typingBeat, world.simTime, typingSide), amount);
   }
-  if (activePlay && (ownPlay?.phase !== 'pounce' || pouncing)) pose = yarnPlayPose(animal, pose, ownPlay, strike);
+  if (activePlay && (ownPlay?.phase !== 'pounce' || pouncing)) pose = desktopYarnPose(animal, pose, ownPlay, strike);
   if (screenPlay.job || screenPlay.strike !== undefined && screenPlay.strike !== null) {
     pose = yarnPlayPose(animal, pose, screenPlay.job, screenPlay.strike);
   }
@@ -874,6 +870,7 @@ async function tick(now) {
       available: socialAvailable && !typing, greeting_to: encounter.greetingTo ?? null,
       approaching: encounter.approaching ?? null, play_available: playAvailable, yaw: actor.yaw,
       is_duck: animal.species === '鸭', running: actor.clip === 'run' && actor.speed > 95 * world.scale,
+    aerial_clear: !crossesInput(actor, toy, inputZone),
       ball_drive: world.petPersonality.ballDrive, agility: world.petPersonality.agility, ball_interest: yarnInterest.value, want_yarn: wantsYarn, keeps_yarn: keepsYarn
     } : null,
     grabArea: active && clearOfInput ? grabArea() : null,

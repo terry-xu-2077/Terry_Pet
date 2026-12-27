@@ -5,6 +5,7 @@ import {CLIPS as catClips} from '../animals/cat/clips.js';
 
 const pounceDuration = catClips.pounce.duration;
 const pounceImpact = pounceDuration * 0.73;
+const catLeap = {duration: pounceDuration, impact: pounceImpact, reach: 78, strength: 1.55};
 
 export const yarnNoticeRadius = drive => 285 + 235 * clamp(drive ?? 0.55);
 export const yarnPursuit = interest => smoothstep(0.42, 0.90, interest);
@@ -21,7 +22,7 @@ function bestChaser(pets, toy, skip, interestDriven) {
     .sort((a, b) => score(a) - score(b))[0];
 }
 
-export function createYarnPlay(random = Math.random, {interestDriven = false} = {}) {
+export function createYarnPlay(random = Math.random, {interestDriven = false, aerial = null} = {}) {
   let job;
   let time = 0;
   let next = 0;
@@ -132,6 +133,9 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
     const incoming = !pet.is_duck && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
     job.incomingSince = incoming ? job.incomingSince ?? time : null;
     const reacted = !incoming || time - job.incomingSince >= ballReactionDelay(pet.agility);
+    const canPounce = () => aerial ? aerial.canStart(pet, range, facing(pet, toy), rollingSpeed) :
+      !pet.is_duck && pet.running && pet.ball_interest >= 0.78 && rollingSpeed > 65 * pet.scale &&
+      range >= 82 * pet.scale && range <= 285 * pet.scale && facing(pet, toy) < 0.65;
     if (job.phase === 'seek') {
       if (!job.approach || range < job.approach.range - 10 * pet.scale) {
         job.approach = {range, time};
@@ -145,10 +149,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
         const nextPet = chaser(pets, toy, pet.slot);
         if (nextPet) handOver(nextPet);
         else finish(1);
-      } else if (interestDriven && job.free_play && !pet.is_duck && pet.running && pet.ball_interest >= 0.78 &&
-          reacted && rollingSpeed > 65 * pet.scale && range >= 82 * pet.scale &&
-          range <= 285 * pet.scale && facing(pet, toy) < 0.65 &&
-          time >= (pounceReady.get(pet.slot) ?? 0)) {
+      } else if (interestDriven && job.free_play && reacted && time >= (pounceReady.get(pet.slot) ?? 0) && canPounce()) {
         pounceReady.set(pet.slot, time + 4.5);
         job.pounceContact = false;
         setPhase('pounce');
@@ -158,14 +159,18 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
         setPhase(partner || job.free_play ? 'swat' : 'lift');
       }
     } else if (job.phase === 'pounce') {
-      if (!job.pounceContact && elapsed >= pounceImpact) {
-        job.pounceContact = true;
-        if (distance(pet, toy) <= 78 * pet.scale) {
-          launch(pet, null, 1.55);
-          launched = true;
+      const leap = pet.is_duck && aerial ? aerial.flight : catLeap;
+      if (aerial && pet.aerial_clear === false) setPhase('recover');
+      else {
+        if (!job.pounceContact && elapsed >= leap.impact) {
+          job.pounceContact = true;
+          if (range <= leap.reach * pet.scale) {
+            launch(pet, null, leap.strength);
+            launched = true;
+          }
         }
+        if (elapsed >= leap.duration) setPhase('recover');
       }
-      if (elapsed >= pounceDuration) setPhase('recover');
     } else if (job.phase === 'lift' && elapsed >= 0.8) {
       setPhase('carry');
     } else if (job.phase === 'carry') {

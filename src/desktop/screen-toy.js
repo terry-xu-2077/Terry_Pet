@@ -1,3 +1,4 @@
+import {desktopYarnBounds} from './yarn-play.js';
 import {clamp, wrapAngle} from '../engine/math.js';
 
 const MIN_RADIUS = 9;
@@ -165,9 +166,14 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     if (prop.phase === 'rolling') {
       prop.x += prop.vx * dt;
       prop.y += prop.vy * dt;
-      const {left, right, top, bottom} = prop.screen;
-      const minX = left + prop.radius, maxX = right - prop.radius;
-      const minY = top + prop.radius, maxY = bottom - prop.radius;
+      const display = prop.screen;
+      if (screen.left === display.left && screen.top === display.top &&
+          screen.right === display.right && screen.bottom === display.bottom) prop.screen = screen;
+      const {leftX, width, topY, bottomY, ballMargin} = desktopYarnBounds(prop.screen, scale);
+      const margin = Math.min(width / 2, Math.max(prop.radius, ballMargin));
+      const minX = leftX + margin, maxX = leftX + width - margin;
+      const minY = Math.max(topY, (prop.screen.workTop ?? prop.screen.top) + prop.radius);
+      const maxY = Math.max(minY, Math.min(bottomY, (prop.screen.workBottom ?? prop.screen.bottom) - prop.radius));
       if (prop.x < minX || prop.x > maxX) prop.vx *= -0.6;
       if (prop.y < minY || prop.y > maxY) prop.vy *= -0.6;
       prop.x = clamp(prop.x, minX, maxX);

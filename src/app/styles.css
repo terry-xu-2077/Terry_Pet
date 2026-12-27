@@ -203,3 +203,140 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
   #outfitPreview{max-width:130px}
   .accessory-options svg,.accessory-options canvas{height:34px;width:55px}
 }
+
+/* The offline playground uses the same warm surfaces and teal controls as desktop settings. */
+:root {
+  --ground:#f8eee1;
+  --paper:#fffdf8;
+  --ink:#493528;
+  --muted:#775a49;
+  --line:#e8d4ba;
+  --tint:#fff5e7;
+  --hover:#f5e7d4;
+  --card-shadow:0 5px 16px #69442412;
+}
+body { overflow:auto; }
+#previewApp { max-width:1536px; padding:18px clamp(12px,2.2vw,32px) 28px; margin:auto; }
+header {
+  position:relative; inset:auto; z-index:6; min-height:66px; gap:10px;
+  padding:10px 14px; margin-bottom:16px; background:var(--paper);
+  border:1px solid var(--line); border-radius:18px; box-shadow:var(--card-shadow); pointer-events:auto;
+}
+h1 {
+  color:var(--ink); display:flex; font:800 24px/1 system-ui,"Microsoft YaHei UI",sans-serif;
+  letter-spacing:-0.055em; -webkit-text-stroke:0; filter:none; gap:8px;
+}
+h1 svg { width:27px; height:27px; stroke:#926e51; fill:#efc989; stroke-width:1.6; }
+nav { flex-wrap:wrap; gap:7px; }
+nav button, #openArena, #dressBtn, #studioBtn, #pause, #tune, #full, #petSwitch {
+  color:var(--ink); background:var(--tint); box-shadow:none; border:1px solid var(--line);
+  border-radius:10px; min-height:36px; height:36px; padding:0 10px; min-width:36px;
+  font-weight:650; letter-spacing:0;
+}
+nav button:hover, #openArena:hover, #dressBtn:hover, #studioBtn:hover, #pause:hover, #tune:hover, #full:hover {
+  color:var(--ink); background:var(--hover); border-color:#c8aa87;
+}
+#openArena:active { transform:none; box-shadow:none; }
+#studioBtn[aria-pressed=true], #tune[aria-expanded=true], #pause[aria-pressed=true],
+#petSwitch[aria-expanded=true], #animalList button[aria-pressed=true] {
+  background:#e5f4ed; color:#195a51; border-color:#589b8f;
+}
+#petSwitch { margin-left:0; border-radius:22px; padding:0 9px 0 2px; }
+#petSwitch canvas { width:34px; height:32px; }
+#petPicker, #wardrobe, #settings {
+  top:auto; border:1px solid var(--line); background:var(--paper); box-shadow:0 7px 22px #543c2528;
+}
+#petPicker { top:55px; left:125px; }
+#wardrobe, #settings { position:fixed; top:86px; right:clamp(12px,2.2vw,32px); }
+#settings input[type=range], #settings input[type=checkbox], #scrub, #yawSlider { accent-color:var(--teal); }
+select:focus-visible, summary:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+#playgroundWorkspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(278px,322px); gap:16px; align-items:start; }
+#playgroundWorkspace.workshop-open { grid-template-columns:minmax(0,1fr); }
+.workbench-card {
+  background:var(--paper); border:1px solid var(--line); border-radius:18px;
+  padding:13px; box-shadow:var(--card-shadow); min-width:0;
+}
+.panel-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:28px; margin-bottom:8px; }
+.panel-heading h2 { font-size:15px; line-height:1.3; margin:0; font-weight:750; }
+.panel-heading output, #sceneStatus {
+  font-size:12px; font-variant-numeric:tabular-nums; color:#21665c;
+  background:#eaf4ed; border-radius:7px; padding:3px 7px; white-space:nowrap;
+}
+#fieldFrame {
+  position:relative; overflow:hidden; height:clamp(350px,60vh,670px);
+  border-radius:13px; border:1px solid #e7d1a6;
+  background:radial-gradient(ellipse at 50% 38%,#fff5dc,#f5dbac);
+}
+#field { width:100%; height:100%; background:transparent; }
+.workshop-open #fieldFrame { height:clamp(460px,72vh,760px); }
+#studio {
+  left:10px; top:10px; max-height:calc(100% - 20px); width:min(307px,43%); bottom:auto;
+  transform:none; background:var(--paper); border:1px solid var(--line); border-radius:14px;
+}
+#dirList button[aria-pressed=true], .row button[aria-pressed=true] { background:#e5f4ed; color:#195a51; border-color:#589b8f; }
+footer {
+  position:static; width:auto; padding-top:9px; transform:none; pointer-events:auto;
+}
+#hint { background:none; border:0; padding:0; margin:0 0 9px; color:var(--muted); font-size:12px; }
+#actions { padding:0; border:0; background:none; box-shadow:none; border-radius:0; }
+#actions button { border-radius:9px; padding:0 3px 5px; font-size:12px; color:var(--ink); background:var(--tint); }
+#actions button:hover { background:var(--hover); }
+#actions button[aria-pressed=true] { background:#e9f4e9; border-color:#75a99d; box-shadow:none; }
+#actions canvas { max-width:63px; }
+#behaviorControls { display:grid; gap:12px; min-width:0; align-content:start; }
+#behaviorControls[hidden] { display:none; }
+#behaviorControls button {
+  min-height:32px; border:1px solid var(--line); border-radius:8px; padding:4px 7px;
+  color:var(--ink); background:var(--tint); font-size:12px; font-weight:650;
+}
+#behaviorControls button:hover { background:var(--hover); }
+#behaviorControls button[aria-pressed=true] { color:#195a51; background:#e5f4ed; border-color:#589b8f; }
+#behaviorControls .primary-button { background:#27847c; border-color:#27847c; color:white; }
+#behaviorControls .primary-button:hover { background:#1e6860; }
+.scenario-grid, .scenario-options, .lab-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.scenario-options { margin:10px 0; }
+.scenario-options label, #labTraitInputs label { display:grid; min-width:0; gap:3px; color:var(--muted); font-size:12px; }
+.scenario-options label > span, #labTraitInputs label > span { display:flex; justify-content:space-between; }
+.scenario-options select {
+  min-width:0; width:100%; border:1px solid var(--line); background:#fffaf1;
+  border-radius:7px; padding:4px; color:var(--ink); font-size:12px;
+}
+.scenario-options input[type=range], #labTraitInputs input[type=range] { width:100%; min-width:0; margin:0; accent-color:#27847c; }
+.scenario-options :disabled { opacity:0.6; }
+.heading-toggle { display:flex; align-items:center; gap:3px; font-size:12px; color:var(--muted); white-space:nowrap; }
+.heading-toggle input { accent-color:#27847c; }
+.lab-readout { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:2px 0 8px; }
+.lab-readout dt { color:var(--muted); font-size:11px; }
+.lab-readout dd { margin:2px 0 0; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
+#behaviorLog { margin:6px 0 8px; padding:0; min-height:48px; list-style:none; font-size:12px; }
+#behaviorLog li { display:flex; gap:9px; align-items:baseline; padding:4px 0; border-top:1px solid #efdfcc; }
+#behaviorLog time { min-width:46px; color:#236a61; font-variant-numeric:tabular-nums; }
+#saveSnapshot { width:100%; }
+#labTraits summary { cursor:pointer; font-weight:750; }
+#labTraitInputs fieldset {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); min-width:0; gap:6px 10px;
+  margin:10px 0 0; padding:5px 0 2px; border:0; border-top:1px solid var(--line);
+}
+#labTraitInputs legend { width:100%; font-size:12px; padding:0 0 2px; font-weight:700; }
+#labTraitInputs legend output { float:right; color:#236a61; }
+.lab-note { margin:8px 0 0; color:var(--muted); font-size:11px; }
+@media(max-width:795px) {
+  #playgroundWorkspace { grid-template-columns:minmax(0,1fr); gap:10px; }
+  #behaviorControls { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  #labTraits { grid-column:1 / -1; }
+  #fieldFrame { height:clamp(330px,53vh,520px); }
+  #actions { grid-template-columns:repeat(var(--count),minmax(0,1fr)); }
+  #studio { width:min(290px,52%); }
+}
+@media(max-width:520px) {
+  #previewApp { padding:8px 8px 18px; }
+  header { padding:7px 8px; margin-bottom:8px; column-gap:8px; }
+  h1 { font-size:18px; }
+  nav { gap:4px; }
+  nav button, #openArena, #dressBtn, #studioBtn, #pause, #tune, #full { min-width:32px; height:32px; min-height:32px; padding:0 5px; }
+  #behaviorControls { grid-template-columns:minmax(0,1fr); }
+  #actions { grid-template-columns:repeat(calc(var(--count) / 2),minmax(0,1fr)); }
+  #studio { top:auto; left:6px; right:6px; bottom:6px; width:auto; max-height:50%; padding:8px; }
+  #petPicker { left:4px; top:55px; }
+  #settings, #wardrobe { top:97px; right:8px; }
+}
