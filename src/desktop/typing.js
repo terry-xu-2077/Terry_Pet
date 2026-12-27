@@ -68,25 +68,53 @@ export function wagDesktopTail(animal, pose, time, amount, rate, side = typingTa
     return;
   }
   const tail = pose.tail;
+  const chain = tailChain(animal, time, side * 24 * DEG * Math.sin(phase), -side * 24 * DEG * Math.sin(phase) * (TAU * rate) ** 2);
   const shape = {
     side: side * (33 + 24 * Math.sin(phase)) * DEG,
     lift: 19 * DEG,
     curlUp: 5 * DEG,
     curlSide: 0,
-    tipUp: (60 + 9 * Math.sin(phase - 0.6)) * DEG,
-    sHook: (127 + 10 * Math.sin(phase - 1.1)) * DEG,
+    tipUp: 22 * DEG,
+    sHook: 52 * DEG,
     wave: 0,
     ground: 0,
     steady: 1,
     rearward: 1
   };
   for (const [key, value] of Object.entries(shape)) tail[key] = mix(tail[key], value, amount);
-  tail.flexUp = Array.from({length: TAIL_BONES}, (_, bone) => (tail.flexUp?.[bone] ?? 0) * (1 - amount));
-  tail.flexSide = Array.from({length: TAIL_BONES}, (_, bone) => {
-    const along = bone / (TAIL_BONES - 1);
-    const bend = (22 * Math.cos(along * Math.PI) + 10 * Math.sin(phase - along * 3.4)) * DEG;
-    return mix(tail.flexSide?.[bone] ?? 0, -side * bend, amount);
-  });
+  tail.flexUp = Array.from({length: TAIL_BONES}, (_, bone) => mix(tail.flexUp?.[bone] ?? 0, chain.up[bone], amount));
+  tail.flexSide = Array.from({length: TAIL_BONES}, (_, bone) => mix(tail.flexSide?.[bone] ?? 0, chain.side[bone], amount));
+}
+
+// Damped spring chain: base wag accelerations propagate down the tail so the tip lags and whips loosely.
+const tailChains = new WeakMap();
+function tailChain(animal, time, baseAngle, baseAccel) {
+  let state = tailChains.get(animal);
+  if (!state) {
+    const zeros = () => new Array(TAIL_BONES).fill(0);
+    state = {time, side: zeros(), sideVel: zeros(), up: zeros(), upVel: zeros()};
+    tailChains.set(animal, state);
+  }
+  let dt = time - state.time;
+  state.time = time;
+  if (!(dt > 0) || dt > 0.1) dt = 0;
+  const steps = Math.ceil(dt / (1 / 120));
+  const h = steps ? dt / steps : 0;
+  for (let s = 0; s < steps; s++) {
+    for (let b = 0; b < TAIL_BONES; b++) {
+      const along = b / (TAIL_BONES - 1);
+      const k = 95 - 62 * along, c = 9.5 - 6.2 * along;
+      const parent = b ? state.side[b - 1] : 0;
+      const drive = -baseAccel * (0.05 + 0.11 * along);
+      state.sideVel[b] += ((parent * 0.9 - state.side[b]) * k - state.sideVel[b] * c + drive * k * 0.08) * h;
+      state.side[b] = Math.max(-0.5, Math.min(0.5, state.side[b] + state.sideVel[b] * h));
+      const upParent = b ? state.up[b - 1] : 0;
+      const upDrive = 0.42 * Math.abs(baseAccel) * 0.02 * (0.3 + along) + 0.05 * Math.sin(time * 2.4 + b * 0.9);
+      state.upVel[b] += ((upParent * 0.9 + upDrive - state.up[b]) * k - state.upVel[b] * c) * h;
+      state.up[b] = Math.max(-0.4, Math.min(0.4, state.up[b] + state.upVel[b] * h));
+    }
+  }
+  return state;
 }
 
 export function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species, opacity = 1) {

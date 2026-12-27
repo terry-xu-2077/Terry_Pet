@@ -19,7 +19,15 @@ export function createPetMenu({configure, scan, onUnmute}) {
   function syncMute() { mute.setAttribute('aria-checked', String(sfx.isMuted())); }
 
   document.getElementById('menuSettings').onclick = () => { close(); configure(); };
-  document.getElementById('menuScan').onclick = () => { close(); scan(); };
+  const circles = document.getElementById('menuScan');
+  const syncCircles = () => circles.setAttribute('aria-checked', String(localStorage.getItem('terrypet.circleToy') === '1'));
+  circles.onclick = () => {
+    const next = localStorage.getItem('terrypet.circleToy') !== '1';
+    localStorage.setItem('terrypet.circleToy', next ? '1' : '0');
+    syncCircles();
+    scan(next);
+  };
+  syncCircles();
   mute.onclick = () => {
     const muted = sfx.toggleMute();
     syncMute();
@@ -35,6 +43,7 @@ export function createPetMenu({configure, scan, onUnmute}) {
   return {
     open(x, y, bounds) {
       syncMute();
+      syncCircles();
       menu.hidden = false;
       position(x, y, bounds);
     },

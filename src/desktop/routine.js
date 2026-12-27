@@ -1,3 +1,5 @@
+import {clinginess} from '../engine/clingy.js';
+
 const LONELINESS_SECONDS = 48;
 const CURSOR_TIME_NEAR = 11;
 const CURSOR_TIME_PURSUE = 18;
@@ -8,6 +10,9 @@ export function createDesktopRoutine(random = Math.random) {
   let loneliness = 0;
   let mouseInterest = 0;
   let lazy = 0.5;
+  let cling = 0.5;
+  let mouseSpan = 30;
+  let loneSeconds = LONELINESS_SECONDS;
 
   function rest(seconds) {
     activity = 'rest';
@@ -16,15 +21,17 @@ export function createDesktopRoutine(random = Math.random) {
 
   function advance(dt, {nearCursor = false, arrived = false, performing = false} = {}) {
     if (activity === 'mouse') {
-      mouseInterest = Math.max(0, mouseInterest - dt / (nearCursor ? CURSOR_TIME_NEAR : CURSOR_TIME_PURSUE));
+      mouseInterest = Math.max(0, mouseInterest - dt / mouseSpan);
       if (mouseInterest === 0) rest(3);
       return activity;
     }
 
-    loneliness = Math.min(1, loneliness + dt / LONELINESS_SECONDS);
+    loneliness = Math.min(1, loneliness + dt / loneSeconds);
     if (loneliness === 1) {
       loneliness = 0;
       mouseInterest = 1;
+      // Random 10-60s of mouse interest; clingier pets lean towards the long end.
+      mouseSpan = 10 + 50 * Math.min(1, Math.max(0, random() * 0.6 + cling * 0.4 + (cling - 0.5) * 0.3));
       activity = 'mouse';
       return activity;
     }
@@ -48,6 +55,8 @@ export function createDesktopRoutine(random = Math.random) {
 
   function setPersonality(personality) {
     lazy = personality.lazy;
+    cling = clinginess(personality);
+    loneSeconds = LONELINESS_SECONDS * (1.05 - 0.55 * cling);
   }
 
   return {advance, setDown, setPersonality};

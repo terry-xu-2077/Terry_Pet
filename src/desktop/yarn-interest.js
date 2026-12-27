@@ -2,6 +2,7 @@ export function createYarnInterest(random = Math.random) {
   let value = 0;
   let engaged = false;
   let restBeforeRecovery = 0;
+  let lastSpeed = 0;
 
   function recoverAfterSleep(drive) {
     restBeforeRecovery = 0;
@@ -16,16 +17,23 @@ export function createYarnInterest(random = Math.random) {
     restBeforeRecovery = Math.max(0, restBeforeRecovery - dt);
     const rebuilding = canRecover && speed === 0 && !engaged;
     if (seed) value = Math.max(value, 0.64 + 0.26 * drive);
-    if (speed > 0 && !playing) {
-      const gain = (0.10 + Math.min(1.6, speed / 155)) * (0.52 + 0.96 * drive);
+    const accelerating = speed > lastSpeed * 1.002 + 0.01;
+    lastSpeed = speed;
+    if (speed > 0 && !playing && accelerating) {
+      // A ball that is speeding up only gives a small lift in interest.
+      const gain = (0.05 + Math.min(0.5, speed / 400)) * (0.52 + 0.96 * drive);
       value = Math.min(1, value + gain * dt);
+    } else if (speed > 0 && !playing) {
+      // Slowing ball: interest fades with the ball's speed.
+      value = Math.max(0, value - decay * dt * 1.25);
     } else if (rebuilding && restBeforeRecovery === 0) {
       value = Math.min(1, value + (0.030 + 0.039 * drive) * dt);
     } else if (!rebuilding && !approaching) {
       value = Math.max(0, value - decay * dt * (playing && speed > 0 ? 0.53 : 1));
     }
     const start = speed > 0 ? threshold : Math.max(threshold, 0.49 + 0.10 * drive);
-    engaged = engaged ? value > threshold * 0.55 : value >= start;
+    // At half interest or more the pet always keeps going for the toy.
+    engaged = value >= 0.5 || (engaged ? value > threshold * 0.55 : value >= start);
     const expired = wasEngaged && !engaged;
     if (expired) restBeforeRecovery = 6 + 10 * (1 - drive) + 4 * random();
     return {engaged, gained: !wasEngaged && engaged, expired};

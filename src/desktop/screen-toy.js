@@ -20,6 +20,16 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   const interestThreshold = 0.35;
   let interest = createYarnInterest();
   let interested = false;
+  let enabled = globalThis.localStorage?.getItem('terrypet.circleToy') === '1';
+
+  function setEnabled(value) {
+    enabled = Boolean(value);
+    if (enabled) queued = true;
+    else {
+      queued = false;
+      clear();
+    }
+  }
 
   async function flush() {
     painting = true;
@@ -86,7 +96,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   }
 
   function advance(dt, actor, {allow, automatic, active, time, scale, duck, screen}) {
-    if (!active) {
+    if (!active || !enabled) {
       clear();
       return {};
     }
@@ -209,5 +219,5 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     }
   }
 
-  return {advance, request, clear, get interest() { return prop?.phase === 'rolling' && interested ? interest.value : 0; }};
+  return {advance, request, setEnabled, clear, get interest() { return prop?.phase === 'rolling' && interested ? interest.value : 0; }};
 }

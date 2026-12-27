@@ -80,10 +80,10 @@ function render() {
     ctx.restore();
     const shade = ctx.createRadialGradient(-radius * 0.42, -radius * 0.45, radius * 0.12,
       radius * 0.16, radius * 0.20, radius * 1.30);
-    shade.addColorStop(0, 'rgba(255,249,234,0.47)');
-    shade.addColorStop(0.47, 'rgba(255,249,234,0.03)');
-    shade.addColorStop(0.77, 'rgba(36,27,34,0.31)');
-    shade.addColorStop(1, 'rgba(28,22,27,0.72)');
+    shade.addColorStop(0, 'rgba(255,249,234,0.10)');
+    shade.addColorStop(0.5, 'rgba(255,249,234,0.0)');
+    shade.addColorStop(0.8, 'rgba(36,27,34,0.14)');
+    shade.addColorStop(1, 'rgba(28,22,27,0.38)');
     ctx.fillStyle = shade;
     ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
     ctx.lineWidth = Math.max(1.1, radius * 0.12);

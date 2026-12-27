@@ -1,3 +1,4 @@
+import {clinginess} from '../../engine/clingy.js';
 import { updateDynamics, applyDynamics } from './dynamics.js';
 import { steer } from '../../engine/motion.js';
 import { ballTravel, hitBall } from '../../toys/ball.js';
@@ -416,8 +417,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
         cat.pounceArmed = false;
         const hasRunUp = !world.requirePounceRunUp || (cat.clip === 'run' && cat.speed > 85 * scale);
         if (hasRunUp && dist <= 320 * scale && abs(yawToBall) < 55 * DEG && simTime >= cat.pounceCooldown) {
-          cat.pounceCooldown = simTime + 2.6 + random() * 2.8;
-          if (random() < 0.30 + personality.playful * 0.34) {
+          const eager = playingBall && cat.ballInterest >= 0.7 ? 0.25 + 0.3 * clinginess(personality) : 0;
+          cat.pounceCooldown = simTime + (2.6 + random() * 2.8) * (1 - 0.5 * eager / 0.55);
+          if (random() < 0.30 + personality.playful * 0.34 + eager) {
             cat.pounce = {dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false};
             cat.following = false;
             cat.speed = 0;

@@ -1,3 +1,4 @@
+import {clinginess} from '../../engine/clingy.js';
 import {createPlayer} from '../../engine/runtime.js';
 import {steer} from '../../engine/motion.js';
 import {DEG, clamp, follow, frac, mix, smoothstep, wrapAngle, bump, win} from '../../engine/math.js';
@@ -309,8 +310,9 @@ export function createDuckBehavior(animal, world, random = Math.random) {
                  && dist > 95 * scale && dist < 230 * scale && flightRunUp >= 0.10 &&
                  simTime >= nextFlight && Math.hypot(toy.vx, toy.vy) < 380 * scale) {
         // Consume even a skipped chance so the next frame cannot retry it.
-        nextFlight = simTime + 2.8;
-        const fly = flyOnNextChance;
+        const eager = actor.ballInterest >= 0.7;
+        nextFlight = simTime + (eager ? 1.2 : 2.8);
+        const fly = eager ? random() < 0.6 + 0.35 * clinginess(traits) : flyOnNextChance;
         flyOnNextChance = !flyOnNextChance;
         if (fly) {
           takeOff();

@@ -1,3 +1,4 @@
+import {clinginess} from '../engine/clingy.js';
 import {animals} from '../animals/catalog.js';
 import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
@@ -38,7 +39,7 @@ const slot = Number(label.replace('pet-slot-', '')) || 0;
 const primary = slot === 0;
 const petMenu = createPetMenu({
   configure: () => invoke('open_settings').catch(console.error),
-  scan: () => screenToy.request(),
+  scan: enabled => screenToy.setEnabled(enabled),
   onUnmute: playVoice
 });
 let roster = readRoster();
@@ -422,7 +423,8 @@ function advance(dt) {
   }
   const drive = world.petPersonality.ballDrive;
   const threshold = world.petPersonality.ballThreshold;
-  const yarnNearby = Math.hypot(toy.x - actor.x, toy.y - actor.y) <= yarnNoticeRadius(drive) * world.scale;
+  const keenness = yarnInterest.value >= 0.5 ? 2 + clinginess(world.petPersonality) : 1;
+  const yarnNearby = Math.hypot(toy.x - actor.x, toy.y - actor.y) <= yarnNoticeRadius(drive) * keenness * world.scale;
   const playingYarn = playJob?.free_play && playJob.slot === slot;
   const interest = yarnInterest.advance(dt, yarnNearby && !yarnHeld ? speed : 0, threshold, drive, {
     decay: world.petPersonality.ballDecay,
