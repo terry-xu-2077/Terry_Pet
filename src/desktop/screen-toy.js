@@ -1,5 +1,4 @@
 import {clamp, wrapAngle} from '../engine/math.js';
-import {createYarnInterest} from './yarn-interest.js';
 
 const MIN_RADIUS = 9;
 const maxRadius = duck => duck ? 19 : 22;
@@ -18,7 +17,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   let painting = false;
   let shown = false;
   const interestThreshold = 0.35;
-  let interest = createYarnInterest();
+  let interestValue = 0;
   let interested = false;
   let enabled = globalThis.localStorage?.getItem('terrypet.circleToy') === '1';
 
@@ -58,6 +57,8 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
 
   function clear() {
     prop = null;
+    interestValue = 0;
+    interested = false;
     if (shown) updateWindow(null);
     shown = false;
     lastVisual = undefined;
@@ -84,7 +85,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
       const health = 3 + Math.round(size * 4);
       prop = {...circle, screen, health, maxHealth: health, expires: time + 10 + 50 * random(),
         phase: 'approach', elapsed: 0, vx: 0, vy: 0, height: 0, angle: 0};
-      interest = createYarnInterest();
+      interestValue = 0;
       interested = false;
       ignored = [circle.x, circle.y, circle.radius + 15 * scale];
     }).catch(error => {
@@ -176,7 +177,10 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
         prop.liftSpeed -= 320 * scale * dt;
       }
       const speed = Math.hypot(prop.vx, prop.vy) / scale;
-      interested = interest.advance(dt, speed, interestThreshold).engaged;
+      // A moving prop builds interest; once friction slows it below a roll, interest fades.
+      const rate = speed > 40 ? 0.55 + Math.min(1, speed / 260) : -0.5;
+      interestValue = clamp(interestValue + rate * dt, 0, 1);
+      interested = interested ? interestValue > interestThreshold * 0.6 : interestValue >= interestThreshold;
       if (allow && prop.elapsed >= 0.62 && interested && speed < 165 &&
           prop.height < 2 * scale) {
         const guide = aim();
@@ -219,5 +223,5 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     }
   }
 
-  return {advance, request, setEnabled, clear, get interest() { return prop?.phase === 'rolling' && interested ? interest.value : 0; }};
+  return {advance, request, setEnabled, clear, get interest() { return prop?.phase === 'rolling' && interested ? interestValue : 0; }};
 }

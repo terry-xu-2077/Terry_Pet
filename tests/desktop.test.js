@@ -12,7 +12,7 @@ import {userFacingYaw} from '../src/playground/pet-grab.js';
 import {createScreenToy, screenToyCracks} from '../src/desktop/screen-toy.js';
 import {createPetNap, yarnTouchesPet} from '../src/playground/nap.js';
 import {chooseInterestPoint} from '../src/playground/curiosity.js';
-import {carriedBallScale, createYarnPlay, moveYarnPounce, yarnChaseGuide, yarnInMouth, yarnPursuit} from '../src/toys/yarn-play.js';
+import {carriedBallScale, createYarnPlay, moveYarnPounce, yarnChaseGuide, yarnInMouth, yarnNoticeRadius, yarnPursuit} from '../src/toys/yarn-play.js';
 import {animals} from '../src/animals/catalog.js';
 import {DEG, dot3, follow, smoothstep, sub3} from '../src/engine/math.js';
 import {coversInput, crossesInput, desktopInputZone, routeAroundInput} from '../src/desktop/input-avoidance.js';
@@ -47,9 +47,24 @@ test('Loneliness starts a cursor visit and spent interest ends it', () => {
   const routine = createDesktopRoutine(() => 0);
   assert.notEqual(routine.advance(47), 'mouse');
   assert.equal(routine.advance(1), 'mouse');
-  assert.equal(routine.advance(10, {nearCursor: true}), 'mouse');
-  assert.equal(routine.advance(2, {nearCursor: true}), 'rest');
+  // Default 0.5 clinginess with random()=0 gives a 20s cursor-interest span regardless of proximity.
+  assert.equal(routine.advance(19, {nearCursor: true}), 'mouse');
+  assert.equal(routine.advance(1.5, {nearCursor: true}), 'rest');
   assert.equal(routine.advance(3), 'wander');
+});
+
+test('Clingier personalities get lonely sooner and keep cursor interest longer', () => {
+  const aloof = createDesktopRoutine(() => 0.5);
+  aloof.setPersonality({clingy: 0.2, lazy: 0.5});
+  const clingy = createDesktopRoutine(() => 0.5);
+  clingy.setPersonality({clingy: 0.9, lazy: 0.5});
+  // Loneliness windows: aloof 45.12s, clingy 26.64s. Interest spans at random()=0.5: 24.5s vs 49s.
+  let aloofLone = 0, clingyLone = 0;
+  while (aloof.advance(1) !== 'mouse') aloofLone++;
+  while (clingy.advance(1) !== 'mouse') clingyLone++;
+  assert.ok(clingyLone < aloofLone);
+  assert.equal(clingy.advance(30, {nearCursor: true}), 'mouse');
+  assert.equal(aloof.advance(30, {nearCursor: true}), 'rest');
 });
 
 test('Putting the pet down cancels a cursor visit and starts a fresh alone period', () => {
@@ -122,20 +137,28 @@ test('Desktop idle actions only cycle through gestures that make sense during re
   }
 });
 
-test('Yarn interest fades continuously and exits at the lower threshold', () => {
+test('Yarn interest gains on acceleration, fades as the ball slows and holds at half interest', () => {
   const interest = createYarnInterest();
   assert.equal(interest.advance(0.25, 3, 0.25).gained, false);
   assert.ok(interest.value > 0);
   assert.equal(interest.advance(0.5, 270, 0.25).gained, true);
   const gained = interest.value;
-  assert.equal(interest.advance(5, 0, 0.25).engaged, true);
-  assert.ok(interest.value > 0 && interest.value < gained);
-  const fading = interest.value;
-  assert.equal(interest.advance(0.1, 3, 0.25).engaged, true);
-  assert.ok(interest.value > fading);
-  assert.equal(interest.advance(2.7, 0, 0.25).expired, true);
-  assert.ok(interest.value > 0 && interest.value < 0.25 * 0.55);
+  // Below 0.5 the pet stays engaged on a still ball until value drains past threshold * 0.55.
+  assert.equal(interest.advance(0.2, 0, 0.25).engaged, true);
+  assert.ok(interest.value < gained);
+  let last;
+  for (let i = 0; i < 50 && !last?.expired; i++) last = interest.advance(0.1, 0, 0.25);
+  assert.equal(last.engaged, false);
+  assert.ok(interest.value > 0 && interest.value <= 0.25 * 0.55);
   assert.equal(interest.advance(0.01, 0, 0.25).expired, false);
+
+  // At 0.5 or above the pet always stays engaged, even when the ball decelerates.
+  interest.advance(0.1, 0, 0.25, 0.5, {seed: true});
+  assert.ok(interest.value >= 0.5);
+  const seeded = interest.value;
+  assert.equal(interest.advance(0.1, 300, 0.25).engaged, true);
+  assert.equal(interest.advance(0.5, 100, 0.25).engaged, true);
+  assert.ok(interest.value < seeded);
 });
 
 test('Cats and ducks can initiate play with a still ball after idle recovery or a nap', () => {
@@ -245,12 +268,17 @@ test('Typing tail follows elapsed time rather than the key cadence', () => {
   const period = 1 / 0.81;
   const a = tip(0.25 * period), b = tip(0.75 * period);
   assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 8);
-  const centerline = cat.solve(desktopTypingPose(cat, 0, 1, 0)).tail;
-  const turns = centerline.slice(2).map((c, i) => {
-    const [a, b] = centerline.slice(i, i + 2);
-    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
-  });
+  const turnsAt = time => {
+    const centerline = cat.solve(desktopTypingPose(cat, 0, 1, time)).tail;
+    return centerline.slice(2).map((c, i) => {
+      const [a, b] = centerline.slice(i, i + 2);
+      return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    });
+  };
+  // The spring-driven tail keeps an S bend as it whips (quarter period ~0.3s peaks the lag).
+  const turns = turnsAt(0.3);
   assert.ok(turns.some(turn => turn > 5) && turns.some(turn => turn < -5));
+  assert.notDeepEqual(turnsAt(0), turns);
   const start = desktopTypingPose(cat, 0.6, 1, 0).tail;
   const loop = desktopTypingPose(cat, 0.6, 1, period).tail;
   assert.ok(Math.abs(start.side - loop.side) < 1e-6);
@@ -410,7 +438,7 @@ test('A sampled round prop keeps its texture and outlasts lost interest until it
     options.time += dt;
     return toy.advance(dt, actor, {...options,allow});
   };
-  toy.request();
+  toy.setEnabled(true);
   step(0.01);
   await Promise.resolve();
   assert.ok(step(0.06).target.x > actor.x);
@@ -449,7 +477,7 @@ test('A small screen prop breaks from repeated strikes before its lifetime ends'
   const actor = {x:120,y:100,speed:0,yaw:Math.PI / 2};
   const options = {allow:true,active:true,automatic:false,time:0,scale:1,duck:false,
     screen:{left:0,top:0,right:800,bottom:500}};
-  toy.request();
+  toy.setEnabled(true);
   toy.advance(0.01, actor, options);
   await Promise.resolve();
   for (let i = 0; i < 155; i++) {
@@ -464,6 +492,31 @@ test('A small screen prop breaks from repeated strikes before its lifetime ends'
   assert.ok(frames.some(frame => frame?.health === 0 && frame.break_progress > 0.1));
   assert.equal(frames.at(-1), null);
   assert.ok(options.time < 10);
+});
+
+test('Screen circle toy waits for the toggle and stops scanning once switched off', async () => {
+  const calls = [];
+  const toy = createScreenToy(async (name) => {
+    calls.push(name);
+    if (name === 'find_screen_circle') return {x:156,y:100,radius:9,texture:[]};
+    return true;
+  }, () => {}, () => 0);
+  const actor = {x:120,y:100,speed:0,yaw:Math.PI/2};
+  const options = {allow:true,active:true,automatic:true,time:0,scale:1,duck:false,
+    screen:{left:0,top:0,right:800,bottom:500}};
+  toy.advance(0.1, actor, options);
+  await Promise.resolve();
+  assert.ok(!calls.includes('find_screen_circle'));
+  toy.setEnabled(true);
+  toy.advance(0.1, actor, options);
+  await Promise.resolve();
+  assert.ok(calls.includes('find_screen_circle'));
+  const count = calls.filter(name => name === 'find_screen_circle').length;
+  toy.setEnabled(false);
+  options.time += 20;
+  toy.advance(0.1, actor, options);
+  await Promise.resolve();
+  assert.equal(calls.filter(name => name === 'find_screen_circle').length, count);
 });
 
 test('Screen props show the first crack at half health or below', () => {
@@ -564,9 +617,11 @@ test('A cat strike attracts a duck to the same yarn ball and hands the next turn
   assert.equal(play.advance(0.01, {...world, invited:'solo'}).job.phase, 'swat');
   const hit = play.advance(0.33, world);
   assert.equal(hit.job.struck, cat.slot);
+  // Like main.js: seeded play engagement plus nearby ball sets want_yarn.
   const interest = createYarnInterest();
-  interest.advance(0.58, Math.hypot(toy.vx, toy.vy), 0.4, 0.7);
-  duck.want_yarn = interest.value > 0.4;
+  const engaged = interest.advance(0.05, Math.hypot(toy.vx, toy.vy), 0.4, 0.7, {seed: true, playing: true}).engaged;
+  const nearby = Math.hypot(toy.x - duck.x, toy.y - duck.y) <= yarnNoticeRadius(0.7);
+  duck.want_yarn = engaged && nearby;
   const chase = yarnChaseGuide(duck, toy, duck.slot, duck.scale);
   assert.ok(duck.want_yarn && chase.target);
   assert.equal(chase.face, toy);
