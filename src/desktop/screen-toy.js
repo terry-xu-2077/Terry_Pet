@@ -11,6 +11,7 @@ export function screenToyCracks(health, maximum) {
 export function createScreenToy(invoke, onStatus, random = Math.random) {
   let prop, ignored, queued = false, scanning = false;
   let nextScan = 11;
+  let scanGeneration = 0;
   let lastUpdate;
   let lastVisual;
   let pendingFrame;
@@ -21,9 +22,9 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   let interested = false;
   let enabled = globalThis.localStorage?.getItem('terrypet.circleToy') === '1';
 
-  function setEnabled(value) {
+  function setEnabled(value, scanNow = true) {
     enabled = Boolean(value);
-    if (enabled) queued = true;
+    if (enabled) queued = scanNow;
     else {
       queued = false;
       clear();
@@ -56,6 +57,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   }
 
   function clear() {
+    if (scanning) scanGeneration++;
     prop = null;
     interestValue = 0;
     interested = false;
@@ -69,14 +71,16 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   }
 
   function scan(actor, time, duck, scale, screen) {
+    const generation = scanGeneration;
     const manual = queued;
     queued = false;
     scanning = true;
     nextScan = time + 15;
-    void invoke('find_screen_circle', {request: {
+    void Promise.resolve(invoke('find_screen_circle', {request: {
       x: actor.x, y: actor.y, scale, maxRadius: maxRadius(duck) * scale,
       preferred: manual, ignored: manual ? null : ignored ?? null
-    }}).then(circle => {
+    }})).then(circle => {
+      if (generation !== scanGeneration) return;
       if (!circle) {
         if (manual) onStatus('附近没找到能拍动的圆形');
         return;

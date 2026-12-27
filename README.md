@@ -8,6 +8,8 @@
 
 在 PowerShell 7 运行 `./start-desktop.ps1`。首次构建需要 Node.js、项目 npm 依赖、Rust MSVC 工具链和 WebView2。宠物会自己散步、休息和玩毛线球，独处久了会主动来找鼠标。光标变成抓手时，按住左键可拎起宠物，松手后它会在落地处附近自由活动。右键宠物可更换造型、配饰和性格。任务栏通知区域中的 TerryPet 图标提供暂停、隐藏和退出操作。
 
+桌面宠物、毛线球和圆形玩具默认共用一个透明 WebView。需要对比旧版多窗口模式时，在启动前设置 `$env:TERRYPET_SINGLE_WEBVIEW = '0'`。
+
 ## 网页预览与球场
 
 双击根目录的 [index.html](index.html) 即可离线检查。游乐场和动作工坊共用左上角的宠物选择器。点击当前宠物头像可以切换暹罗猫、英短蓝猫、美短银虎斑、布偶猫、田园橘白、奶牛猫、金黄虎斑、狸花猫和小黄鸭。切换猫咪时保留动作进度，切换物种时保留位置和朝向。打开设置中的「显示骨骼」后，绿色标记表示脚掌接近地面，橙色表示脚掌抬起。
@@ -25,6 +27,7 @@ npm.ps1 ci --ignore-scripts
 node scripts/build.mjs
 node --test tests/runtime.test.js
 node tests/browser.mjs
+node tests/desktop-overlay.mjs
 ```
 
 - 开发时可运行 `node --watch-path=src scripts/build.mjs`，保存后刷新根目录的 HTML。也可通过本地静态服务器加载 `src/app/index.html` 直接调试 ES 模块。

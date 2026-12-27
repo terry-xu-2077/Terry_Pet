@@ -519,6 +519,20 @@ test('Screen circle toy waits for the toggle and stops scanning once switched of
   assert.equal(calls.filter(name => name === 'find_screen_circle').length, count);
 });
 
+test('A pending screen scan cannot restore a discarded toy after resuming', async () => {
+  let finishScan;
+  const toy = createScreenToy(() => new Promise(resolve => { finishScan = resolve; }), () => {});
+  const actor = {x: 120, y: 100, speed: 0, yaw: Math.PI / 2};
+  const options = {allow: true, active: true, automatic: false, time: 0, scale: 1, duck: false,
+    screen: {left: 0, top: 0, right: 800, bottom: 500}};
+  toy.setEnabled(true);
+  toy.advance(0.1, actor, options);
+  toy.clear();
+  finishScan({x: 156, y: 100, radius: 9});
+  await Promise.resolve();
+  assert.deepEqual(toy.advance(0.1, actor, options), {});
+});
+
 test('Screen props show the first crack at half health or below', () => {
   assert.equal(screenToyCracks(4, 7), 0);
   assert.equal(screenToyCracks(3, 7), 1);

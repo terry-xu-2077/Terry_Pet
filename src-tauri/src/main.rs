@@ -9,6 +9,7 @@ use std::sync::{
     Mutex,
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
+use std::time::{Duration, Instant};
 use tauri::{
     Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
@@ -29,6 +30,8 @@ struct DesktopState {
     screen_scan_busy: AtomicBool,
     settings_open: Mutex<()>,
     selected_slot: AtomicUsize,
+    single_webview: bool,
+    overlay_layout: Mutex<Option<OverlayLayout>>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -156,7 +159,7 @@ impl GrabArea {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Display {
     left: i32,
@@ -497,6 +500,31 @@ fn dismiss_menu(_: bool) -> bool {
     false
 }
 
+fn desktop_displays(window: &WebviewWindow) -> Result<Vec<Display>, String> {
+    let displays = window
+        .available_monitors()
+        .map_err(|err| err.to_string())?
+        .into_iter()
+        .map(|monitor| {
+            let origin = monitor.position();
+            let size = monitor.size();
+            let work = monitor.work_area();
+            Display {
+                left: origin.x,
+                top: origin.y,
+                right: origin.x + size.width as i32,
+                bottom: origin.y + size.height as i32,
+                work_left: work.position.x,
+                work_top: work.position.y,
+                work_right: work.position.x + work.size.width as i32,
+                work_bottom: work.position.y + work.size.height as i32,
+                scale: monitor.scale_factor(),
+            }
+        })
+        .collect();
+    Ok(displays)
+}
+
 #[tauri::command]
 fn desktop_frame(
     window: WebviewWindow,
@@ -630,27 +658,7 @@ fn desktop_frame(
         }
     }
 
-    let displays = window
-        .available_monitors()
-        .map_err(|err| err.to_string())?
-        .into_iter()
-        .map(|monitor| {
-            let origin = monitor.position();
-            let size = monitor.size();
-            let work = monitor.work_area();
-            Display {
-                left: origin.x,
-                top: origin.y,
-                right: origin.x + size.width as i32,
-                bottom: origin.y + size.height as i32,
-                work_left: work.position.x,
-                work_top: work.position.y,
-                work_right: work.position.x + work.size.width as i32,
-                work_bottom: work.position.y + work.size.height as i32,
-                scale: monitor.scale_factor(),
-            }
-        })
-        .collect();
+    let displays = desktop_displays(&window)?;
     let typing_active = typing::active();
     Ok(DesktopFrame {
         ready: state.ready.load(Ordering::Relaxed),
@@ -695,6 +703,209 @@ fn desktop_frame(
     })
 }
 
+#[derive(Deserialize)]
+struct OverlayPet {
+    slot: usize,
+    grab: Option<GrabArea>,
+    context: Option<GrabArea>,
+    point: Option<PetPoint>,
+}
+
+#[derive(Serialize)]
+struct OverlayFrame {
+    #[serde(flatten)]
+    frame: DesktopFrame,
+    overlay: WindowBounds,
+    over_yarn: bool,
+}
+
+#[tauri::command]
+fn render_mode(state: State<'_, DesktopState>) -> &'static str {
+    if state.single_webview {
+        "single"
+    } else {
+        "legacy"
+    }
+}
+
+struct OverlayLayout {
+    client: WindowBounds,
+    displays: Vec<Display>,
+    sampled_at: Instant,
+}
+
+fn overlay_layout(
+    window: &WebviewWindow,
+    state: &DesktopState,
+) -> Result<(WindowBounds, Vec<Display>), String> {
+    let mut cached = state.overlay_layout.lock().map_err(|err| err.to_string())?;
+    if let Some(layout) = cached.as_ref() {
+        if layout.sampled_at.elapsed() < Duration::from_secs(1) {
+            return Ok((layout.client, layout.displays.clone()));
+        }
+    }
+    let displays = desktop_displays(window)?;
+    let Some(first) = displays.first() else {
+        return cached
+            .as_ref()
+            .map(|layout| (layout.client, layout.displays.clone()))
+            .ok_or_else(|| "No displays available".to_string());
+    };
+    let overlay = displays.iter().skip(1).fold(
+        WindowBounds {
+            left: first.left,
+            top: first.top,
+            right: first.right,
+            bottom: first.bottom,
+        },
+        |bounds, d| WindowBounds {
+            left: bounds.left.min(d.left),
+            top: bounds.top.min(d.top),
+            right: bounds.right.max(d.right),
+            bottom: bounds.bottom.max(d.bottom),
+        },
+    );
+    let outer = window.outer_position().map_err(|err| err.to_string())?;
+    let size = window.outer_size().map_err(|err| err.to_string())?;
+    if outer.x != overlay.left
+        || outer.y != overlay.top
+        || size.width as i32 != overlay.right - overlay.left
+        || size.height as i32 != overlay.bottom - overlay.top
+    {
+        window
+            .set_position(PhysicalPosition::new(overlay.left, overlay.top))
+            .and_then(|_| {
+                window.set_size(PhysicalSize::new(
+                    (overlay.right - overlay.left) as u32,
+                    (overlay.bottom - overlay.top) as u32,
+                ))
+            })
+            .map_err(|err| err.to_string())?;
+    }
+    // Read the actual client origin in case Windows adjusts the window during a DPI change.
+    let position = window.inner_position().map_err(|err| err.to_string())?;
+    let size = window.inner_size().map_err(|err| err.to_string())?;
+    let bounds = WindowBounds {
+        left: position.x,
+        top: position.y,
+        right: position.x + size.width as i32,
+        bottom: position.y + size.height as i32,
+    };
+    *cached = Some(OverlayLayout {
+        client: bounds,
+        displays: displays.clone(),
+        sampled_at: Instant::now(),
+    });
+    Ok((bounds, displays))
+}
+
+/// One call per animation frame for the single-webview overlay: keeps the overlay covering the
+/// whole virtual desktop, toggles click-through from every hit area and returns the shared input.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn overlay_frame(
+    window: WebviewWindow,
+    state: State<'_, DesktopState>,
+    pets: Vec<OverlayPet>,
+    yarn: Option<YarnFrame>,
+    yarn_area: Option<GrabArea>,
+    menu_bounds: Option<WindowBounds>,
+    dragging: Option<bool>,
+    sample_foreground: Option<bool>,
+) -> Result<OverlayFrame, String> {
+    if !state.single_webview || window.label() != "pet" {
+        return Err("Invalid overlay window".into());
+    }
+    let (overlay, displays) = overlay_layout(&window, &state)?;
+    let cursor = window.cursor_position().map_err(|err| err.to_string())?;
+    let paused = state.paused.load(Ordering::Relaxed);
+    let visible = window.is_visible().map_err(|err| err.to_string())?;
+    let live = visible && !paused;
+    let grabbable = live
+        && pets
+            .iter()
+            .any(|pet| pet.grab.as_ref().is_some_and(|area| area.contains(cursor)));
+    let configurable = visible
+        && pets.iter().any(|pet| {
+            pet.context
+                .as_ref()
+                .is_some_and(|area| area.contains(cursor))
+        });
+    let over_yarn = live && yarn_area.is_some_and(|area| area.contains(cursor));
+    let over_menu = visible
+        && menu_bounds.as_ref().is_some_and(|bounds| {
+            cursor.x >= bounds.left as f64
+                && cursor.x < bounds.right as f64
+                && cursor.y >= bounds.top as f64
+                && cursor.y < bounds.bottom as f64
+        });
+    let accepts_mouse =
+        grabbable || configurable || over_yarn || over_menu || (live && dragging.unwrap_or(false));
+    {
+        let mut mouse = state.mouse_windows.lock().map_err(|err| err.to_string())?;
+        let previous = mouse.entry(window.label().to_owned()).or_default();
+        if accepts_mouse != *previous {
+            window
+                .set_ignore_cursor_events(!accepts_mouse)
+                .map_err(|err| err.to_string())?;
+            *previous = accepts_mouse;
+        }
+    }
+    {
+        let mut known = state.peers.lock().map_err(|err| err.to_string())?;
+        known.clear();
+        known.extend(
+            pets.iter()
+                .filter_map(|pet| pet.point.map(|point| (format!("slot-{}", pet.slot), point))),
+        );
+    }
+    if let Some(yarn) = yarn {
+        *state.yarn_motion.lock().map_err(|err| err.to_string())? = Some(yarn);
+    }
+    let typing_active = typing::active();
+    let sample = sample_foreground.unwrap_or(false);
+    Ok(OverlayFrame {
+        frame: DesktopFrame {
+            ready: state.ready.load(Ordering::Relaxed),
+            cursor_x: cursor.x,
+            cursor_y: cursor.y,
+            displays,
+            paused,
+            visible,
+            grabbable,
+            configurable,
+            dismiss_menu: menu_bounds.is_some() && dismiss_menu(over_menu),
+            yarn_events: Vec::new(),
+            peers: Vec::new(),
+            typing_rate: typing::rate(),
+            typing_active,
+            mouse_click: typing::mouse_click(),
+            yarn_motion: None,
+            foreground_bounds: if sample { foreground_bounds() } else { None },
+            text_input: if sample && typing_active {
+                let focus = typing::text_input();
+                let caret = focus.and_then(|field| field.caret).or_else(|| {
+                    let caret = typing_caret()?;
+                    let region = focus
+                        .and_then(|field| field.bounds)
+                        .or_else(foreground_bounds)?;
+                    (caret.x >= region.left
+                        && caret.x < region.right
+                        && caret.y >= region.top
+                        && caret.y < region.bottom)
+                        .then_some(caret)
+                });
+                let bounds = focus.and_then(|field| field.bounds);
+                (bounds.is_some() || caret.is_some()).then_some(typing::TextInput { bounds, caret })
+            } else {
+                None
+            },
+            music_playing: media::playing(),
+        },
+        overlay,
+        over_yarn,
+    })
+}
 #[tauri::command]
 fn yarn_pointer(
     window: WebviewWindow,
@@ -736,8 +947,12 @@ fn show_pet(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn open_settings(window: WebviewWindow) -> Result<(), String> {
-    show_settings(window.app_handle(), slot(window.label())).map_err(|err| err.to_string())
+async fn open_settings(window: WebviewWindow, slot: Option<usize>) -> Result<(), String> {
+    show_settings(
+        window.app_handle(),
+        slot.unwrap_or_else(|| self::slot(window.label())),
+    )
+    .map_err(|err| err.to_string())
 }
 
 fn slot(label: &str) -> usize {
@@ -779,6 +994,9 @@ fn settings_target(state: State<'_, DesktopState>) -> usize {
 
 #[tauri::command]
 async fn sync_pets(window: WebviewWindow, count: usize) -> Result<(), String> {
+    if window.app_handle().state::<DesktopState>().single_webview {
+        return Ok(());
+    }
     let app = window.app_handle();
     let sync = || -> tauri::Result<()> {
         for i in 1..6 {
@@ -946,8 +1164,11 @@ fn place_yarn(
 }
 
 fn set_desktop_visible(pet: &WebviewWindow, visible: bool) -> tauri::Result<()> {
-    let yarn = pet
-        .app_handle()
+    let app = pet.app_handle();
+    if app.state::<DesktopState>().single_webview {
+        return if visible { pet.show() } else { pet.hide() };
+    }
+    let yarn = app
         .get_webview_window("yarn")
         .ok_or(tauri::Error::WebviewNotFound)?;
     if visible {
@@ -988,9 +1209,15 @@ fn set_desktop_visible(pet: &WebviewWindow, visible: bool) -> tauri::Result<()> 
 
 fn main() {
     tauri::Builder::default()
-        .manage(DesktopState::default())
+        .manage(DesktopState {
+            single_webview: std::env::var_os("TERRYPET_SINGLE_WEBVIEW")
+                .is_none_or(|value| value != "0"),
+            ..DesktopState::default()
+        })
         .invoke_handler(tauri::generate_handler![
             desktop_frame,
+            overlay_frame,
+            render_mode,
             find_screen_circle,
             paint_screen_prop,
             yarn_pointer,
@@ -1005,12 +1232,20 @@ fn main() {
             let window = app.get_webview_window("pet").expect("pet window");
             window.set_ignore_cursor_events(true)?;
             typing::install(&window)?;
-            app.get_webview_window("yarn")
-                .expect("yarn window")
-                .set_ignore_cursor_events(true)?;
-            app.get_webview_window("screen-prop")
-                .expect("screen prop window")
-                .set_ignore_cursor_events(true)?;
+            if !app.state::<DesktopState>().single_webview {
+                for label in ["yarn", "screen-prop"] {
+                    let config = app
+                        .config()
+                        .app
+                        .windows
+                        .iter()
+                        .find(|config| config.label == label)
+                        .expect("legacy desktop window config");
+                    WebviewWindowBuilder::from_config(app, config)?
+                        .build()?
+                        .set_ignore_cursor_events(true)?;
+                }
+            }
 
             let pause = MenuItem::with_id(app, "pause", "暂停宠物", true, None::<&str>)?;
             let visibility = MenuItem::with_id(app, "visibility", "隐藏宠物", true, None::<&str>)?;

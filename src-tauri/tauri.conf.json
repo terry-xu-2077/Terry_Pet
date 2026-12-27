@@ -24,6 +24,7 @@
       },
       {
         "label": "yarn",
+        "create": false,
         "title": "TerryPet 毛线球",
         "url": "yarn.html",
         "width": 60,
@@ -40,6 +41,7 @@
       },
       {
         "label": "screen-prop",
+        "create": false,
         "title": "TerryPet 桌面玩具",
         "url": "yarn.html",
         "width": 220,

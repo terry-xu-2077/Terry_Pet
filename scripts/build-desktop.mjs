@@ -22,7 +22,7 @@ await Promise.all([
   writeFile(new URL('settings.html', output), settings.replace('<!-- catalog -->', () => desktopCatalog)),
   build({
     absWorkingDir: fileURLToPath(root),
-    entryPoints: {pet: 'src/desktop/main.js', yarn: 'src/desktop/yarn.js', settings: 'src/desktop/settings.js'},
+    entryPoints: {pet: 'src/desktop/main.js', overlay: 'src/desktop/overlay.js', boot: 'src/desktop/boot.js', yarn: 'src/desktop/yarn.js', settings: 'src/desktop/settings.js'},
     bundle: true,
     format: 'iife',
     target: 'es2022',
