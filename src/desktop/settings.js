@@ -2,6 +2,7 @@ import {createOnboarding, saveProfile} from '../lan/onboarding.js';
 import {animals} from '../animals/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {DEG} from '../engine/math.js';
+import {desktopTraits} from './traits.js';
 import {profileKey, readDesktopProfile, readRoster, writeRoster} from './profile.js';
 
 const {invoke} = window.__TAURI__.core;
@@ -36,7 +37,12 @@ moveAction('randomizePetBtn', actions, '随机搭配');
 moveAction('submitProfileBtn', actions, '保存并返回', 'teal-save-btn');
 arrangeCard(modal.querySelector('.pet-select-card'));
 arrangeCard(accessories, 'clearOutfitBtn', '卸下全部配饰');
-arrangeCard(traits, 'resetTraitsBtn', '恢复默认性格');
+traits.setAttribute('aria-label', '性格与能力');
+arrangeCard(traits, 'resetTraitsBtn', '恢复默认');
+const traitBalance = document.createElement('output');
+traitBalance.id = 'desktopTraitBalance';
+traitBalance.setAttribute('aria-live', 'polite');
+traits.querySelector('.card-ribbon').insertBefore(traitBalance, document.getElementById('resetTraitsBtn'));
 header.replaceChildren(rosterControls, ownerField, title);
 preview.classList.add('studio-card');
 const previewTools = document.getElementById('desktopPreviewTools').content.firstElementChild.cloneNode(true);
@@ -71,6 +77,7 @@ const studio = createOnboarding(() => {
   invoke('close_settings').catch(console.error);
 }, undefined, {
   randomAccessoryColors: true,
+  traitBudget: desktopTraits,
   onAppearanceChange(animal, decoration) {
     drawPortrait(portraits.get(selected), animal, decoration);
     updatePortraitName(portraits.get(selected), petName.value.trim() || animal.label);

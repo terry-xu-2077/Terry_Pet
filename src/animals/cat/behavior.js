@@ -1,3 +1,4 @@
+import {advanceRunFatigue, ballIsApproaching, ballReactionDelay} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
 import { updateDynamics, applyDynamics } from './dynamics.js';
 import { steer } from '../../engine/motion.js';
@@ -49,7 +50,8 @@ export function createCatBehavior(animal, world, random = Math.random) {
     twitchTimer: 0, nextTwitch: 4.2, twitchSide: 1,
     petCharge: 0, petLean: 0, petWasSitting: false,
     quirkTried: false, quirkCooldown: 0, nextSitQuirk: 8,
-    nextBallHit: 0, pendingHit: null,
+    nextBallHit: 0, pendingHit: null, ballInReachFor: 0,
+    runFatigue: 0, runTired: false,
     pounceCooldown: 0, pounceArmed: false, pounce: null,
     personality,
     ballInterest: clamp(personality.ballDrive * 0.78, 0.25, 0.95),
@@ -93,6 +95,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     cat.autoReturnClip = null;
     cat.pounce = null;
     cat.pendingHit = null;
+    cat.ballInReachFor = 0;
     cat.petCharge = 0;
     cat.liftVel = 0;
     placeGrab(x, y);
@@ -450,9 +453,11 @@ export function createCatBehavior(animal, world, random = Math.random) {
     }
 
     // Ball paw swipe: ball on left -> right paw, ball on right -> left paw, center -> random paw
-    if (playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing
-        && (shot ? shot.ready : dist < stopDist + 24 * scale)
-        && abs(yawToBall) < (shot ? 28 : 55) * DEG && simTime >= cat.nextBallHit) {
+    const canSwipe = playingBall && dragId === null && !isSleeping && !isWaking && !isSwiping && !isPouncing
+      && (shot ? shot.ready : dist < stopDist + 24 * scale) && abs(yawToBall) < (shot ? 28 : 55) * DEG;
+    cat.ballInReachFor = canSwipe ? cat.ballInReachFor + dt : 0;
+    const reaction = ballIsApproaching(cat, toy, scale) ? ballReactionDelay(personality.agility) : 0;
+    if (canSwipe && cat.ballInReachFor >= reaction && simTime >= cat.nextBallHit) {
       cat.nextBallHit = simTime + 0.58 + random() * 0.47;
       const relX = toy.x - cat.x;
       const sideZone = 22 * scale;
@@ -476,7 +481,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     const ballAim = playingBall && (shot ? shot.ready : dist > 16 * scale && dist < stopDist + 48 * scale);
     const movement = steer(cat, dt, motion, {
       heading, canMove, aim: ballAim, dist, stopDist, scale, speedFactor: world.speedFactor, pursuit: world.pursuit,
-      bounds, externalMotion: isPouncing
+      bounds, externalMotion: isPouncing, runTired: cat.runTired
     });
     const moved = hypot(cat.x - prevX, cat.y - prevY);
     const invScale = 1 / max(0.35, scale);
@@ -486,6 +491,8 @@ export function createCatBehavior(animal, world, random = Math.random) {
     updateDynamics(cat, dt, {
       ...movement, random, scale, moved, isSwiping, target, heading, isSleeping
     });
+
+    advanceRunFatigue(cat, dt, canMove && cat.gaitMix > 0.45, personality.endurance);
 
     // Rest timers pause during wash/knead.
     if (canMove) {

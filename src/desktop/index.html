@@ -26,6 +26,7 @@
       padding: 5px 9px; border: 0; border-radius: 9px; color: inherit; background: transparent;
       font: inherit; text-align: left; cursor: pointer; }
     .pet-menu button:hover, .pet-menu button:focus-visible { background: #f5e8d8; outline: none; }
+    .pet-menu .menu-quit { color: #a13d34; }
     .menu-icon { display: block; flex: 0 0 18px; width: 18px; height: 18px; opacity: 0.72; }
     .menu-muted, [aria-checked="true"] .menu-audible { display: none; }
     [aria-checked="true"] .menu-muted { display: block; }
@@ -50,6 +51,8 @@
       <img class="menu-icon menu-muted" src="icons/volume-off.svg" alt="">
       静音<span class="menu-switch" aria-hidden="true"></span>
     </button>
+    <div class="menu-divider" aria-hidden="true"></div>
+    <button id="menuQuit" class="menu-quit" type="button"><span class="menu-icon" aria-hidden="true">⏻</span>退出 TerryPet</button>
   </div>
   <script src="boot.js"></script>
 </body>

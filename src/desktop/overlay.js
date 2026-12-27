@@ -71,6 +71,7 @@ const host = {
 };
 
 const menu = createPetMenu({
+  quit: () => invoke('quit_desktop').catch(console.error),
   configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
   scan: enabled => {
     menu.close();

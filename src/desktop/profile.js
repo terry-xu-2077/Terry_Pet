@@ -1,5 +1,7 @@
 import {clamp} from '../engine/math.js';
-import {loadSavedProfile, presetForAnimal} from '../lan/onboarding.js';
+import {buildPersonality, loadSavedProfile, presetForAnimal} from '../lan/onboarding.js';
+
+import {desktopTraits} from './traits.js';
 
 export const desktopProfileKey = 'TerryPet.desktop.profile.v1';
 export const rosterKey = 'TerryPet.desktop.roster.v1';
@@ -28,11 +30,13 @@ export function writeRoster(roster) {
 
 export function readDesktopProfile(id = 'main') {
   const animalId = id === 'main' ? defaultDesktopAnimal : 'ginger';
-  return loadSavedProfile(profileKey(id)) ?? {
+  const profile = loadSavedProfile(profileKey(id)) ?? {
     username: '铲屎官',
     petName: '',
     animalId,
     outfit: {},
     personality: presetForAnimal(animalId)
   };
+  const personality = {...presetForAnimal(profile.animalId), ...profile.personality};
+  return {...profile, personality: buildPersonality(desktopTraits.normalize(personality), personality.label)};
 }

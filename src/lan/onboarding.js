@@ -47,6 +47,9 @@ export function buildPersonality(sliders, baseLabel = '自定义性格') {
     lazy,
     ballDrive,
     rollChance,
+    ...Object.fromEntries(['clingy', 'agility', 'endurance']
+      .filter(key => Number.isFinite(sliders[key]))
+      .map(key => [key, clamp(sliders[key], 0, 1)])),
     ballDecay: mix(0.18, 0.045, ballDrive),
     ballThreshold: mix(0.40, 0.14, ballDrive),
     idleMin: mix(2.2, 6.2, lazy),
@@ -89,7 +92,7 @@ export function saveProfile(profile, storageKey = STORAGE_KEY) {
   } catch {}
 }
 
-export function createOnboarding(onComplete, storageKey, {randomAccessoryColors = false, onAppearanceChange} = {}) {
+export function createOnboarding(onComplete, storageKey, {randomAccessoryColors = false, onAppearanceChange, traitBudget} = {}) {
   let profileKey = storageKey;
   const modal = document.getElementById('onboardModal');
   const titleEl = document.getElementById('onboardTitle');
@@ -121,6 +124,38 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     lazy: document.getElementById('valLazy'),
     ballDrive: document.getElementById('valBallDrive')
   };
+
+  const traitBalance = traitBudget && document.getElementById('desktopTraitBalance');
+  const traitPoints = (value) => Math.round(value * traitBudget.max);
+  const readTraits = sliders => traitBudget
+    ? buildPersonality(traitBudget.normalize(sliders), sliders.label)
+    : sliders;
+  if (traitBudget) {
+    const list = modal.querySelector('.sliders-list');
+    list.replaceChildren();
+    for (const [key, [name, description]] of Object.entries(traitBudget.fields)) {
+      const row = document.createElement('label');
+      row.className = 'slider-row';
+      row.title = description;
+      const meta = document.createElement('span');
+      meta.className = 'slider-meta';
+      const caption = document.createElement('span');
+      caption.textContent = name;
+      const value = document.createElement('strong');
+      value.setAttribute('aria-hidden', 'true');
+      meta.append(caption, value);
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = traitBudget.min;
+      input.max = traitBudget.max;
+      input.setAttribute('aria-label', name);
+      input.setAttribute('aria-description', description);
+      row.append(meta, input);
+      list.append(row);
+      sliderEls[key] = input;
+      valEls[key] = value;
+    }
+  }
 
   // Live autonomous mini-playground for the center showcase
   const previewScene = createPlayground();
@@ -384,12 +419,17 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
   }
 
   function syncSlidersUI() {
-    for (const key of Object.keys(sliderEls)) {
-      const pct = Math.round((draft.personality[key] ?? 0.5) * 100);
-      sliderEls[key].value = String(pct);
-      valEls[key].textContent = pct + '%';
-      updateSliderVisual(sliderEls[key]);
+    let spent = 0;
+    for (const [key, input] of Object.entries(sliderEls)) {
+      const value = draft.personality[key] ?? 0.5;
+      const amount = traitBudget ? traitPoints(value) : Math.round(value * 100);
+      input.value = amount;
+      valEls[key].textContent = amount + (traitBudget ? ' 点' : '%');
+      if (traitBudget) input.setAttribute('aria-valuetext', amount + ' 点');
+      spent += amount;
+      updateSliderVisual(input);
     }
+    if (traitBalance) traitBalance.textContent = `剩余 ${traitBudget.budget - spent} / ${traitBudget.budget} 点`;
   }
 
   // Build left 3-column pet grid once, then toggle active state
@@ -429,7 +469,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
         sfx.playClick();
         draft.animalId = a.id;
         draft.outfit = readOutfit(a, draft.outfit);
-        draft.personality = presetForAnimal(a.id);
+        draft.personality = readTraits(presetForAnimal(a.id));
         syncSlidersUI();
         buildBreedGrid();
         renderAccessorySlots();
@@ -600,17 +640,21 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   for (const [key, input] of Object.entries(sliderEls)) {
     input.oninput = () => {
-      const v = Number(input.value) / 100;
-      valEls[key].textContent = input.value + '%';
-      updateSliderVisual(input);
-      draft.personality = buildPersonality({...draft.personality, [key]: v}, '自定义性格');
+      let value = Number(input.value) / 100;
+      if (traitBudget) {
+        const spentElsewhere = Object.keys(sliderEls).reduce((sum, other) =>
+          other === key ? sum : sum + traitPoints(draft.personality[other]), 0);
+        value = Math.min(Number(input.value), traitBudget.budget - spentElsewhere) / traitBudget.max;
+      }
+      draft.personality = buildPersonality({...draft.personality, [key]: value}, '自定义性格');
+      syncSlidersUI();
       previewScene.setPersonality(draft.personality);
     };
   }
 
   resetTraitBtn.onclick = () => {
     sfx.playClick();
-    draft.personality = presetForAnimal(draft.animalId);
+    draft.personality = readTraits(presetForAnimal(draft.animalId));
     syncSlidersUI();
     previewScene.setPersonality(draft.personality);
     setSettingsOpen(false);
@@ -721,7 +765,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       }
     }
     draft.outfit = nextOutfit;
-    draft.personality = presetForAnimal(animal.id);
+    if (!traitBudget) draft.personality = presetForAnimal(animal.id);
     syncSlidersUI();
     buildBreedGrid();
     renderAccessorySlots();
@@ -770,7 +814,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       username: existingProfile?.username || '',
       petName: existingProfile?.petName || '',
       animalId: baseAnimal.id,
-      personality: existingProfile?.personality ? {...existingProfile.personality} : presetForAnimal(baseAnimal.id),
+      personality: readTraits(existingProfile?.personality ?? presetForAnimal(baseAnimal.id)),
       outfit: readOutfit(baseAnimal, existingProfile?.outfit || {neck: 'bell'})
     };
     titleEl.textContent = firstTime ? '正在创建宠物...' : '正在装扮宠物...';

@@ -1,7 +1,7 @@
 import {clamp} from '../engine/math.js';
 import {sfx} from '../lan/sfx.js';
 
-export function createPetMenu({configure, scan, onUnmute}) {
+export function createPetMenu({configure, scan, onUnmute, quit}) {
   const menu = document.getElementById('petMenu');
   const mute = document.getElementById('menuMute');
 
@@ -19,6 +19,7 @@ export function createPetMenu({configure, scan, onUnmute}) {
   function syncMute() { mute.setAttribute('aria-checked', String(sfx.isMuted())); }
 
   document.getElementById('menuSettings').onclick = () => { close(); configure(); };
+  document.getElementById('menuQuit').onclick = () => { close(); quit(); };
   const circles = document.getElementById('menuScan');
   const syncCircles = () => circles.setAttribute('aria-checked', String(localStorage.getItem('terrypet.circleToy') === '1'));
   circles.onclick = () => {

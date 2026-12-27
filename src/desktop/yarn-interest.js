@@ -1,8 +1,35 @@
+import {clamp, wrapAngle} from '../engine/math.js';
+
+export function createYarnCue() {
+  let id = 0;
+  let cue;
+  let expires = 0;
+
+  function emit(now, speed, striker = null) {
+    cue = {id: ++id, speed, striker};
+    expires = now + 2;
+  }
+
+  function read(now) {
+    return now < expires ? cue : null;
+  }
+
+  return {emit, read};
+}
+
+export function visibleYarnCue(cue, actor, toy, scale, nearby, slot) {
+  if (!cue || !nearby || cue.striker === slot) return null;
+  const dx = toy.x - actor.x, dy = toy.y - actor.y;
+  const angle = Math.abs(wrapAngle(Math.atan2(dx, dy) - actor.yaw));
+  return angle <= (Math.hypot(dx, dy) < 80 * scale ? 2.1 : 1.65) ? cue : null;
+}
+
 export function createYarnInterest(random = Math.random) {
   let value = 0;
   let engaged = false;
   let restBeforeRecovery = 0;
   let lastSpeed = 0;
+  let noticedCue = 0;
 
   function recoverAfterSleep(drive) {
     restBeforeRecovery = 0;
@@ -12,11 +39,23 @@ export function createYarnInterest(random = Math.random) {
     }
   }
 
-  function advance(dt, speed, threshold, drive = 0.5, {decay = 0.10, playing = false, seed = false, canRecover = false, approaching = false} = {}) {
+  function advance(dt, speed, threshold, drive = 0.5, {decay = 0.10, playing = false, seed = false, canRecover = false, approaching = false, cue = null, playful = drive} = {}) {
     const wasEngaged = engaged;
     restBeforeRecovery = Math.max(0, restBeforeRecovery - dt);
     const rebuilding = canRecover && speed === 0 && !engaged;
     if (seed) value = Math.max(value, 0.64 + 0.26 * drive);
+    if (cue && cue.id !== noticedCue) {
+      noticedCue = cue.id;
+      const thrown = cue.striker == null;
+      if (thrown || (!engaged && restBeforeRecovery === 0)) {
+        const energy = clamp(cue.speed / 440);
+        const interest = thrown
+          ? threshold + 0.07 + 0.24 * playful + 0.12 * drive + 0.12 * energy
+          : threshold + 0.03 + 0.12 * playful + 0.08 * drive + 0.05 * energy;
+        value = Math.max(value, clamp(interest));
+        engaged = true;
+      }
+    }
     const accelerating = speed > lastSpeed * 1.002 + 0.01;
     lastSpeed = speed;
     if (speed > 0 && !playing && accelerating) {
@@ -25,7 +64,7 @@ export function createYarnInterest(random = Math.random) {
       value = Math.min(1, value + gain * dt);
     } else if (speed > 0 && !playing) {
       // Slowing ball: interest fades with the ball's speed.
-      value = Math.max(0, value - decay * dt * 1.25);
+      value = Math.max(0, value - decay * dt * (approaching ? 0.4 : 1.25));
     } else if (rebuilding && restBeforeRecovery === 0) {
       value = Math.min(1, value + (0.030 + 0.039 * drive) * dt);
     } else if (!rebuilding && !approaching) {

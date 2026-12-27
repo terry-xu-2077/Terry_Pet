@@ -1,3 +1,4 @@
+import {ballAimSpreadFactor, ballIsApproaching, ballReactionDelay} from '../engine/athletic-traits.js';
 import {DEG, clamp, mix, smoothstep, wrapAngle} from '../engine/math.js';
 import {ballTravel} from './ball.js';
 import {CLIPS as catClips} from '../animals/cat/clips.js';
@@ -11,9 +12,14 @@ export const yarnPursuit = interest => smoothstep(0.42, 0.90, interest);
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const facing = (pet, point) => Math.abs(wrapAngle(Math.atan2(point.x - pet.x, point.y - pet.y) - pet.yaw));
 const playLength = pet => Math.round(mix(4, 10, clamp(pet.ball_drive ?? 0.55)));
-const bestChaser = (pets, toy, skip) => pets.filter(pet => pet.slot !== skip && pet.want_yarn &&
-  pet.play_available && !pet.airborne && distance(pet, toy) <= yarnNoticeRadius(pet.ball_drive) * pet.scale)
-  .sort((a,b) => distance(a,toy) / a.scale - distance(b,toy) / b.scale)[0];
+function bestChaser(pets, toy, skip, interestDriven) {
+  const lead = interestDriven ? ballTravel(0.28) : 0;
+  const target = lead ? {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead} : toy;
+  const score = pet => distance(pet, target) / pet.scale / (1 + (interestDriven ? 0.65 * (pet.ball_interest ?? 0) : 0));
+  return pets.filter(pet => pet.slot !== skip && pet.want_yarn && pet.play_available && !pet.airborne &&
+    (interestDriven || distance(pet, toy) <= yarnNoticeRadius(pet.ball_drive) * pet.scale))
+    .sort((a, b) => score(a) - score(b))[0];
+}
 
 export function createYarnPlay(random = Math.random, {interestDriven = false} = {}) {
   let job;
@@ -21,6 +27,8 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
   let next = 0;
   let passesNext = false;
   let lastStrike;
+  let lastRelease;
+  const chaser = (pets, toy, skip) => bestChaser(pets, toy, skip, interestDriven);
   const pounceReady = new Map();
 
   function finish(delay = 8) {
@@ -29,7 +37,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
     next = time + delay;
   }
 
-  function advance(dt, {toy, pets, cursor, held, invited, owner, land}) {
+  function advance(dt, {toy, pets, cursor, held, invited, owner, land, released}) {
     time += dt;
     const cancel = (pet, delay) => {
       if (pet && (job?.phase === 'carry' || job?.phase === 'drop')) {
@@ -42,13 +50,17 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
       if (job) cancel(pets.find(pet => pet.slot === job.slot), 0.15);
       return {};
     }
+    if (interestDriven && released != null && released !== lastRelease) {
+      lastRelease = released;
+      next = time;
+    }
     const rollingSpeed = Math.hypot(toy.vx, toy.vy);
     const autonomous = interestDriven && invited === 'interested';
     if (!job && invited && time >= next &&
         (autonomous || invited === 'group' || rollingSpeed < (invited === 'solo' ? 255 : 19))) {
       const ready = pets.filter(pet => pet.play_available && !pet.airborne);
       ready.sort((a, b) => distance(a, toy) - distance(b, toy));
-      const pet = autonomous || invited === 'group' ? bestChaser(ready, toy) :
+      const pet = autonomous || invited === 'group' ? chaser(ready, toy) :
         owner === undefined ? ready[0] : ready.find(other => other.slot === owner);
       if (pet) {
         const partner = ready.find(other => other.slot !== pet.slot && distance(other, toy) > 95 * pet.scale &&
@@ -57,7 +69,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
         const passing = (invited === 'pass' || invited === true && passesNext) && partner;
         const fetch = autonomous && !pet.is_duck && rollingSpeed < 18 * pet.scale &&
           cursor && distance(pet, cursor) <= 260 * pet.scale &&
-          !bestChaser(ready, toy, pet.slot) && random() < 0.18;
+          !chaser(ready, toy, pet.slot) && random() < 0.18;
         const free_play = (autonomous && !fetch) || invited === 'solo' || invited === 'group';
         job = {slot: pet.slot, phase: 'seek', partner: passing ? partner.slot : null, since: time,
           free_play, tapsLeft: free_play && !interestDriven ? playLength(pet) : 0};
@@ -73,9 +85,10 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
       job.phase = 'seek';
       job.since = time;
       job.approach = null;
+      job.incomingSince = null;
     };
     if (job.free_play && (!pet?.play_available || pet.airborne)) {
-      pet = bestChaser(pets, toy, job.slot);
+      pet = chaser(pets, toy, job.slot);
       if (pet) handOver(pet);
     }
     if (pet?.keeps_yarn && job.seed_interest === pet.slot) job.seed_interest = null;
@@ -87,16 +100,20 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
     const launch = (pet, receiver, strength = 1) => {
       let target = receiver;
       if (!target) {
-        const guide = bestChaser(pets, toy, pet.slot);
+        const guide = chaser(pets, toy, pet.slot);
         const heading = guide ? pet.yaw + clamp(wrapAngle(Math.atan2(guide.x - toy.x, guide.y - toy.y) - pet.yaw), -0.75, 0.75) : pet.yaw;
         const shot = offset => land(toy.x + Math.sin(heading + offset) * 155 * pet.scale,
           toy.y + Math.cos(heading + offset) * 155 * pet.scale);
         job.shotSide = !job.shotSide;
-        const offset = (interestDriven ? job.shotSide : job.tapsLeft % 2) ? -0.48 : 0.42;
+        const offset = ((interestDriven ? job.shotSide : job.tapsLeft % 2) ? -0.48 : 0.42) * ballAimSpreadFactor(pet.agility);
         target = [shot(offset), shot(1.12), shot(-1.12)]
           .reduce((best, point) => distance(point, toy) > distance(best, toy) + 12 * pet.scale ? point : best);
       }
-      const dx = target.x - toy.x, dy = target.y - toy.y;
+      let dx = target.x - toy.x, dy = target.y - toy.y;
+      if (receiver && Number.isFinite(pet.agility)) {
+        const error = (random() * 2 - 1) * 0.13 * ballAimSpreadFactor(pet.agility);
+        [dx, dy] = [dx * Math.cos(error) - dy * Math.sin(error), dx * Math.sin(error) + dy * Math.cos(error)];
+      }
       const magnitude = Math.hypot(dx, dy);
       const speed = Math.min(1040 * pet.scale, Math.max(95 * pet.scale, strength * magnitude / ballTravel(0.98)));
       toy.vx = magnitude > 0 ? dx * speed / magnitude : 0;
@@ -106,33 +123,37 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
     const setPhase = phase => {
       job.phase = phase;
       job.since = time;
+      job.incomingSince = null;
       if (phase === 'seek') job.approach = null;
     };
     const elapsed = time - job.since;
     let launched = false;
+    const range = distance(pet, toy);
+    const incoming = !pet.is_duck && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
+    job.incomingSince = incoming ? job.incomingSince ?? time : null;
+    const reacted = !incoming || time - job.incomingSince >= ballReactionDelay(pet.agility);
     if (job.phase === 'seek') {
-      const range = distance(pet, toy);
       if (!job.approach || range < job.approach.range - 10 * pet.scale) {
         job.approach = {range, time};
       }
       if (job.free_play && interestDriven && !pet.keeps_yarn && job.seed_interest !== pet.slot) {
-        const nextPet = bestChaser(pets, toy, pet.slot);
+        const nextPet = chaser(pets, toy, pet.slot);
         if (nextPet) handOver(nextPet);
         else finish(1);
       } else if (elapsed > 12 && (!interestDriven || !job.free_play)) finish(2);
       else if (interestDriven && job.free_play && time - job.approach.time > 3.8) {
-        const nextPet = bestChaser(pets, toy, pet.slot);
+        const nextPet = chaser(pets, toy, pet.slot);
         if (nextPet) handOver(nextPet);
         else finish(1);
       } else if (interestDriven && job.free_play && !pet.is_duck && pet.running && pet.ball_interest >= 0.78 &&
-          rollingSpeed > 65 * pet.scale && distance(pet, toy) >= 82 * pet.scale &&
-          distance(pet, toy) <= 285 * pet.scale && facing(pet, toy) < 0.65 &&
+          reacted && rollingSpeed > 65 * pet.scale && range >= 82 * pet.scale &&
+          range <= 285 * pet.scale && facing(pet, toy) < 0.65 &&
           time >= (pounceReady.get(pet.slot) ?? 0)) {
         pounceReady.set(pet.slot, time + 4.5);
         job.pounceContact = false;
         setPhase('pounce');
       } else if ((!job.free_play || rollingSpeed < 145 * pet.scale) &&
-          distance(pet, toy) <= 49 * pet.scale && !pet.moving && facing(pet, toy) < 0.33) {
+          reacted && range <= 49 * pet.scale && !pet.moving && facing(pet, toy) < 0.33) {
         toy.vx = toy.vy = 0;
         setPhase(partner || job.free_play ? 'swat' : 'lift');
       }
@@ -181,14 +202,14 @@ export function createYarnPlay(random = Math.random, {interestDriven = false} = 
       lastStrike = {slot: pet.slot, time};
       return {job: {...job, elapsed: 0, struck: pet.slot, strike_elapsed: 0}, launched: true};
     } else if (job.phase === 'recover' && elapsed >= 0.58) {
-      const nextPet = bestChaser(pets, toy, pet.slot);
+      const nextPet = chaser(pets, toy, interestDriven ? undefined : pet.slot);
       if (interestDriven) {
         if (nextPet || pet.keeps_yarn) handOver(nextPet);
         else finish(1);
       } else if (job.tapsLeft) handOver(nextPet);
       else finish(5 + 8 * (1 - (pet.ball_drive ?? 0.55)));
     } else if (job.phase === 'receive') {
-      if (distance(pet, toy) <= 42 * pet.scale) {
+      if (reacted && range <= 42 * pet.scale) {
         toy.vx = toy.vy = 0;
         if (job.returned) finish(14);
         else {

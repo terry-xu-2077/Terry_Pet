@@ -1,4 +1,4 @@
-import {clamp, follow, mix, wrapAngle} from '../engine/math.js';
+import {clamp, follow, mix, smoothstep, wrapAngle} from '../engine/math.js';
 
 export function isDesktopIdle(actor) {
   return (actor.mode === 'follow' || actor.mode === 'sit') &&
@@ -6,6 +6,42 @@ export function isDesktopIdle(actor) {
     actor.blend >= 1 && actor.speed < 0.5 && actor.lift <= 0 &&
     !actor.grabbed && !actor.following && !actor.autoPlay && !actor.returning &&
     !(actor.meowTime >= 0 || actor.quackTime >= 0);
+}
+
+export function createDesktopIdleFacing(random = Math.random) {
+  let wait;
+  let turn;
+
+  function advance(dt, actor, idle) {
+    if (!idle) {
+      wait = undefined;
+      turn = undefined;
+      return;
+    }
+
+    if (!turn) {
+      const angle = wrapAngle(actor.yaw);
+      if (Math.abs(angle) < 1.55) {
+        wait = undefined;
+        return;
+      }
+      wait = (wait ?? (3.5 + 3 * random())) - dt;
+      if (wait > 0) return;
+      const side = Math.sign(angle);
+      const target = side * (0.60 + 0.38 * random());
+      const delta = wrapAngle(target - angle);
+      turn = {from: angle, delta, time: 0, duration: Math.max(0.65, Math.abs(delta) / 1.5)};
+    }
+
+    turn.time += dt;
+    actor.yaw = wrapAngle(turn.from + turn.delta * smoothstep(0, turn.duration, turn.time));
+    if (turn.time >= turn.duration) {
+      turn = undefined;
+      wait = undefined;
+    }
+  }
+
+  return {advance};
 }
 
 function nearestWindowEdge(actor, rect, display) {
@@ -44,20 +80,26 @@ export function createDesktopObservation(random = Math.random) {
           candidates.push({point, score: interest - range / reach - Math.abs(angle) * 0.24 + random() * 0.65});
         }
       };
-      add(cursor, cursor.speed > 24 ? 2.6 : 1.15, 580);
+      add(cursor, cursor.speed > 24 ? 1.7 : 1.0, 420);
       add(yarn, yarn?.speed > 24 ? 2.5 : 0.85, 410);
       for (const peer of peers) add(peer, 1.8, 420);
       add(nearestWindowEdge(actor, window, display), 1.35, 560);
       if (candidates.length && random() < 0.82) {
-        target = candidates.reduce((best, next) => next.score > best.score ? next : best).point;
+        const point = candidates.reduce((best, next) => next.score > best.score ? next : best).point;
+        target = {x: point.x, y: point.y};
+        if (point === cursor) {
+          remaining = 0.55 + random() * 0.6;
+        } else {
+          remaining = 1.5 + random() * 2.7;
+        }
       } else {
         const angle = actor.yaw + (random() - 0.5) * 1.85;
+        remaining = 1.5 + random() * 2.7;
         target = {
           x: clamp(actor.x + Math.sin(angle) * 200 * scale, display.workLeft, display.workRight),
           y: clamp(actor.y + Math.cos(angle) * 200 * scale, display.workTop, display.workBottom)
         };
       }
-      remaining = 1.5 + random() * 2.7;
     }
 
     const angle = target ? wrapAngle(Math.atan2(target.x - actor.x, target.y - actor.y) - actor.yaw) : 0;

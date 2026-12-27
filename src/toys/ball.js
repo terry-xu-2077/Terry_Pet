@@ -1,3 +1,4 @@
+import {ballAimSpreadFactor} from '../engine/athletic-traits.js';
 import { DEG, clamp } from '../engine/math.js';
 const {sin, cos, abs, min, max, hypot} = Math;
 
@@ -35,8 +36,9 @@ export function updateBall(toy, world, dt) {
 
 export function hitBall(toy, world, actor, power, random = Math.random, aim) {
   const {width, leftX = 0, scale, topY, bottomY, simTime} = world;
+  const spread = ballAimSpreadFactor(actor.personality?.agility);
   if (aim) {
-    const angle = Math.atan2(aim.y - toy.y, aim.x - toy.x) + (random() * 2 - 1) * aim.spread;
+    const angle = Math.atan2(aim.y - toy.y, aim.x - toy.x) + (random() * 2 - 1) * aim.spread * spread;
     const dx = cos(angle), dy = sin(angle) / 0.72;
     const speed = min(500, width * 0.80) * power / hypot(dx, dy);
     toy.vx = dx * speed;
@@ -49,7 +51,7 @@ export function hitBall(toy, world, actor, power, random = Math.random, aim) {
   const al = hypot(ax, ay);
   if (al < 1) { ax = sin(actor.yaw); ay = cos(actor.yaw); }
   else { ax /= al; ay /= al; }
-  const jitter = (random() - 0.5) * 44 * DEG;
+  const jitter = (random() - 0.5) * 44 * DEG * spread;
   const cj = cos(jitter), sj = sin(jitter);
   let vx = ax * cj - ay * sj;
   let vy = ax * sj + ay * cj;

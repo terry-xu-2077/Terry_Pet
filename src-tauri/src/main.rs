@@ -54,6 +54,7 @@ struct PetPoint {
     is_duck: bool,
     #[serde(default)]
     ball_drive: f64,
+    agility: Option<f64>,
     #[serde(default)]
     ball_interest: f64,
     #[serde(default)]
@@ -86,6 +87,14 @@ struct YarnFrame {
     #[serde(default)]
     hidden: bool,
     play: Option<YarnPlay>,
+    cue: Option<YarnCue>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+struct YarnCue {
+    id: u32,
+    speed: f64,
+    striker: Option<usize>,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -931,6 +940,16 @@ fn yarn_pointer(
 }
 
 #[tauri::command]
+fn quit_desktop(window: WebviewWindow) -> Result<(), String> {
+    let label = window.label();
+    if label != "pet" && !label.starts_with("pet-slot-") {
+        return Err("Invalid pet window".into());
+    }
+    window.app_handle().exit(0);
+    Ok(())
+}
+
+#[tauri::command]
 fn show_pet(window: WebviewWindow) -> Result<(), String> {
     if window.label() == "pet" {
         set_desktop_visible(&window, true)
@@ -1222,6 +1241,7 @@ fn main() {
             paint_screen_prop,
             yarn_pointer,
             show_pet,
+            quit_desktop,
             open_settings,
             settings_visible,
             close_settings,

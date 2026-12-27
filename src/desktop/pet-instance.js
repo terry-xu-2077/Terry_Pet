@@ -11,11 +11,11 @@ import {createDuckPetting} from '../playground/duck-petting.js';
 import {chooseInterestPoint, desktopInterestPoints} from '../playground/curiosity.js';
 import {drawDesktopMusicNotes, swayToDesktopMusic} from './music.js';
 import {createPetNap, yarnTouchesPet} from '../playground/nap.js';
-import {createDesktopObservation, isDesktopIdle} from './observation.js';
+import {createDesktopIdleFacing, createDesktopObservation, isDesktopIdle} from './observation.js';
 import {createDesktopRoutine} from './routine.js';
 import {defaultDesktopAnimal, profileKey, readDesktopProfile, readRoster, rosterKey} from './profile.js';
 import {createPetSocial, petSpacing, socialCuriosity} from '../playground/social.js';
-import {createYarnInterest} from './yarn-interest.js';
+import {createYarnCue, createYarnInterest, visibleYarnCue} from './yarn-interest.js';
 import {carriedBallScale, createYarnPlay, moveYarnPounce, yarnNoticeRadius, yarnPursuit, yarnCarryWeight, yarnChaseGuide, yarnInMouth, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
 import {desktopTypingPose, drawDesktopKeyboard, typingTailSide, wagDesktopTail, withinDesktopTypingRange} from './typing.js';
 import {createScreenToy} from './screen-toy.js';
@@ -51,6 +51,8 @@ export function createPet(host, slot) {
   const duckPetting = createDuckPetting();
   let yarnInterest = createYarnInterest();
   const observation = createDesktopObservation();
+  const idleFacing = createDesktopIdleFacing();
+  const yarnCue = createYarnCue();
   const nap = createPetNap();
   const yarnPlay = createYarnPlay(Math.random, {interestDriven: true});
   let frame;
@@ -269,6 +271,10 @@ export function createPet(host, slot) {
       world.dragId = null;
       yarnOffset = null;
       yarnThrown = toy.vx !== 0 || toy.vy !== 0;
+      if (phase === 'release') {
+        const scale = nearestDisplay(toy.x, toy.y).scale;
+        yarnCue.emit(world.simTime, Math.hypot(toy.vx, toy.vy) / scale);
+      }
     }
   }
 
@@ -403,9 +409,13 @@ export function createPet(host, slot) {
     const threshold = world.petPersonality.ballThreshold;
     const keenness = yarnInterest.value >= 0.5 ? 2 + clinginess(world.petPersonality) : 1;
     const yarnNearby = Math.hypot(toy.x - actor.x, toy.y - actor.y) <= yarnNoticeRadius(drive) * keenness * world.scale;
+    const cue = primary ? yarnCue.read(world.simTime) : sharedYarn?.cue;
     const playingYarn = playJob?.free_play && playJob.slot === slot;
     const interest = yarnInterest.advance(dt, yarnNearby && !yarnHeld ? speed : 0, threshold, drive, {
       decay: world.petPersonality.ballDecay,
+      playful: world.petPersonality.playful,
+      cue: !yarnHeld && !napping && !inputCovered && grabId === null &&
+        actor.lift <= 0 ? visibleYarnCue(cue, actor, toy, world.scale, yarnNearby, slot) : null,
       playing: Boolean(playJob?.free_play && playJob.has_struck && (playingYarn || keepsYarn)),
       seed: playingYarn && playJob.seed_interest === slot,
       approaching: playingYarn && playJob.phase === 'seek' && !playJob.has_struck,
@@ -422,12 +432,13 @@ export function createPet(host, slot) {
       const self = {slot, x:actor.x, y:actor.y, yaw:actor.yaw, scale:world.scale, moving:actor.speed > 10 * world.scale,
         airborne:actor.lift > 0 || grabId !== null, play_available:playAvailable,
         is_duck:animal.species === '鸭', running:actor.clip === 'run' && actor.speed > 95 * world.scale,
-        ball_drive:drive, ball_interest:yarnInterest.value, want_yarn:wantsYarn, keeps_yarn:keepsYarn};
+        ball_drive:drive, agility:world.petPersonality.agility, ball_interest:yarnInterest.value, want_yarn:wantsYarn, keeps_yarn:keepsYarn};
       const pets = [self, ...frame.peers];
       const invited = !playJob && !yarnHeld &&
         pets.some(pet => pet.want_yarn && pet.play_available && !pet.airborne) ? 'interested' : null;
       const result = yarnPlay.advance(dt, {
         toy, pets, cursor:workPoint(cursorDisplay, x, y), held:yarnHeld, invited,
+        released: cue?.striker === null ? cue.id : null,
         land(x, y) {
           const area = nearestDisplay(x, y);
           const bounds = yarnBounds(area);
@@ -436,7 +447,11 @@ export function createPet(host, slot) {
         }
       });
       playJob = result.job ?? null;
-      if (result.launched) yarnThrown = true;
+      if (result.launched) {
+        yarnThrown = true;
+        const striker = result.job.struck ?? result.job.slot;
+        yarnCue.emit(world.simTime, Math.hypot(toy.vx, toy.vy) / yarnDisplay.scale, striker);
+      }
     }
     const ownPlay = playJob?.slot === slot ? playJob : null;
     const strike = playJob?.struck === slot ? playJob.strike_elapsed : null;
@@ -582,10 +597,9 @@ export function createPet(host, slot) {
     if ((stoodUp || wokeUp) && grabId === null && Math.random() < 0.50) {
       quickWagAt = world.simTime + (wokeUp && animal.species === '猫' ? 0.76 : 0);
     }
-    if (!inputCovered && !mouseTapUntil && !napping && !typing && typingPrep === 0 && !encounter.active && !inspection && !activePlay && !joiningYarn && !screenToyBusy &&
-        grabId === null && actor.lift <= 0 && actor.speed < 6 * world.scale && ['idle','sit'].includes(actor.clip)) {
-      faceUser(raw, dt);
-    }
+    idleFacing.advance(dt, actor, !inputCovered && !mouseTapUntil && !napping && !typing &&
+      typingPrep === 0 && !encounter.active && !inspection && !activePlay && !joiningYarn && !screenToyBusy &&
+      !duckEnjoying && activity === 'rest' && !actions.playing && isDesktopIdle(actor));
     if (grabId === null && actor.lift <= 0) {
       const spacing = petSpacing(actor, slot, frame.peers, world.scale, dt);
       if (spacing.x || spacing.y) Object.assign(actor, world.bounds(actor.x + spacing.x, actor.y + spacing.y));
@@ -620,12 +634,14 @@ export function createPet(host, slot) {
     }
     typingBlend = napping || grabId !== null || actor.lift > 0 || ballBusy || activity !== 'rest' || encounter.active || duckEnjoying ? 0 :
       clamp(typingBlend + dt * (typing ? 3.6 : -5));
-    const gaze = observation.advance(dt, actor, idle && !typing && !encounter.active && !screenToyBusy && !duckEnjoying ? {
+    const canObserve = idle && !typing && !encounter.active && !screenToyBusy && !duckEnjoying &&
+      !activePlay && !joiningYarn;
+    const gaze = observation.advance(dt, actor, canObserve ? {
       cursor: raw, peers: frame.peers, yarn: primary || sharedYarn ? {x: toy.x, y: toy.y, speed} : null,
       window: foregroundBounds, display, scale
     } : undefined);
     pose = behavior.evaluate(dt);
-    if (idle && !encounter.active && !screenToyBusy) {
+    if (canObserve) {
       const headTurn = gaze.yaw * gaze.weight;
       pose.head.yaw += Math.abs(actor.yaw) < 1.31 ? clamp(headTurn, -1.31 - actor.yaw, 1.31 - actor.yaw) :
         -Math.sign(actor.yaw) * 0.42 * gaze.weight;
@@ -665,7 +681,7 @@ export function createPet(host, slot) {
   function yarnMotion() {
     return {
       x: Math.round(toy.x), y: Math.round(toy.y), spin: toy.spin, vx: toy.vx, vy: toy.vy,
-      held: world.dragId !== null, hidden: yarnIsCarried(), play: playJob
+      held: world.dragId !== null, hidden: yarnIsCarried(), play: playJob, cue: yarnCue.read(world.simTime)
     };
   }
 
@@ -754,7 +770,7 @@ export function createPet(host, slot) {
       available: socialAvailable && !typing, greeting_to: encounter.greetingTo ?? null,
       approaching: encounter.approaching ?? null, play_available: playAvailable, yaw: actor.yaw,
       is_duck: animal.species === '鸭', running: actor.clip === 'run' && actor.speed > 95 * world.scale,
-      ball_drive: world.petPersonality.ballDrive, ball_interest: yarnInterest.value, want_yarn: wantsYarn, keeps_yarn: keepsYarn
+      ball_drive: world.petPersonality.ballDrive, agility: world.petPersonality.agility, ball_interest: yarnInterest.value, want_yarn: wantsYarn, keeps_yarn: keepsYarn
     };
   }
 
@@ -781,7 +797,7 @@ export function createPet(host, slot) {
   }
 
   function canRender() {
-    return Boolean(pose && frame?.visible && !coversInput(actor, inputZone));
+    return Boolean(pose && frame?.visible);
   }
 
   function render(ctx, ox, oy, dpr) {

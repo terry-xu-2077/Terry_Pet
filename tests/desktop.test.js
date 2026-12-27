@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/engine/athletic-traits.js';
+import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
 import {readRoster} from '../src/desktop/profile.js';
-import {createYarnInterest} from '../src/desktop/yarn-interest.js';
+import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/yarn-interest.js';
 import {desktopTypingPose, wagDesktopTail, withinDesktopTypingRange} from '../src/desktop/typing.js';
 import {createDesktopActions, desktopActionSequences} from '../src/desktop/actions.js';
-import {createDesktopObservation, isDesktopIdle} from '../src/desktop/observation.js';
+import {createDesktopIdleFacing, createDesktopObservation, isDesktopIdle} from '../src/desktop/observation.js';
 import {createPetSocial, petSpacing, socialCuriosity} from '../src/playground/social.js';
 import {createDuckPetting} from '../src/playground/duck-petting.js';
 import {userFacingYaw} from '../src/playground/pet-grab.js';
@@ -159,6 +161,48 @@ test('Yarn interest gains on acceleration, fades as the ball slows and holds at 
   assert.equal(interest.advance(0.1, 300, 0.25).engaged, true);
   assert.equal(interest.advance(0.5, 100, 0.25).engaged, true);
   assert.ok(interest.value < seeded);
+});
+
+test('One visible throw engages both pets, and ball position can change which pet continues playing', () => {
+  const thrown = createYarnCue();
+  const toy = {x: 44, y: 0, vx: 220, vy: 0};
+  const pet = {slot: 0, x: 0, y: 0, yaw: Math.PI / 2, scale: 1, play_available: true, ball_drive: 0.5};
+  const partner = {...pet, slot: 1, x: 220, yaw: -Math.PI / 2, is_duck: true};
+  const observer = {...pet, slot: 2, yaw: -Math.PI / 2};
+  thrown.emit(1, toy.vx);
+  const cue = thrown.read(1);
+  assert.equal(visibleYarnCue(cue, observer, toy, 1, true, observer.slot), null);
+  assert.equal(thrown.read(3), null);
+
+  for (const actor of [pet, partner]) {
+    const interest = createYarnInterest();
+    assert.equal(interest.advance(1 / 60, toy.vx, 0.3, 0.5,
+      {cue: visibleYarnCue(cue, actor, toy, 1, true, actor.slot)}).gained, true);
+    const seeded = interest.value;
+    for (let i = 0; i < 90; i++) {
+      interest.advance(1 / 60, toy.vx * (1 - i / 90), 0.3, 0.5, {cue});
+    }
+    assert.ok(interest.value < seeded, 'The same release never refills interest every frame');
+    actor.ball_interest = interest.value;
+    actor.want_yarn = actor.keeps_yarn = interest.advance(0, 0, 0.3).engaged;
+    assert.ok(actor.want_yarn, 'Interest survives the ball slowing and stopping');
+  }
+
+  const play = createYarnPlay(() => 0.5, {interestDriven: true});
+  const world = {toy, pets: [pet, partner], land: (x, y) => ({x, y})};
+  play.finish(5);
+  assert.equal(play.advance(0.02, {...world, invited: 'interested', released: cue.id}).job.slot, pet.slot);
+  toy.vx = toy.vy = 0;
+  assert.equal(play.advance(0.02, world).job.phase, 'swat');
+  assert.equal(play.advance(0.33, world).job.struck, pet.slot);
+  Object.assign(toy, {x: 42, vx: 0, vy: 0});
+  assert.equal(play.advance(0.59, world).job.slot, pet.slot, 'Nearby ball stays with the same pet');
+  assert.equal(play.advance(0.02, world).job.phase, 'swat');
+  assert.equal(play.advance(0.33, world).job.struck, pet.slot);
+  Object.assign(toy, {x: 178, vx: 0, vy: 0});
+  assert.equal(play.advance(0.59, world).job.slot, partner.slot, 'A new ball position draws the other pet in');
+  assert.equal(play.advance(0.02, world).job.phase, 'swat');
+  assert.equal(play.advance(0.33, world).job.struck, partner.slot);
 });
 
 test('Cats and ducks can initiate play with a still ball after idle recovery or a nap', () => {
@@ -340,6 +384,19 @@ test('Low ball interest keeps a walking pace and high interest opens a run-up in
   }
   assert.ok(pet.x > 100);
   assert.equal(impacts,1);
+});
+
+test('An idle pet keeps its facing briefly and eventually settles into a three-quarter pose', () => {
+  const actor = {yaw: 2.75};
+  const facing = createDesktopIdleFacing(() => 0.5);
+  for (let i = 0; i < 280; i++) facing.advance(1 / 60, actor, true);
+  assert.equal(actor.yaw, 2.75);
+  for (let i = 0; i < 160; i++) facing.advance(1 / 60, actor, true);
+  assert.ok(actor.yaw > 0.5 && actor.yaw < 1.1);
+
+  actor.yaw = -2.5;
+  for (let i = 0; i < 600; i++) facing.advance(1 / 60, actor, false);
+  assert.equal(actor.yaw, -2.5, 'An active pose keeps its own facing');
 });
 
 test('Desktop observation turns the gaze without moving the pet and releases it smoothly', () => {
@@ -701,4 +758,27 @@ test('Curiosity prefers a nearby landmark and avoids returning to it immediately
   const first = chooseInterestPoint(actor,state);
   assert.equal(first.feature.kind,'window');
   assert.equal(chooseInterestPoint(actor,{...state,previous:first}).feature.kind,'edge');
+});
+
+test('Desktop point migration respects the budget and preserves the order of strong traits', () => {
+  const profile = desktopTraits.normalize({
+    talkative: 0.8, playful: 1, lazy: 0.9, ballDrive: 1, clingy: 0.7, agility: 0.8, endurance: 0.3
+  });
+  const points = Object.values(profile).map(value => Math.round(value * desktopTraits.max));
+  assert.equal(points.reduce((sum, value) => sum + value, 0), desktopTraits.budget);
+  assert.ok(profile.playful > profile.endurance);
+  assert.deepEqual(desktopTraits.normalize(profile), profile);
+});
+
+test('Agility shortens incoming ball reactions and narrows aim error; endurance extends a sprint', () => {
+  assert.ok(ballReactionDelay(0.9) < ballReactionDelay(0.2));
+  assert.ok(ballAimSpreadFactor(0.9) < ballAimSpreadFactor(0.2));
+  const low = {runFatigue: 0, runTired: false};
+  const high = {...low};
+  advanceRunFatigue(low, 6, true, 0.2);
+  advanceRunFatigue(high, 6, true, 0.9);
+  assert.equal(low.runTired, true);
+  assert.equal(high.runTired, false);
+  advanceRunFatigue(low, 4, false, 0.2);
+  assert.equal(low.runTired, false);
 });
