@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TerryPet 桌面宠物</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    canvas.configurable { cursor: context-menu; }
+    canvas.grabbable { cursor: grab; }
+    canvas.grabbing { cursor: grabbing; }
+    #petStatus { position: absolute; inset: auto 0 10px; margin: auto; width: max-content;
+      padding: 5px 10px; border-radius: 12px; background: #2e2624e8; color: #fff8ed;
+      font: 13px 'Microsoft YaHei', sans-serif; pointer-events: none; }
+    .pet-menu { position: absolute; box-sizing: border-box; width: 214px; padding: 7px;
+      border: 1px solid #e6d8c8; border-radius: 16px; background: #fffaf3; color: #372822;
+      box-shadow: 0 5px 16px #3f271c35; font: 13px 'Microsoft YaHei UI', sans-serif; }
+    .pet-menu[hidden] { display: none; }
+    .pet-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px;
+      padding: 5px 9px; border: 0; border-radius: 9px; color: inherit; background: transparent;
+      font: inherit; text-align: left; cursor: pointer; }
+    .pet-menu button:hover, .pet-menu button:focus-visible { background: #f5e8d8; outline: none; }
+    .menu-icon { display: block; flex: 0 0 18px; width: 18px; height: 18px; opacity: 0.72; }
+    .menu-muted, [aria-checked="true"] .menu-audible { display: none; }
+    [aria-checked="true"] .menu-muted { display: block; }
+    .menu-divider { height: 1px; margin: 4px 5px; background: #eaded0; }
+    .menu-switch { box-sizing: border-box; width: 30px; height: 17px; padding: 2px; margin-left: auto;
+      border-radius: 999px; background: #d9cbbb; }
+    .menu-switch::after { content: ''; display: block; width: 13px; height: 13px; border-radius: 50%;
+      background: #fff; box-shadow: 0 1px 2px #4c31263b; transition: transform 120ms ease; }
+    [aria-checked="true"] .menu-switch { background: #278783; }
+    [aria-checked="true"] .menu-switch::after { transform: translateX(13px); }
+  </style>
+</head>
+<body>
+  <canvas id="pet" aria-label="TerryPet 暹罗猫"></canvas>
+  <p id="petStatus" role="status" hidden></p>
+  <div id="petMenu" class="pet-menu" role="group" aria-label="桌宠菜单" hidden>
+    <button id="menuSettings" type="button"><img class="menu-icon" src="icons/settings.svg" alt="">宠物配置</button>
+    <button id="menuScan" type="button"><img class="menu-icon" src="icons/scan.svg" alt="">找桌面圆形</button>
+    <div class="menu-divider"></div>
+    <button id="menuMute" type="button" role="switch" aria-checked="false">
+      <img class="menu-icon menu-audible" src="icons/volume.svg" alt="">
+      <img class="menu-icon menu-muted" src="icons/volume-off.svg" alt="">
+      静音<span class="menu-switch" aria-hidden="true"></span>
+    </button>
+  </div>
+  <script src="pet.js"></script>
+</body>
+</html>

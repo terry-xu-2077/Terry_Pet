@@ -1,5 +1,6 @@
 import { drawTennisBall } from '../toys/tennis-draw.js';
-import { TAU } from '../engine/math.js';
+import { mix, TAU } from '../engine/math.js';
+import {carriedBallScale, yarnCarryWeight, yarnInMouth} from '../toys/yarn-play.js';
 const {min} = Math;
 
 export function drawPlayground(ctx, scene, showBones, decorate) {
@@ -19,6 +20,18 @@ export function drawPlayground(ctx, scene, showBones, decorate) {
   }
 
   const bScale = min(1.08, scale * 0.86);
+  const carried = yarnCarryWeight(scene.play);
+  if (carried !== null) {
+    const mouth = yarnInMouth(animal, livePose);
+    const ball = () => drawTennisBall(ctx,
+      mix(toy.x, actor.x + mouth.x * scale, carried), mix(toy.y, actor.y + mouth.y * scale, carried),
+      mix(bScale, scale * carriedBallScale, carried), toy.spin);
+    const behindPet = mouth.behind || carried < 0.72;
+    if (behindPet) ball();
+    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
+    if (!behindPet) ball();
+    return;
+  }
   const liftY = dragId !== null ? 6 * bScale : 0;
   const sRx = 27 * bScale * (dragId !== null ? 0.86 : 1);
   const sRy = 8.5 * bScale;

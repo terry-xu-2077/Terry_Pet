@@ -138,13 +138,20 @@ function constrainCat(pose, {rt, squish, wide, piv, bodyAxes, center0, place0}) 
   const tl = pose.tail;
   const heading = -(tl.side || 0);
   const rise = tl.lift || 0;
-  const course = add3(mul3(across, sin(heading)), flat, -cos(heading));
-  let right = add3(mul3(across, cos(heading)), flat, sin(heading));
+  const steady = tl.steady || 0;
+  const tailFlat = nrm3(lerp3(flat, V3(0, 0, 1), steady));
+  const tailRear = mul3(tailFlat, -1);
+  const tailAcross = cross3(V3(0, 1, 0), tailFlat);
+  const tailForward = nrm3(lerp3(forward, V3(0, 0.56, 0.83), steady));
+  const tailBack = nrm3(cross3(tailForward, tailAcross));
+  const tailStand = mix(stand, 0.56, steady);
+  const course = add3(mul3(tailAcross, sin(heading)), tailFlat, -cos(heading));
+  let right = add3(mul3(tailAcross, cos(heading)), tailFlat, sin(heading));
   let aim = add3(mul3(course, cos(rise)), V3(0, 1, 0), sin(rise));
   let up = add3(mul3(V3(0, 1, 0), cos(rise)), course, -sin(rise));
   const tailRootL = add3(
-    add3(add3(pose.pelvis, flat, -(2.5 + 6.5 * stand)), forward, -(8.5 + stand)),
-    back, 2.5 * (1 - stand)
+    add3(add3(pose.pelvis, tailFlat, -(2.5 + 6.5 * tailStand)), tailForward, -(8.5 + tailStand)),
+    tailBack, 2.5 * (1 - tailStand)
   );
   let pt = place(tailRootL);
   const groundW = clamp(tl.ground == null ? 1 : tl.ground, 0, 1);
@@ -175,7 +182,17 @@ function constrainCat(pose, {rt, squish, wide, piv, bodyAxes, center0, place0}) 
       const upRate   = ((tl.curlUp || 0) + sPitch) / totalSteps + bFlexUp / subPerBone;
       const waveTurn = (-(tl.curlSide || 0) + 3.4 * (tl.wave || 0) * cos((tl.phase || 0) - u * 3.6)) / totalSteps + bFlexSide / subPerBone;
       let next = nrm3(add3(add3(aim, up, upRate), right, waveTurn), aim);
-      let move = xfAxes(bodyAxes, nrm3(lerp3(aim, next, 1.45), aim));
+      let direction = nrm3(lerp3(aim, next, 1.45), aim);
+      if (tl.rearward > 0) {
+        const rear = dot3(direction, tailRear);
+        const limit = mix(-1, 0.28, tl.rearward);
+        if (rear < limit) {
+          const side = nrm3(reject3(direction, tailRear), right);
+          direction = add3(mul3(side, sqrt(1 - limit * limit)), tailRear, limit);
+          next = direction;
+        }
+      }
+      let move = xfAxes(bodyAxes, direction);
       const vUp = dot3(move, CAM_AXES.up);
       const curH = dot3(pt, CAM_AXES.up);
       const minY = rt.y + mix(3.1, 3.5, u);

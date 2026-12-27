@@ -15,7 +15,7 @@ function finite(joints) {
   }
 }
 
-for (const [animal, expected] of [...cats.map(a => [a, 5008]), ...ducks.map(a => [a, 4720])]) {
+for (const [animal, expected] of [...cats.map(a => [a, 5264]), ...ducks.map(a => [a, 4720])]) {
   test(animal.id + ' | every preview frame at eight headings', () => {
     let count = 0;
     for (const [name, clip] of Object.entries(animal.clips)) {
@@ -73,6 +73,38 @@ test('Biped feet alternate on the ground and wing tips inherit rotation with lim
   assert.deepEqual(duckling.solve(p).joints.leftTip, duckling.solve(limit).joints.leftTip);
 });
 
+test('Ducks sit and sleep with the same level body and tucked feet', () => {
+  for (const animal of ducks) {
+    for (const phase of [0, 0.25, 0.55, 0.8]) {
+      const sitting = animal.sample('sit', phase);
+      const sleeping = animal.sample('sleep', phase);
+      for (const joint of Object.keys(sitting).filter(key => !['head','face','fx'].includes(key))) {
+        assert.deepEqual(sitting[joint], sleeping[joint]);
+      }
+      assert.equal(sitting.body.roll, 0);
+      assert.equal(sitting.body.pitch, 0);
+      assert.equal(sitting.feet.tucked, 1);
+      assert.ok(sitting.leftFoot.y < 2 && sitting.rightFoot.y < 2);
+      assert.ok(sitting.leftFoot.z > sitting.body.z && sitting.rightFoot.z > sitting.body.z);
+      assert.ok(sitting.leftFoot.z - sitting.body.z <= 5 && sitting.rightFoot.z - sitting.body.z <= 5);
+      assert.equal(sleeping.face.blink, 1);
+      assert.notEqual(sleeping.head.roll, sitting.head.roll);
+      assert.equal(sitting.fx.zzz, 0);
+      assert.equal(sleeping.fx.zzz, 1);
+      assert.equal(sleeping.fx.phase, phase);
+    }
+  }
+});
+
+test('The duck quack clip emits the same kind of visual call cue as the cat meow clip', () => {
+  assert.ok(siamese.sample('meow', 0.42).fx.meow > 0.5);
+  for (const animal of ducks) {
+    assert.equal(animal.sample('quack', 0).fx.quack, 0);
+    assert.ok(animal.sample('quack', 0.28).fx.quack > 0.8);
+    assert.equal(animal.sample('quack', 1).fx.quack, 0);
+  }
+});
+
 test('Bad parent order, duplicate joints and missing channels fail at definition time', () => {
   const compile = bones => compileSkeleton({bones}, duckling.pose.rest());
   assert.throws(() => compile([{id: 'a', parent: 'b'}]), /parent/);
@@ -90,7 +122,7 @@ test('Rest, wake, chase and stop work without a DOM', () => {
   const scene = playground(), other = playground();
   const seen = new Set();
   for (let frame = 0; frame < 65 * 60; frame++) {
-    if (frame === 55 * 60) scene.move(1100, 350, 55000, 1);
+    if (frame === 55 * 60) scene.press(1100, 350, 55000, 1);
     scene.advance(1 / 60);
     seen.add(scene.cat.clip);
     if (frame % 8 === 0) finite(siamese.solve(scene.pose).joints);
@@ -102,6 +134,25 @@ test('Rest, wake, chase and stop work without a DOM', () => {
   assert.equal(scene.cat.speed, 0);
   assert.equal(other.world.simTime, 0);
   assert.equal(other.cat.x, 640);
+});
+
+test('A cat finishes rolls on the ground in both directions and does not roll at rest', () => {
+  const scene = playground();
+  const y = scene.actor.y;
+  const x = scene.actor.x;
+  scene.actor.yaw = Math.PI / 2;
+  scene.selectMode('rollForward');
+  for (let i = 0; i < 47; i++) scene.advance(1 / 60);
+  assert.ok(scene.actor.x > x + 110 && Math.abs(scene.actor.y - y) < 0.1);
+  assert.notEqual(scene.actor.clip, 'rollForward');
+  scene.selectMode('roll');
+  for (let i = 0; i < 47; i++) scene.advance(1 / 60);
+  assert.ok(Math.abs(scene.actor.x - x) < 1);
+  scene.world.allowIdleBallPlay = false;
+  for (let i = 0; i < 1200; i++) {
+    scene.advance(1 / 60);
+    assert.ok(!['roll','rollForward'].includes(scene.actor.clip));
+  }
 });
 
 test('Petting and ball drag, release and collision stay within the playground', () => {

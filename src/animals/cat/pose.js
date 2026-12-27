@@ -12,7 +12,7 @@ export const Pose = createPose({
   legFR:  {x: -8.8, y: 0, z: 15.5, curl: 0},
   legBL:  {x: 9.2,  y: 0, z: -15.5, curl: 0},
   legBR:  {x: -9.2, y: 0, z: -15.5, curl: 0},
-  tail:   {lift: 52 * DEG, side: 0, curlUp: 56 * DEG, curlSide: 0, tipUp: 0, sHook: 0, riseAt: 0.10, wave: 0, phase: 0, ground: 1},
+  tail:   {lift: 52 * DEG, side: 0, curlUp: 56 * DEG, curlSide: 0, tipUp: 0, sHook: 0, riseAt: 0.10, wave: 0, phase: 0, ground: 1, steady: 0, rearward: 0},
   eyes:   {open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, phase: 0},
   mouth:  {open: 0, tongue: 0, blush: 0},
   shadow: {alpha: 1, scale: 1},

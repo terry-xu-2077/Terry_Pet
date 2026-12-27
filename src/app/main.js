@@ -232,7 +232,11 @@ function tick(now) {
       renderScene();
     }
   } else if (!paused) {
-    scene.advance(dt);
+    scene.advance(dt, {landmarks:[
+      {x:world.width * 0.22,y:world.bottomY - 28 * world.scale,kind:'edge',interest:0.62},
+      {x:world.width * 0.78,y:world.bottomY - 28 * world.scale,kind:'edge',interest:0.58},
+      {x:world.width * 0.55,y:world.topY + 32 * world.scale,kind:'edge',interest:0.52}
+    ]});
     renderScene();
   }
   requestAnimationFrame(tick);

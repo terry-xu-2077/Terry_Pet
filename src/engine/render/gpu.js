@@ -86,10 +86,8 @@ void main() {
   int fullArea = (2 * d + 1) * (2 * d + 1);
   int low = int(0.468 * float(fullArea));
   int score = 0;
-  for (int dy = -4; dy <= 4; dy++) {
-    if (dy < -d || dy > d) continue;
-    for (int dx = -4; dx <= 4; dx++) {
-      if (dx < -d || dx > d) continue;
+  for (int dy = -d; dy <= d; dy++) {
+    for (int dx = -d; dx <= d; dx++) {
       ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
       if (texelFetch(uGeoTex, q, 0).y > 0.5) score++;
     }
@@ -102,8 +100,7 @@ void main() {
     outSoft = cur;
     return;
   }
-  for (int n = 1; n <= 4; n++) {
-    if (n > d) break;
+  for (int n = 1; n <= d; n++) {
     vec4 nb;
     nb = texelFetch(uGeoTex, clamp(p + ivec2(n, 0), ivec2(0), uSize - 1), 0);
     if (nb.y > 0.5) { outSoft = nb; return; }
@@ -635,10 +632,8 @@ void main() {
   // If empty pixel: gather outer outline from nearby filled silhouette pixels
   if (id == 0) {
     float maxA = 0.0;
-    for (int dy = -7; dy <= 7; dy++) {
-      if (dy < -kRad || dy > kRad) continue;
-      for (int dx = -7; dx <= 7; dx++) {
-        if (dx < -kRad || dx > kRad) continue;
+    for (int dy = -kRad; dy <= kRad; dy++) {
+      for (int dx = -kRad; dx <= kRad; dx++) {
         float dist = length(vec2(float(dx), float(dy)));
         float a = clamp(outR + 0.5 - dist, 0.0, 1.0);
         if (a <= maxA) continue;
@@ -686,10 +681,8 @@ void main() {
   // Gather interior crease cast by closer foreground parts onto this occluded background pixel
   int cRad = int(ceil(1.95 * fs + 0.5));
   float creaseA = 0.0;
-  for (int dy = -5; dy <= 5; dy++) {
-    if (dy < -cRad || dy > cRad) continue;
-    for (int dx = -5; dx <= 5; dx++) {
-      if (dx < -cRad || dx > cRad) continue;
+  for (int dy = -cRad; dy <= cRad; dy++) {
+    for (int dx = -cRad; dx <= cRad; dx++) {
       if (dx == 0 && dy == 0) continue;
       ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
       vec4 nb = texelFetch(uSoftTex, q, 0);

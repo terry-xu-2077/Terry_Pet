@@ -26,7 +26,8 @@ export const CLIPS = {
   meow:     {label: '喵叫',     duration: 1.10, loop: false, frames: 28, pose: clipMeow,     next: 'idle'},
   purr360:  {label: '转圈呼噜', duration: 2.60, loop: false, frames: 40, pose: clipPurr360,  next: 'idle'},
   spinFall: {label: '转晕仰肚', duration: 3.60, loop: false, frames: 48, pose: clipSpinFall, next: 'idle'},
-  roll:     {label: '打滚',     duration: 0.64, loop: true,  frames: 24, pose: clipRoll},
+  roll:     {label: '后滚',     duration: 0.75, loop: false, frames: 28, pose: clipRoll, next: 'idle'},
+  rollForward: {label: '前滚', duration: 0.75, loop: false, frames: 28, pose: q => clipRoll(q, 1), next: 'idle'},
   drink:    {label: '喝水',     duration: 1.50, loop: true,  frames: 24, pose: clipDrink},
   eat:      {label: '吃粮',     duration: 1.40, loop: true,  frames: 24, pose: clipEat}
 };

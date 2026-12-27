@@ -247,12 +247,12 @@ const ROLL_BASE = Pose.make({
   eyes:   {open: 0.15, happy: 0.9}
 });
 
-export function clipRoll(q) {
+export function clipRoll(q, direction = -1) {
   const p = Pose.clone(ROLL_BASE);
   const ang = TAU * q;
-  p.root.pitch = ang;
+  p.root.pitch = -direction * ang;
   const g = pow(0.5 + 0.5 * cos(ang - 130 * DEG), 1.5);
   p.earL.pitch = p.earR.pitch = (10 + 55 * g) * DEG;
   p.root.y = 2.2 * g;
-  return p;
+  return Pose.lerp(IDLE_0, p, smoothstep(0, 0.15, q) * (1 - smoothstep(0.82, 1, q)));
 }

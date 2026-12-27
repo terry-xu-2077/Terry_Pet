@@ -1,6 +1,8 @@
 import {addBall, addOval} from '../../engine/render/surface.js';
 import {packRGBA, velvet32} from '../../engine/render/color.js';
-import {TAU, clamp, smoothstep, ramp, add3, lerp3, turnAxes} from '../../engine/math.js';
+import {drawSleepEffect} from '../../engine/render/sleep.js';
+import {drawPetCall} from '../../engine/render/pet-call.js';
+import {TAU, mix, smoothstep, ramp, add3, lerp3, turnAxes} from '../../engine/math.js';
 
 const BODY = 1, HEAD = 2, BILL = 3, EYE = 4, WING = 5, FOOT = 6, MOUTH = 7;
 const colors = [0, packRGBA(255, 213, 91), packRGBA(255, 226, 119), packRGBA(254, 145, 57),
@@ -47,10 +49,15 @@ function build(s, rig) {
     }
     if (p.water.amount > 0.5) continue;
     const foot = j[side + 'Foot'], hip = j[side + 'Hip'];
-    const ankle = add3(foot, a.root.up, 2.8);
-    for (let i = 0; i <= 8; i++) addBall(s, lerp3(hip, ankle, i / 8), 2.3, FOOT);
+    const tuck = p.feet.tucked;
+    const ankle = add3(foot, a.root.up, mix(2.8, 1.2, tuck));
+    if (tuck < 0.92) {
+      const radius = 2.3 * (1 - smoothstep(0.48, 0.92, tuck));
+      for (let i = 0; i <= 8; i++) addBall(s, lerp3(hip, ankle, i / 8), radius, FOOT);
+    }
     const ax = turnAxes(a.root, 0, p[side + 'Foot'].pitch, 0);
-    addOval(s, add3(ankle, ax.nose, 4), ax, 6, 2.8, 8.5, FOOT);
+    addOval(s, add3(ankle, ax.nose, mix(4, 2.1, tuck)), ax,
+      mix(6, 5.35, tuck), mix(2.8, 1.65, tuck), mix(8.5, 6.3, tuck), FOOT);
   }
 }
 
@@ -111,6 +118,7 @@ export function createDuckSkin(plumage = null) {
       c.restore();
     },
     effects(c, rig, p) {
+      drawSleepEffect(c, rig.joints.head, p.fx.zzz, p.fx.phase, '#64504c');
       const {amount, wave} = p.water;
       if (amount >= 0.01) {
         c.globalAlpha = amount;
@@ -127,26 +135,7 @@ export function createDuckSkin(plumage = null) {
         c.beginPath(); c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6); c.stroke();
         c.globalAlpha = 1;
       }
-      const qk = p.fx?.quack || 0;
-      if (qk > 0.04) {
-        const hx = rig.joints.head.x, hy = rig.joints.head.y;
-        c.save();
-        const pop = 0.88 + 0.12 * smoothstep(0, 0.35, qk);
-        c.globalAlpha = clamp(qk * 1.15);
-        c.translate(clamp(hx + 24, -65, 65), hy - 34);
-        c.scale(pop, pop);
-        c.fillStyle = '#FFFDF9';
-        c.strokeStyle = '#2E231D';
-        c.lineWidth = 2.0;
-        c.beginPath();
-        c.roundRect(-24, -12, 48, 24, 12);
-        c.fill(); c.stroke();
-        c.fillStyle = '#2E231D';
-        c.font = '700 12px "Microsoft YaHei",sans-serif';
-        c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.fillText('嘎～', 0, 0);
-        c.restore();
-      }
+      drawPetCall(c, rig.joints.head, p.fx.quack, '嘎～');
     }
   };
 }

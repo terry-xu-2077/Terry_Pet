@@ -11,7 +11,7 @@ export function createBall() {
 }
 
 export function updateBall(toy, world, dt) {
-  const {width, topY, bottomY, scale, simTime, dragId} = world;
+  const {width, leftX = 0, topY, bottomY, scale, simTime, dragId} = world;
   const bScale = min(1.08, scale * 0.86);
   if (dragId === null) {
     toy.x += toy.vx * dt;
@@ -22,11 +22,11 @@ export function updateBall(toy, world, dt) {
     const damp = Math.exp(-DRAG * dt);
     toy.vx *= damp; toy.vy *= damp;
     if (spd < 4) { toy.vx = 0; toy.vy = 0; }
-    const m = min(width / 3, 96 * scale);
+    const m = min(width / 3, world.ballMargin ?? 96 * scale);
     const minY = topY;
     let bounced = false;
-    if (toy.x < m)         { toy.x = m;         toy.vx = abs(toy.vx) * 0.78;  bounced = true; }
-    if (toy.x > width - m) { toy.x = width - m; toy.vx = -abs(toy.vx) * 0.78; bounced = true; }
+    if (toy.x < leftX + m)         { toy.x = leftX + m;         toy.vx = abs(toy.vx) * 0.78;  bounced = true; }
+    if (toy.x > leftX + width - m) { toy.x = leftX + width - m; toy.vx = -abs(toy.vx) * 0.78; bounced = true; }
     if (toy.y < minY)      { toy.y = minY;      toy.vy = abs(toy.vy) * 0.78;  bounced = true; }
     if (toy.y > bottomY)   { toy.y = bottomY;   toy.vy = -abs(toy.vy) * 0.78; bounced = true; }
     if (bounced && spd > 140) world.ripple = {x: toy.x, y: toy.y, t: simTime};
@@ -34,7 +34,7 @@ export function updateBall(toy, world, dt) {
 }
 
 export function hitBall(toy, world, actor, power, random = Math.random, aim) {
-  const {width, scale, topY, bottomY, simTime} = world;
+  const {width, leftX = 0, scale, topY, bottomY, simTime} = world;
   if (aim) {
     const angle = Math.atan2(aim.y - toy.y, aim.x - toy.x) + (random() * 2 - 1) * aim.spread;
     const dx = cos(angle), dy = sin(angle) / 0.72;
@@ -54,9 +54,9 @@ export function hitBall(toy, world, actor, power, random = Math.random, aim) {
   let vx = ax * cj - ay * sj;
   let vy = ax * sj + ay * cj;
   const edgeX = min(width / 3, 130 * scale);
-  if ((toy.x < edgeX && vx < -0.35) || (toy.x > width - edgeX && vx > 0.35)) {
+  if ((toy.x < leftX + edgeX && vx < -0.35) || (toy.x > leftX + width - edgeX && vx > 0.35)) {
     const ty = toy.y > (topY + bottomY) * 0.5 ? -1 : 1;
-    vx = (toy.x < edgeX ? 1 : -1) * 0.25 + ax * 0.25;
+    vx = (toy.x < leftX + edgeX ? 1 : -1) * 0.25 + ax * 0.25;
     vy = ty * 0.92;
   }
   if (vx * ax + vy * ay < 0.15) {
@@ -71,8 +71,8 @@ export function hitBall(toy, world, actor, power, random = Math.random, aim) {
 }
 
 export function dragBall(toy, world, x, y, now) {
-  const {width, scale, topY, bottomY} = world;
-  const nx = clamp(x, scale * 46, width - scale * 46);
+  const {width, leftX = 0, scale, topY, bottomY, ballMargin = scale * 46} = world;
+  const nx = clamp(x, leftX + ballMargin, leftX + width - ballMargin);
   const ny = clamp(y, topY, bottomY);
   const dx = nx - toy.x, dy = ny - toy.y;
   const bScale = min(1.08, scale * 0.86);

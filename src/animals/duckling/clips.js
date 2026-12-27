@@ -72,6 +72,8 @@ function quack(q) {
   p.head.pitch -= 0.29 * call;
   p.head.y += 3 * call;
   wings(p, -1.05 + call * 0.6);
+  p.fx.quack = call;
+  p.fx.phase = q;
   return p;
 }
 
@@ -103,17 +105,26 @@ function swim(q) {
 }
 
 function sit(q, sleeping = false) {
-  const p = idle(q);
-  p.body.y = 14.8 + 0.45 * sinC(q);
-  p.leftFoot.z = p.rightFoot.z = 10;
+  const p = duckPose.rest();
+  p.body.y = 14.8;
+  p.feet.tucked = 1;
+  for (const [side, sign] of sides) {
+    Object.assign(p[side + 'Foot'], {x: sign * 6.2, y: 0.1, z: 2.8});
+    Object.assign(p[side + 'Wing'], {x: sign * 11.5, y: 9});
+  }
+  p.head.yaw = 0.15 * sinC(q);
+  p.head.pitch = 0.08 * cosC(q);
+  p.face.blink = bump(q, 0.71, 0.035);
   p.head.y -= sleeping ? 7 : 2;
   if (sleeping) {
     p.face.blink = 1;
     p.head.yaw = 0.82;
     p.head.roll = -0.32;
     p.head.pitch = 0.34 + 0.04 * sinC(q);
+    p.fx.zzz = 1;
+    p.fx.phase = q;
   }
-  wings(p, -0.57 + 0.06 * sinC(q));
+  wings(p, -1.22);
   return p;
 }
 

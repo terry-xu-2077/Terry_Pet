@@ -1,0 +1,5 @@
+{
+  "identifier": "desktop-events",
+  "windows": ["yarn", "screen-prop", "pet", "pet-slot-*"],
+  "permissions": ["core:event:allow-listen"]
+}

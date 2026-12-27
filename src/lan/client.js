@@ -2,6 +2,7 @@ import {animals} from '../animals/catalog.js';
 import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {createPlayground} from '../playground/scene.js';
+import {carriedBallScale, yarnCarryWeight, yarnInMouth, yarnPlayPose} from '../toys/yarn-play.js';
 import {drawArenaBall, getBallSpec, pickRandomBall} from './balls.js';
 import {TAU, clamp, follow, mix, wrapAngle} from '../engine/math.js';
 import {
@@ -34,6 +35,8 @@ const inlineRenameSave = document.getElementById('inlineRenameSave');
 const inlineRenameCancel = document.getElementById('inlineRenameCancel');
 const editProfileBtn = document.getElementById('editProfileBtn');
 const controlModeBtn = document.getElementById('controlModeBtn');
+const fetchBallBtn = document.getElementById('fetchBallBtn');
+const passBallBtn = document.getElementById('passBallBtn');
 const statusBadge = document.getElementById('statusBadge');
 const addBotBtn = document.getElementById('addBotBtn');
 const removeBotBtn = document.getElementById('removeBotBtn');
@@ -102,11 +105,15 @@ let soloPaused = false;
 let floorDragId = null;    // active pointer guiding the pet in 鼠标操作 mode
 let roomEpoch = Date.now();
 let watchCharge = 0;       // 0..1 progressive ball-interest buildup
+let ballStillFor = 5;
 let chasePhase = 'none';   // 'none' | 'watching' | 'stalking' | 'chasing'
 let chaseCooldown = 0;     // simTime cooldown after collision or disruption
 let wasAutoPlaying = false;
 let lastBallTouchUuid = null;
 let ballRound = 0;
+let remotePlay = null;
+let lastPlaySync = 0;
+let publishingPlay = false;
 let scores = [];
 let localGoals = 0;
 let ballCorrectionX = 0;
@@ -236,6 +243,7 @@ function packLocalState() {
     speed: a.speed || 0,
     facKind: activeFacility?.phase === 'using' ? activeFacility.action : null,
     meow: (a.meowTime ?? -1) >= 0 || (a.quackTime ?? -1) >= 0,
+    greetingTo: scene.encounter.greetingTo ?? null, approaching: scene.encounter.approaching ?? null,
     bubble
   };
 }
@@ -314,6 +322,8 @@ function applyPeerState(peer, st) {
   peer.remoteSpeed = Number(st.speed) || 0;
   peer.facKind = st.facKind || null;
   peer.meow = Boolean(st.meow);
+  peer.greetingTo = st.greetingTo ?? null;
+  peer.approaching = st.approaching ?? null;
   if (st.bubble && st.bubble !== peer.bubbleIcon) {
     peer.bubbleIcon = st.bubble;
     peer.bubbleT = performance.now() / 1000;
@@ -351,14 +361,13 @@ function updateProgressiveBallInterest(dt) {
   const p = profile.personality || buildPersonality({});
   const spec = getBallSpec(ballType);
 
-  if (world.simTime >= chaseCooldown && ballSpd > 55 * sc && distToBall < 480 * sc) {
+  if (ballSpd > 0) {
     // Progressive buildup: faster & closer ball + ball type interest multiplier raises interest smoothly
-    const prox = clamp(1 - distToBall / (500 * sc), 0.25, 1);
-    const spdFactor = clamp(ballSpd / (260 * sc), 0.35, 1.5);
+    const prox = clamp(1 - distToBall / (500 * sc), 0.10, 1);
+    const spdFactor = 0.10 + clamp(ballSpd / (260 * sc), 0, 1.4);
     const drive = (0.42 + p.playful * 0.45 + p.ballDrive * 0.35) * spec.interestMul;
     watchCharge = min(1, watchCharge + dt * drive * prox * spdFactor * 0.62);
-  } else {
-    watchCharge = max(0, watchCharge - dt * 0.22);
+  } else if (ballStillFor >= 5 - 1e-8) {
     if (watchCharge < 0.22 && (chasePhase === 'watching' || chasePhase === 'stalking')) {
       chasePhase = 'none';
       world.speedFactor = 1;
@@ -366,6 +375,7 @@ function updateProgressiveBallInterest(dt) {
       if (a.mode === 'sit') scene.selectMode('follow');
     }
   }
+  if (world.simTime < chaseCooldown) return;
 
   if (watchCharge >= 1.0) {
     // Threshold full -> launch into active ball chase!
@@ -521,6 +531,9 @@ function collideBallWithPets() {
 // Core Mechanic 2: Soccer Goal & Celebration
 // =========================================================
 function handleGoalScored(msg) {
+  scene.stopBallPlay();
+  remotePlay = null;
+  publishingPlay = false;
   sfx.playConfirm();
   goalFlash = 1.0;
   if (Array.isArray(msg.scores)) scores = msg.scores;
@@ -972,6 +985,8 @@ function connectLan() {
     } else if (msg.type === 'ball' && msg.ball) {
       const b = msg.ball;
       if (Number.isInteger(b.round) && b.round !== ballRound) return;
+      remotePlay = b.play ? {job:b.play, received:performance.now()} : null;
+      if (remotePlay && scene.localPlay) scene.stopBallPlay();
       if (b.ballType) ballType = b.ballType;
       if (typeof b.colorIdx === 'number') ballColorIdx = b.colorIdx;
       const bp = fromNorm(b.nx, b.ny);
@@ -1027,7 +1042,7 @@ function connectLan() {
   };
 }
 
-function broadcastBall(fast = false, hitterUuid = profile?.uuid || null) {
+function broadcastBall(fast = false, hitterUuid = profile?.uuid || null, play) {
   const spanY = max(1, world.bottomY - world.topY);
   const {nx, ny} = toNorm(toy.x, toy.y);
   if (hitterUuid) lastBallTouchUuid = hitterUuid;
@@ -1039,7 +1054,7 @@ function broadcastBall(fast = false, hitterUuid = profile?.uuid || null) {
     nvy: toy.vy / spanY,
     spin: toy.spin || 0,
     hitterUuid,
-    fast
+    fast, ...(play === undefined ? {} : {play})
   });
 }
 
@@ -1047,6 +1062,19 @@ function broadcastBall(fast = false, hitterUuid = profile?.uuid || null) {
 // UI Wiring
 // =========================================================
 const HIDDEN_ACTIONS = new Set(['paw', 'roll']);
+
+function requestBallExercise(mode) {
+  activeFacility = null;
+  chasePhase = 'none';
+  world.speedFactor = 1;
+  world.pointer = null;
+  scene.selectMode('follow');
+  scene.requestBallPlay(mode);
+  syncFacilityButtons();
+}
+
+fetchBallBtn.onclick = () => requestBallExercise('fetch');
+passBallBtn.onclick = () => requestBallExercise('pass');
 
 function syncControlModeBtn() {
   world.directMove = mouseControl;
@@ -1482,7 +1510,18 @@ function renderAll(nowSec, dt, sunspot) {
 
   // 5. Depth-sort remaining pets, Roomba, and tennis ball by ground Y
   const drawables = [];
-  drawables.push({
+  const carried = yarnCarryWeight(scene.play);
+  const drawCarriedBall = (animal, pose, point, drawPet) => {
+    const mouth = yarnInMouth(animal, pose);
+    const drawBall = () => drawArenaBall(ctx, mix(toy.x, point.x + mouth.x * scale, carried),
+      mix(toy.y, point.y + mouth.y * scale, carried), mix(bScale, scale * carriedBallScale, carried),
+      toy.spin, ballType, ballColorIdx);
+    const behindPet = mouth.behind || carried < 0.72;
+    if (behindPet) drawBall();
+    drawPet();
+    if (!behindPet) drawBall();
+  };
+  if (carried === null) drawables.push({
     y: ballY + 17 * scale,
     draw: () => {
       ctx.save();
@@ -1504,7 +1543,10 @@ function renderAll(nowSec, dt, sunspot) {
     drawables.push({
       y: la.y,
       draw: () => {
-        scene.animal.draw(ctx, la.x, la.y, scale, localPose, false, localLayer);
+        const drawPet = () => scene.animal.draw(ctx, la.x, la.y, scale, localPose, false, localLayer);
+        if (carried !== null && scene.play?.slot === (profile?.uuid ?? 0)) {
+          drawCarriedBall(scene.animal, localPose, la, drawPet);
+        } else drawPet();
         const headH = (scene.animal.species === '猫' ? 84 : 74) * scale + (la.lift || 0) * scale * 0.927;
         drawNameTag(ctx, la.x, la.y - headH, profile?.petName || scene.animal.label, profile?.username, true, scale);
         if (localBubble) drawEmoteBubble(ctx, la.x, la.y - headH, localBubble.icon, nowSec - localBubble.t, scale);
@@ -1522,9 +1564,14 @@ function renderAll(nowSec, dt, sunspot) {
         const clipName = peer.renderClip && peer.animal.clips[peer.renderClip]
           ? peer.renderClip
           : (peer.animal.clips[peer.clip] ? peer.clip : 'idle');
-        const rp = peer.animal.sample(clipName, peer.progress || 0, peer.yaw);
+        let rp = peer.animal.sample(clipName, peer.progress || 0, peer.yaw);
         if (peer.lift > 0.5 && 'lift' in rp) rp.lift = peer.lift;
-        drawPeerAnimal(ctx, peer, peer.x, peer.y, scale, rp, frameMs, peerRasterBudget);
+        const play = scene.play;
+        rp = yarnPlayPose(peer.animal, rp, play?.slot === peer.uuid ? play : null,
+          play?.struck === peer.uuid ? play.strike_elapsed : null);
+        const drawPet = () => drawPeerAnimal(ctx, peer, peer.x, peer.y, scale, rp, frameMs, peerRasterBudget);
+        if (carried !== null && play?.slot === peer.uuid) drawCarriedBall(peer.animal, rp, peer, drawPet);
+        else drawPet();
         const headH = (peer.animal.species === '猫' ? 84 : 74) * scale + (peer.lift || 0) * scale * 0.927;
         drawNameTag(ctx, peer.x, peer.y - headH, peer.profile?.petName, peer.profile?.username, false, scale);
         if (peer.bubbleIcon) drawEmoteBubble(ctx, peer.x, peer.y - headH, peer.bubbleIcon, nowSec - peer.bubbleT, scale);
@@ -1729,6 +1776,11 @@ field.onpointerdown = e => {
     return;
   }
   const allowGrab = !mouseControl && scene.canGrabPet(pt.x, pt.y);
+  if (scene.localPlay?.phase === 'offer' && hypot(pt.x - toy.x, pt.y - toy.y) < 42 && !allowGrab) {
+    if (scene.press(pt.x, pt.y, performance.now(), e.pointerId)) field.setPointerCapture(e.pointerId);
+    syncCursor(pt.x, pt.y);
+    return;
+  }
   // 2. Clicking the ball (prioritized over nearby facilities so tapping the ball never sends pet into a house!)
   //    - In 鼠标操作 mode: command our pet to sprint straight to the ball and swat it!
   //    - In 自由行动 mode: players cannot drag/control the goal ball directly.
@@ -1782,7 +1834,6 @@ field.onpointerdown = e => {
     a.autoPlay = false;
     a.returning = false;
     a.autoStretch = false;
-    a.autoRoll = false;
     a.startDelay = 0;
     a.following = true;
     scene.selectMode('follow');
@@ -1870,10 +1921,49 @@ function loop(ts) {
 
   const prevBallX = toy.x;
   const prevBallY = toy.y;
-  scene.advance(dt);
+  if (remotePlay && ts - remotePlay.received > 1800) remotePlay = null;
+  const remoteJob = remotePlay && {...remotePlay.job,
+    elapsed:remotePlay.job.elapsed + max(0, ts - remotePlay.received) / 1000,
+    strike_elapsed:remotePlay.job.strike_elapsed + max(0, ts - remotePlay.received) / 1000};
+  const companions = [...peers.values()].map(peer => ({
+    slot:peer.uuid, x:peer.x, y:peer.y, yaw:peer.yaw, scale:world.scale, moving:peer.remoteSpeed > 12 * world.scale,
+    is_duck:peer.animal.species === '鸭',
+    airborne:peer.lift > 0 || peer.clip === 'fly',
+    play_available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
+    available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
+    greeting_to:peer.greetingTo, approaching:peer.approaching
+  }));
+  const landmarks = !mouseControl && !activeFacility && chasePhase === 'none' ? [
+    ...activeProps.map(prop => {
+      const focus = fromNorm(prop.nx, prop.ny);
+      const dx = scene.actor.x - focus.x, dy = scene.actor.y - focus.y;
+      const step = 42 * world.scale / max(1, hypot(dx, dy));
+      return {x:focus.x + dx * step, y:focus.y + dy * step, focus, kind:'prop', interest:0.95};
+    }),
+    {x:world.width * 0.22,y:world.bottomY - 50 * world.scale,kind:'edge',interest:0.58},
+    {x:world.width * 0.82,y:world.topY + 70 * world.scale,kind:'edge',interest:0.52}
+  ] : undefined;
+  passBallBtn.hidden = !companions.length;
+  scene.advance(dt, {
+    slot:profile?.uuid ?? 0, companions, remotePlay:remoteJob,
+    allowBallPlay:!activeFacility && celebrateTimer === 0 && floorDragId === null,
+    facilitySleep:activeFacility?.phase === 'using', landmarks,
+    socializing:!mouseControl && !activeFacility && chasePhase === 'none' && celebrateTimer === 0
+  });
+  ballStillFor = toy.vx !== 0 || toy.vy !== 0 ? 0 : ballStillFor + dt;
+  if (ballStillFor >= 5 - 1e-8) watchCharge = 0;
+  fetchBallBtn.disabled = passBallBtn.disabled = Boolean(scene.play);
+  if (scene.localPlay && (scene.playedBall || ts - lastPlaySync >= 100)) {
+    broadcastBall(false, null, scene.localPlay);
+    publishingPlay = true;
+    lastPlaySync = ts;
+  } else if (!scene.localPlay && publishingPlay) {
+    broadcastBall(false, null, null);
+    publishingPlay = false;
+  }
   const aimedShot = toy.aimedShotAt === world.simTime;
   let scored = false;
-  if (world.dragId === null) {
+  if (world.dragId === null && !scene.play) {
     const hitGoalSide = goalZone ? collideBallWithGoal(goalZone, toy, prevBallX, prevBallY) : false;
     scored = !hitGoalSide && crossedGoalLine(goalZone, toy, prevBallX, prevBallY);
     const hitFac = collideBallWithFacilities(facilities, toy);
@@ -1886,17 +1976,20 @@ function loop(ts) {
     scene.actor.autoPlay = false;
     scene.actor.returning = false;
   }
-  updateRoomba(dt);
-  updateProgressiveBallInterest(dt);
+  if (!scene.play) {
+    updateRoomba(dt);
+    if (!scene.encounter.active && !scene.napping) updateProgressiveBallInterest(dt);
+  }
   updatePetCollisions();
-  updateFacilityLogic(dt, sunspot);
+  if (!scene.napping && !scene.play && !scene.encounter.active) updateFacilityLogic(dt, sunspot);
   syncActionButtons();
 
   // Play local vocalizations (random 1 of 3 meows for cats, quack for ducks) and petting purrs
   const localActor = scene.actor;
   if (localActor) {
     const isCat = scene.animal.species === '猫';
-    const vocalNow = (localActor.meowTime ?? -1) >= 0 || (localActor.quackTime ?? -1) >= 0 || localActor.clip === 'meow';
+    const vocalNow = (localActor.meowTime ?? -1) >= 0 || (localActor.quackTime ?? -1) >= 0 ||
+      localActor.clip === 'meow' || localActor.clip === 'quack';
     if (vocalNow && !prevLocalVocal) {
       if (isCat) sfx.playMeow(0.72);
       else sfx.playQuack(0.68);
@@ -1914,7 +2007,7 @@ function loop(ts) {
   const curSpd = hypot(toy.vx, toy.vy);
   const maxSpd = 560 * sc;
 
-  if (world.dragId === null && (aimedShot
+  if (world.dragId === null && !scene.play && (aimedShot
     || (ts - lastRemoteBallTs > 140 && ts - lastBallSend > 180 && curSpd > prevSpd + 65 * sc))) {
     // Apply per-ball kick character once per genuine kick, strictly capped by maxSpd
     let vx = toy.vx * bSpec.speedMul;
@@ -1937,7 +2030,7 @@ function loop(ts) {
     sfx.playPawHit(clamp(hypot(toy.vx, toy.vy) / maxSpd, 0.25, 1));
     broadcastBall(fast, profile?.uuid || null);
     lastBallSend = ts;
-  } else if (world.dragId === null && curSpd > 8) {
+  } else if (world.dragId === null && !scene.play && curSpd > 8) {
     // Gentle per-ball rolling nuance: yarn slows slightly faster, never accelerates
     if (bSpec.dragMul > 1) {
       const extra = Math.exp(-(bSpec.dragMul - 1) * 1.1 * dt);

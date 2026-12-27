@@ -2,7 +2,7 @@ import { DEG, clamp, mix, smoothstep, wrapAngle, follow } from './math.js';
 const {sin, cos, sqrt, abs, min, max} = Math;
 
 export function steer(actor, dt, config, input) {
-  const {heading, canMove, aim, dist, stopDist, scale, speedFactor, bounds, externalMotion} = input;
+  const {heading, canMove, aim, dist, stopDist, scale, speedFactor, bounds, externalMotion, pursuit} = input;
   const {maxTurn, walk, run, accelerate, brake, decelerate, near, far} = config;
   let wantedYaw = actor.yaw;
   if (canMove && (actor.following || aim)) wantedYaw = heading;
@@ -16,7 +16,8 @@ export function steer(actor, dt, config, input) {
   const maxWalk = walk * scale * speedFactor;
   const maxRun  = run * scale * speedFactor;
   const runFactor = smoothstep(near * scale, far * scale, dist);
-  const speedCap = mix(maxWalk, maxRun, runFactor);
+  const speedCap = pursuit == null ? mix(maxWalk, maxRun, runFactor) :
+    mix(maxWalk * 0.83, run * scale * 0.90, pursuit * smoothstep(40 * scale, 102 * scale, dist));
   const gap = max(0, dist - stopDist);
   const brakeLimit = sqrt(2 * brake * scale * gap);
   const align = max(0, cos(yawErr));

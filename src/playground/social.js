@@ -1,0 +1,111 @@
+import {clamp} from '../engine/math.js';
+
+export function petClearance(scale, peer) {
+  return 42 * (scale + (peer.scale ?? scale));
+}
+
+export function petSpacing(actor, slot, peers, scale, dt) {
+  let x = 0, y = 0;
+  for (const peer of peers) {
+    if (peer.airborne) continue;
+    const dx = actor.x - peer.x, dy = actor.y - peer.y;
+    const distance = Math.hypot(dx, dy);
+    const gap = petClearance(scale, peer) - distance;
+    if (gap <= 0) continue;
+    const step = Math.min(220 * scale, gap * 8) * dt;
+    x += step * (distance > 0.01 ? dx / distance : slot < peer.slot ? -1 : 1);
+    y += step * (distance > 0.01 ? dy / distance : 0);
+  }
+  return {x, y};
+}
+
+export function socialCuriosity(personality, petId, animalId) {
+  let character = 0;
+  for (const c of `${petId}/${animalId}`) character = (character * 31 + c.charCodeAt(0)) >>> 0;
+  return clamp(0.48 * personality.playful + 0.27 * (1 - personality.lazy) +
+    0.12 * personality.talkative + 0.18 * ((character % 101) / 100), 0, 1);
+}
+
+export function createPetSocial(slot, random = Math.random) {
+  let approach;
+  let reply;
+  let greetingTo = null;
+  let facingSlot;
+  let hold = 0;
+  let nextAttempt = 2 + (typeof slot === 'number' ? slot : slot.charCodeAt(0) % 6) * 0.6;
+  let time = 0;
+  const answered = new Set();
+
+  function advance(dt, actor, peers, {available, interrupt, ready, scale, curiosity, preferCat = false}) {
+    time += dt;
+    const distance = peer => Math.hypot(peer.x - actor.x, peer.y - actor.y);
+    for (const id of answered) {
+      if (!peers.some(peer => peer.slot === id && peer.greeting_to === slot)) answered.delete(id);
+    }
+    if (hold > 0) {
+      hold -= dt;
+      if (!interrupt && hold > 0) return {active: true, greetingTo, face: peers.find(peer => peer.slot === facingSlot)};
+      hold = 0;
+      greetingTo = null;
+      return {finished: true};
+    }
+    if (!available) {
+      approach = reply = null;
+      return {};
+    }
+
+    const invitation = peers.find(peer => peer.greeting_to === slot && !answered.has(peer.slot) &&
+      distance(peer) <= petClearance(scale, peer) + 70 * scale);
+    if (invitation && reply?.slot !== invitation.slot) {
+      reply = {slot: invitation.slot, time: time + 0.75};
+      approach = null;
+    }
+    if (reply && invitation) {
+      if (!ready || time < reply.time) return {active: true, face: invitation};
+      answered.add(invitation.slot);
+      reply = null;
+      facingSlot = invitation.slot;
+      hold = 1.45;
+      nextAttempt = time + 7;
+      return {active: true, face: invitation, greet: true};
+    }
+    reply = null;
+
+    if (!approach && time >= nextAttempt) {
+      nextAttempt = time + 1.3 + (1 - curiosity) * 3;
+      const preferred = other => preferCat && other.is_duck === false;
+      const peer = peers.filter(other => (other.moving || preferred(other)) && other.available && !other.airborne &&
+        distance(other) <= (250 + 270 * curiosity + (preferred(other) ? 135 : 0)) * scale &&
+        distance(other) > petClearance(scale, other) * (preferred(other) ? 0.72 : 1))
+        .sort((a, b) => (Number(preferred(b)) - Number(preferred(a))) || distance(a) - distance(b))[0];
+      if (peer && random() < (preferred(peer) ? Math.max(0.72, curiosity) : curiosity)) {
+        approach = {slot: peer.slot, until: time + 7};
+      }
+    }
+    if (!approach) return {};
+    const peer = peers.find(other => other.slot === approach.slot);
+    if (!peer?.available || peer.airborne || approach.until < time ||
+        (peer.approaching === slot && peer.slot < slot)) {
+      approach = null;
+      nextAttempt = time + 3;
+      return {};
+    }
+
+    const range = distance(peer);
+    const reach = petClearance(scale, peer) + 22 * scale;
+    if (range <= reach + 10 * scale) {
+      if (!ready) return {active: true, face: peer, approaching: peer.slot};
+      approach = null;
+      facingSlot = peer.slot;
+      greetingTo = peer.slot;
+      hold = 2.65;
+      nextAttempt = time + 9;
+      return {active: true, face: peer, greet: true, greetingTo};
+    }
+    const step = Math.min(range - reach, 95 * scale) / range;
+    return {active: true, approaching: peer.slot,
+      target: {x: actor.x + (peer.x - actor.x) * step, y: actor.y + (peer.y - actor.y) * step}};
+  }
+
+  return {advance};
+}

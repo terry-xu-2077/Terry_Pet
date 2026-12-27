@@ -1,0 +1,35 @@
+export function createYarnInterest(random = Math.random) {
+  let value = 0;
+  let engaged = false;
+  let restBeforeRecovery = 0;
+
+  function recoverAfterSleep(drive) {
+    restBeforeRecovery = 0;
+    if (random() < 0.55 + 0.35 * drive) {
+      value = Math.max(value, 0.54 + 0.14 * drive + 0.20 * random());
+      engaged = true;
+    }
+  }
+
+  function advance(dt, speed, threshold, drive = 0.5, {decay = 0.10, playing = false, seed = false, canRecover = false, approaching = false} = {}) {
+    const wasEngaged = engaged;
+    restBeforeRecovery = Math.max(0, restBeforeRecovery - dt);
+    const rebuilding = canRecover && speed === 0 && !engaged;
+    if (seed) value = Math.max(value, 0.64 + 0.26 * drive);
+    if (speed > 0 && !playing) {
+      const gain = (0.10 + Math.min(1.6, speed / 155)) * (0.52 + 0.96 * drive);
+      value = Math.min(1, value + gain * dt);
+    } else if (rebuilding && restBeforeRecovery === 0) {
+      value = Math.min(1, value + (0.030 + 0.039 * drive) * dt);
+    } else if (!rebuilding && !approaching) {
+      value = Math.max(0, value - decay * dt * (playing && speed > 0 ? 0.53 : 1));
+    }
+    const start = speed > 0 ? threshold : Math.max(threshold, 0.49 + 0.10 * drive);
+    engaged = engaged ? value > threshold * 0.55 : value >= start;
+    const expired = wasEngaged && !engaged;
+    if (expired) restBeforeRecovery = 6 + 10 * (1 - drive) + 4 * random();
+    return {engaged, gained: !wasEngaged && engaged, expired};
+  }
+
+  return {advance, recoverAfterSleep, get value() { return value; }};
+}

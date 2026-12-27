@@ -15,6 +15,7 @@ const gaits = ['walk', 'jog', 'run'];
 export function createDuckBehavior(animal, world, random = Math.random) {
   let flyOnNextChance = true;
   let phase = 0, gait = 0, lastHit = -1, nextFlight = 0, gaze = 0;
+  let flightRunUp = 0;
   const strides = gaits.map(name => animal.clips[name]);
   const player = createPlayer(animal, {
     sampleLive(name) {
@@ -26,10 +27,12 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     onEnd(name) {
       if (name === 'fly') {
         gait = 0;
+        actor.speed = 0;
+        actor.flightTarget = null;
         if (actor.mode === 'fly') world.pointer = null;
         if (actor.mode === 'tennis' || actor.autoPlay) {
           lastHit = world.simTime;
-          actor.ballInterest = Math.max(0, actor.ballInterest - 0.12);
+          if (!world.managedBallInterest) actor.ballInterest = Math.max(0, actor.ballInterest - 0.12);
         }
       }
       if (actor.mode !== 'tennis') actor.mode = 'follow';
@@ -95,7 +98,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     actor.restTime = 0;
   }
 
-  function selectMode(mode) {
+  function selectMode(mode, destination = null) {
     if (actor.grabbed) {
       if (mode === 'quack') actor.quackTime = 0;
       return;
@@ -109,9 +112,8 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     actor.returning = false;
     actor.autoEmoteTimer = 0;
     if (mode === 'run' || mode === 'fly') {
-      world.pointer = travelTarget(actor, world);
-      if (mode === 'fly') takeOff();
-      else if (!gaits.includes(actor.clip)) player.play('idle');
+      world.pointer = destination ?? travelTarget(actor, world);
+      flightRunUp = 0;
       return;
     }
     if (mode === 'tennis') {
@@ -122,7 +124,9 @@ export function createDuckBehavior(animal, world, random = Math.random) {
   }
 
   function takeOff() {
-    actor.speed = actor.turnRate = 0;
+    actor.takeoffSpeed = actor.speed;
+    actor.flightTarget = world.pointer;
+    actor.turnRate = 0;
     actor.following = false;
     if (actor.mode === 'fly') nextFlight = world.simTime + 2.8;
     player.play('fly', 0.1);
@@ -159,6 +163,8 @@ export function createDuckBehavior(animal, world, random = Math.random) {
 
   function update(dt) {
     const {toy, scale, simTime, speedFactor, bounds} = world;
+    const traits = world.petPersonality;
+    const ballThreshold = traits?.ballThreshold ?? actor.ballThreshold;
     actor.quirkCooldown = Math.max(0, actor.quirkCooldown - dt);
     if (actor.quackTime >= 0) {
       actor.quackTime += dt;
@@ -229,7 +235,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       advanceFlight(animal, actor, world, previous, dt, random);
       return;
     }
-    const playing = actor.mode === 'tennis' || actor.autoPlay, running = actor.mode === 'run';
+    const playing = actor.mode === 'tennis' || actor.autoPlay, running = actor.mode === 'run' || actor.mode === 'fly';
     const shot = playing && !world.directMove && world.dragId === null
       ? world.planBallShot?.(actor, animal.id, 42 * scale) : null;
     const target = playing
@@ -255,14 +261,14 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     } else if (dist > stopDist + startPad) actor.following = true;
 
     // Hidden ball-interest fatigue while playing, and recovery while resting.
-    if (playing && world.dragId === null) {
-      actor.ballInterest = Math.max(0, actor.ballInterest - dt * 0.085);
-      if (actor.autoPlay && actor.ballInterest <= actor.ballThreshold && !peck) {
+    if (playing && world.dragId === null && !world.managedBallInterest) {
+      actor.ballInterest = Math.max(0, actor.ballInterest - dt * (traits?.ballDecay ?? 0.085));
+      if (actor.autoPlay && actor.ballInterest <= ballThreshold && !peck) {
         actor.autoPlay = false;
         actor.returning = true;
         actor.following = true;
       }
-    } else if (!playing) {
+    } else if (!playing && !world.managedBallInterest) {
       actor.ballInterest = Math.min(1, actor.ballInterest + dt * 0.042);
     }
 
@@ -273,7 +279,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     const x = actor.x, y = actor.y;
     const {maxWalk} = steer(actor, dt, running ? dash : motion, {
       heading, dist, stopDist, canMove: active && !peck, aim: playing && (shot ? shot.ready : dist > 10),
-      scale, speedFactor, bounds
+      scale, speedFactor, bounds, pursuit: world.pursuit
     });
     const invScale = 1 / Math.max(0.35, scale);
     actor.travelVx = ((actor.x - x) * invScale) / Math.max(0.008, dt);
@@ -282,14 +288,25 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     if (!active) return;
     const error = wrapAngle(heading - actor.yaw);
     gaze = mix(gaze, clamp(error, -0.56, 0.56), follow(9, dt));
+    const runningStraight = actor.speed > 135 * scale && Math.abs(error) < 0.42;
+    flightRunUp = runningStraight ? flightRunUp + dt : 0;
+    if (actor.mode === 'fly') {
+      if (dist < 70 * scale && !runningStraight) {
+        actor.mode = 'follow';
+      } else if (dist > 105 * scale && flightRunUp >= 0.16 && actor.clip === 'run') {
+        takeOff();
+        return;
+      }
+    }
     if (playing && world.dragId === null) {
       if (peck) {
         const impact = animal.clips.peck.duration * 0.48;
         if (previous < impact && actor.clipTime >= impact && (shot ? shot.ready : dist < 70 * scale)) {
           hitBall(toy, world, actor, shot?.power ?? (0.62 + random() * 0.27), random, shot?.aim);
-          actor.ballInterest = Math.max(0, actor.ballInterest - 0.06);
+          if (!world.managedBallInterest) actor.ballInterest = Math.max(0, actor.ballInterest - 0.06);
         }
-      } else if (!shot && dist > 95 * scale && dist < 195 * scale && Math.abs(error) < 0.48 &&
+      } else if (!shot && (actor.mode === 'tennis' || world.allowIdleBallPlay !== false)
+                 && dist > 95 * scale && dist < 230 * scale && flightRunUp >= 0.10 &&
                  simTime >= nextFlight && Math.hypot(toy.vx, toy.vy) < 380 * scale) {
         // Consume even a skipped chance so the next frame cannot retry it.
         nextFlight = simTime + 2.8;
@@ -322,8 +339,10 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       const t = actor.restTime;
       if (!playing && !actor.returning && actor.mode === 'follow' && t < 20 && t >= actor.nextIdleAct && actor.quirkCooldown <= 0) {
         actor.nextIdleAct = t + 3.8 + random() * 4.2;
-        const canBall = world.dragId === null && actor.ballInterest >= actor.ballThreshold + 0.18;
-        const wQuack = 0.85, wFlap = 0.55, wBall = canBall ? 0.80 : 0;
+        const canBall = world.allowIdleBallPlay !== false && world.dragId === null && actor.ballInterest >= ballThreshold + 0.18;
+        const wQuack = traits ? traits.talkative * 1.37 : 0.85;
+        const wFlap = traits ? traits.playful * 0.81 : 0.55;
+        const wBall = canBall ? 0.80 : 0;
         const pick = random() * (wQuack + wFlap + wBall);
         if (pick < wQuack) {
           actor.quirkCooldown = 3.5 + random() * 3.0;
@@ -345,7 +364,9 @@ export function createDuckBehavior(animal, world, random = Math.random) {
           return;
         }
       }
-      const rest = t > 24 ? 'sleep' : t > 9 ? 'sit' : t > 5 && t < 6.85 ? 'wag' : 'idle';
+      const sleepAt = traits ? mix(32, 18, traits.lazy) : 24;
+      const sitAt = traits ? mix(12, 6, traits.lazy) : 9;
+      const rest = t > sleepAt ? 'sleep' : t > sitAt ? 'sit' : t > 5 && t < 6.85 ? 'wag' : 'idle';
       player.play(playing ? 'idle' : rest, 0.26);
     }
   }

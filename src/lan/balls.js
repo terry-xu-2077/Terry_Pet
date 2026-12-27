@@ -176,19 +176,20 @@ function drawBaseball(c, x, y, scale, spin) {
   c.restore();
 }
 
-function drawYarnBall(c, x, y, scale, spin) {
+export function drawYarnBall(c, x, y, scale, spin, looseEnd = true) {
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
 
-  // Cute loose yarn tail trailing behind
-  c.strokeStyle = '#db7c88';
-  c.lineWidth = 2.4;
-  c.lineCap = 'round';
-  c.beginPath();
-  c.moveTo(-14, 12);
-  c.bezierCurveTo(-26, 18, -22, 26, -34, 22);
-  c.stroke();
+  if (looseEnd) {
+    c.strokeStyle = '#db7c88';
+    c.lineWidth = 2.4;
+    c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-14, 12);
+    c.bezierCurveTo(-26, 18, -22, 26, -34, 22);
+    c.stroke();
+  }
 
   c.fillStyle = '#8b5c62';
   c.beginPath(); c.arc(0, 0, R + 2.3, 0, TAU); c.fill();

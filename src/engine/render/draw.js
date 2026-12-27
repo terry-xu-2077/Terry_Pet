@@ -22,7 +22,7 @@ function drawSkeletonOverlay(c, rig) {
 }
 
 // A surface is scratch storage only; a completed draw is copied to the host canvas.
-export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null) {
+export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null, gpuSamples = 0) {
   const {pose} = rig;
   const owner = c.canvas.ownerDocument;
   const win = owner.defaultView;
@@ -32,8 +32,8 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   const m = c.getTransform ? c.getTransform() : null;
   const ctxScale = m ? Math.hypot(m.a, m.b) : dpr;
   const eff = scale * (ctxScale > 0.01 ? ctxScale : dpr);
-  // Cap desktop supersampling to 2x (432x400 per pet is already razor-sharp even on 2K/4K monitors;
-  // 3x = 9x pixels and causes severe CPU frame drops when 5-6 pets are on screen together!)
+  // Shared default for browser scenes and the software fallback. Hosts with one
+  // pet can request a denser GPU surface without raising the cost of crowded scenes.
   const samples = isCoarse
     ? (eff < 1.85 ? 1 : 2)
     : (eff < 1.05 ? 1 : 2);
@@ -50,7 +50,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
     skin.shadow?.(c, rig, pose);
     c.restore();
 
-    const rect = gpu.render(samples, rig, skin.gpuSpec, decorate?.palette);
+    const rect = gpu.render(max(samples, gpuSamples), rig, skin.gpuSpec, decorate?.palette);
     if (rect) {
       c.save();
       c.imageSmoothingEnabled = true;

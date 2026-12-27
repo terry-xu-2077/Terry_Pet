@@ -91,6 +91,16 @@ test('LAN server serves HTML, /api/info, and syncs multiplayer profiles, live re
     assert.equal(ballMsg.ball.hitterId, w1.id);
     assert.equal(ballMsg.ball.fast, true);
 
+    const passing = waitMsg(ws2, m => m.type === 'ball' && m.ball.play?.phase === 'receive');
+    ws1.send(JSON.stringify({
+      type: 'ball', round: 0, nx: 0.5, ny: 0.5, nvx: 0.25, nvy: 0,
+      play: {slot: '22222222-2222-4222-8222-222222222222', phase: 'receive', elapsed: 0.1}
+    }));
+    assert.equal((await passing).ball.play.slot, '22222222-2222-4222-8222-222222222222');
+    const released = waitMsg(ws2, m => m.type === 'ball' && m.ball.play === null);
+    ws1.send(JSON.stringify({type:'ball', round:0, nx:0.6, ny:0.5, play:null}));
+    await released;
+
     // Disconnect Player 2 -> Player 1 receives peer_leave
     const left = waitMsg(ws1, m => m.type === 'peer_leave' && m.id === w2.id);
     ws2.close();

@@ -79,7 +79,7 @@ try {
     }
     return draws;
   });
-  assert.equal(result, 1840);
+  assert.equal(result, 1904);
   await page.click('#studioBtn');
   assert.equal(await page.locator('#actions button').count(), 10);
   await page.click('[data-mode="run"]');
@@ -91,7 +91,7 @@ try {
   assert.equal(await page.locator('[data-mode="meow"]').count(), 0);
   await choose('siamese');
   await page.click('#studioBtn');
-  assert.equal(await page.locator('#clipList button').count(), 22);
+  assert.equal(await page.locator('#clipList button').count(), 23);
   await page.click('#studioBtn');
   await page.click('[data-mode="sit"]');
   assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'sit');

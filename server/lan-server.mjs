@@ -10,6 +10,7 @@ import {getFacilities} from '../src/lan/facilities.js';
 import {getBallSpec} from '../src/lan/balls.js';
 import {planGoalShot} from '../src/lan/shot.js';
 import {hitBall, updateBall} from '../src/toys/ball.js';
+import {yarnPlayGuide} from '../src/toys/yarn-play.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 3000);
@@ -162,6 +163,12 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
     nx: 0.52, ny: 0.48, nvx: 0, nvy: 0, spin: 0, seq: 0, round: 0,
     hitterId: null, hitterUuid: null, ballType: 'soccer', colorIdx: 0
   };
+  let playOwner = null, playExpires = 0;
+  const playPhases = new Set(['seek','lift','carry','drop','offer','swat','recover','receive','align']);
+  function clearBallExercise() {
+    playOwner = null;
+    ball.play = null;
+  }
   const botWorld = {
     ...ARENA_WORLD, toy: {}, dragId: null, simTime: 0,
     bounds(x, y) {
@@ -288,13 +295,14 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
     botInterval = setInterval(() => {
       if (bots.size === 0 || clients.size === 0) return;
       const now = Date.now();
+      if (playOwner !== null && now > playExpires) clearBallExercise();
       const toy = botWorld.toy;
       Object.assign(toy, {
         x: ball.nx * arenaWidth, y: arenaTop + ball.ny * arenaSpanY,
         vx: ball.nvx * arenaWidth, vy: ball.nvy * arenaSpanY, spin: ball.spin
       });
       const spec = getBallSpec(ball.ballType);
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; !ball.play && i < 4; i++) {
         const prevX = toy.x, prevY = toy.y;
         botWorld.simTime += dt / 4;
         updateBall(toy, botWorld, dt / 4);
@@ -317,9 +325,33 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         b.kickCooldown = Math.max(0, b.kickCooldown - dt);
         b.aiTimer -= dt;
         if (b.bubble && now > b.bubbleUntil) b.bubble = null;
+        if (ball.play) {
+          const actor = {x:b.nx * arenaWidth, y:arenaTop + b.ny * arenaSpanY, yaw:b.yaw};
+          const guide = yarnPlayGuide(ball.play, b.uuid, actor, toy, toy, arenaScale);
+          if (ball.play.slot === b.uuid) {
+            const target = guide.target ? botWorld.bounds(guide.target.x, guide.target.y) : guide.face;
+            if (target) {
+              const dx = target.x - actor.x, dy = target.y - actor.y;
+              const distance = Math.hypot(dx, dy);
+              if (distance > 1) b.yaw = Math.atan2(dx, dy);
+              if (guide.target && distance > 1) {
+                const step = Math.min(distance, 175 * arenaScale * dt) / distance;
+                b.nx += dx * step / arenaWidth;
+                b.ny += dy * step / arenaSpanY;
+              }
+            }
+            b.facKind = null;
+            b.aiMode = 'idle';
+            b.speed = guide.target ? 175 * arenaScale : 0;
+            b.clip = guide.target ? 'walk' : 'idle';
+            b.progress = (b.progress + dt * 1.1) % 1;
+            continue;
+          }
+          if (b.aiMode === 'chase') { b.aiMode = 'idle'; b.aiTimer = 2; b.speed = 0; b.clip = 'idle'; }
+        }
 
         // Progressive interest in rolling ball
-        if (b.aiMode !== 'chase' && ballSpd > 0.08 && b.kickCooldown <= 0) {
+        if (!ball.play && b.aiMode !== 'chase' && ballSpd > 0.08 && b.kickCooldown <= 0) {
           b.watchCharge = Math.min(1, b.watchCharge + dt * 0.55);
           if (b.watchCharge >= 1) {
             b.aiMode = 'chase';
@@ -550,6 +582,25 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         broadcast({type: 'peer_state', id, uuid: client.uuid, state: msg.state}, id);
       } else if (msg.type === 'ball') {
         if (msg.round !== undefined && msg.round !== ball.round) return;
+        const now = Date.now();
+        if (playOwner !== null && now > playExpires) clearBallExercise();
+        if (playOwner !== null && playOwner !== id) return;
+        if (msg.play && playPhases.has(msg.play.phase) && typeof msg.play.slot === 'string') {
+          const inRoom = uuid => typeof uuid === 'string' &&
+            (Array.from(clients.values()).some(peer => peer.uuid === uuid)
+            || Array.from(bots.values()).some(bot => bot.uuid === uuid));
+          if (!inRoom(msg.play.slot)) return;
+          playOwner = id;
+          playExpires = now + 1600;
+          ball.play = {
+            slot: msg.play.slot, phase: msg.play.phase, elapsed: clamp(Number(msg.play.elapsed) || 0, 0, 20),
+            struck: inRoom(msg.play.struck) ? msg.play.struck : null,
+            strike_elapsed: clamp(Number(msg.play.strike_elapsed) || 0, 0, 0.44),
+            free_play: Boolean(msg.play.free_play)
+          };
+        } else if (playOwner === id) {
+          clearBallExercise();
+        }
         Object.assign(ball, {
           nx: Number(msg.nx) || 0.5,
           ny: Number(msg.ny) || 0.5,
@@ -564,6 +615,8 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
         broadcast({type: 'ball', ball}, id);
       } else if (msg.type === 'goal') {
         const now = Date.now();
+        if (playOwner !== null && now > playExpires) clearBallExercise();
+        if (ball.play) return;
         if (msg.round === undefined ? now - lastGoalAt < 3000 : msg.round !== ball.round) return;
         lastGoalAt = now;
         const scorerUuid = msg.scorerUuid || ball.hitterUuid || client.uuid;

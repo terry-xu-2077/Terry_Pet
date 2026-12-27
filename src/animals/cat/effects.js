@@ -1,4 +1,6 @@
 import { PAL } from './palette.js';
+import { drawSleepEffect } from '../../engine/render/sleep.js';
+import { drawPetCall } from '../../engine/render/pet-call.js';
 import { TAU, clamp, smoothstep, frac, dot3, SE, CAM_AXES } from '../../engine/math.js';
 const {sin, cos, abs, min, max, PI, round} = Math;
 
@@ -46,35 +48,8 @@ export function drawGroundShadow(c, rig, pose) {
 export function drawFX(c, rig, pose) {
   const fx = pose.fx;
   const hx = rig.head.x, hy = rig.head.y;
-  if (fx.zzz > 0.04) {
-    c.save();
-    c.fillStyle = PAL.maskHex;
-    for (let i = 0; i < 3; i++) {
-      const t = frac((fx.phase || 0) + i / 3);
-      c.globalAlpha = fx.zzz * sin(PI * t);
-      c.font = `700 ${round(10 + 8 * t)}px "Trebuchet MS",sans-serif`;
-      c.fillText('Z', hx + 18 + 15 * t + sin(t * TAU) * 2.5, hy - 18 - 32 * t);
-    }
-    c.restore();
-  }
-  if (fx.meow > 0.04) {
-    c.save();
-    const pop = 0.88 + 0.12 * smoothstep(0, 0.35, fx.meow);
-    c.globalAlpha = clamp(fx.meow * 1.15);
-    c.translate(clamp(hx + 26, -65, 65), hy - 38);
-    c.scale(pop, pop);
-    c.fillStyle = '#FFFDF9';
-    c.strokeStyle = PAL.inkHex;
-    c.lineWidth = 2.0;
-    c.beginPath();
-    c.roundRect(-24, -12, 48, 24, 12);
-    c.fill(); c.stroke();
-    c.fillStyle = PAL.inkHex;
-    c.font = '700 12px "Microsoft YaHei",sans-serif';
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText('喵～', 0, 0);
-    c.restore();
-  }
+  drawSleepEffect(c, rig.head, fx.zzz, fx.phase || 0, PAL.maskHex);
+  drawPetCall(c, rig.head, fx.meow, '喵～');
   if (fx.hearts > 0.04) {
     c.save();
     c.fillStyle = '#F28B94';

@@ -24,7 +24,11 @@ export function createPose(rest, angles = [], delayedGroup = null) {
         out[k] = {};
         for (const f in a[k]) {
           const va = a[k][f], vb = b[k][f];
-          out[k][f] = wrapped.has(k + '.' + f) ? va + wrapAngle(vb - va) * kt : va + (vb - va) * kt;
+          if (Array.isArray(va)) {
+            out[k][f] = va.map((value, i) => value + ((vb?.[i] ?? 0) - value) * kt);
+          } else {
+            out[k][f] = wrapped.has(k + '.' + f) ? va + wrapAngle(vb - va) * kt : va + (vb - va) * kt;
+          }
         }
       }
       return out;

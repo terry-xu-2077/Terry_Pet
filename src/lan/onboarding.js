@@ -89,7 +89,8 @@ export function saveProfile(profile, storageKey = STORAGE_KEY) {
   } catch {}
 }
 
-export function createOnboarding(onComplete, storageKey) {
+export function createOnboarding(onComplete, storageKey, {randomAccessoryColors = false, onAppearanceChange} = {}) {
+  let profileKey = storageKey;
   const modal = document.getElementById('onboardModal');
   const titleEl = document.getElementById('onboardTitle');
   const closeBtn = document.getElementById('onboardClose');
@@ -144,6 +145,7 @@ export function createOnboarding(onComplete, storageKey) {
   }
 
   function setSettingsOpen(open, playSound = false) {
+    if (!settingsMenu) return;
     const changed = settingsMenu.hidden === open;
     settingsMenu.hidden = !open;
     settingsBtn.setAttribute('aria-expanded', String(open));
@@ -154,7 +156,7 @@ export function createOnboarding(onComplete, storageKey) {
     }
   }
 
-  settingsBtn.onclick = e => {
+  if (settingsBtn) settingsBtn.onclick = e => {
     e.stopPropagation();
     setSettingsOpen(settingsMenu.hidden, true);
   };
@@ -170,7 +172,7 @@ export function createOnboarding(onComplete, storageKey) {
   }
 
   document.addEventListener('pointerdown', e => {
-    if (!settingsMenu.hidden && !e.target.closest('.settings-wrap')) {
+    if (settingsMenu && !settingsMenu.hidden && !e.target.closest('.settings-wrap')) {
       setSettingsOpen(false);
     }
   });
@@ -187,6 +189,7 @@ export function createOnboarding(onComplete, storageKey) {
     if (!draft) return;
     const animal = getAnimal();
     previewLayer = createDecoration(animal, draft.outfit);
+    onAppearanceChange?.(animal, previewLayer);
   }
 
   function syncPreviewAnimal({resetPosition = false} = {}) {
@@ -477,6 +480,11 @@ export function createOnboarding(onComplete, storageKey) {
     if (!selected) return;
 
     const id = itemId(slot, selected);
+    const colors = randomAccessoryColors ? document.createElement('div') : swatches;
+    if (randomAccessoryColors) {
+      colors.className = 'swatch-values';
+      swatches.append(colors);
+    }
     items[id].fields.forEach((fieldName, idx) => {
       const wrap = document.createElement('label');
       const inp = document.createElement('input');
@@ -489,7 +497,7 @@ export function createOnboarding(onComplete, storageKey) {
         refreshPreviewLayer();
       };
       wrap.append(inp, document.createTextNode(fieldName));
-      swatches.append(wrap);
+      colors.append(wrap);
     });
 
     const resetBtn = document.createElement('button');
@@ -502,8 +510,35 @@ export function createOnboarding(onComplete, storageKey) {
       outfit.colors[id] = [...items[id].colors];
       renderSlotState(section, slot);
       refreshPreviewLayer();
+      if (randomAccessoryColors) section.querySelector('.swatch-reset').focus();
     };
+    if (randomAccessoryColors) {
+      resetBtn.classList.add('swatch-icon');
+      resetBtn.setAttribute('aria-label', resetBtn.title);
+      resetBtn.replaceChildren(swatchIcon('restore'));
+      const randomBtn = document.createElement('button');
+      randomBtn.type = 'button';
+      randomBtn.className = 'swatch-icon swatch-random';
+      randomBtn.title = '随机配色 · ' + items[id].label;
+      randomBtn.setAttribute('aria-label', randomBtn.title);
+      randomBtn.append(swatchIcon('dice-5'));
+      randomBtn.onclick = () => {
+        sfx.playClick();
+        outfit.colors[id] = pickPalette(id, outfit.colors[id]);
+        renderSlotState(section, slot);
+        refreshPreviewLayer();
+        section.querySelector('.swatch-random').focus();
+      };
+      colors.append(randomBtn);
+    }
     swatches.append(resetBtn);
+  }
+
+  function swatchIcon(name) {
+    const image = document.createElement('img');
+    image.src = 'icons/' + name + '.svg';
+    image.alt = '';
+    return image;
   }
 
   function renderAccessorySlots() {
@@ -661,10 +696,11 @@ export function createOnboarding(onComplete, storageKey) {
     ]
   };
 
-  function pickPalette(id) {
-    const list = RANDOM_PALETTES[id];
-    if (!list || !list.length) return [...items[id].colors];
-    return [...list[Math.floor(Math.random() * list.length)]];
+  function pickPalette(id, current = []) {
+    const choices = (RANDOM_PALETTES[id] ?? [items[id].colors])
+      .filter(palette => palette.some((color, i) => color !== current[i]));
+    const palette = choices[Math.floor(Math.random() * choices.length)] ?? current;
+    return [...palette];
   }
 
   randomizePetBtn.onclick = () => {
@@ -703,13 +739,12 @@ export function createOnboarding(onComplete, storageKey) {
     if (playSound) sfx.playPanelClose();
   }
 
-  closeBtn.onclick = () => close(true);
+  if (closeBtn) closeBtn.onclick = () => close(true);
 
-  submitBtn.onclick = () => {
-    sfx.playConfirm();
+  function currentProfile() {
     const username = (userInput.value || '').trim().slice(0, 16) || '铲屎官';
     const petName = (petInput.value || '').trim().slice(0, 16) || getAnimal().label;
-    const finalProfile = {
+    return {
       uuid: getOrCreatePlayerUuid(draft.uuid),
       username,
       petName,
@@ -717,12 +752,18 @@ export function createOnboarding(onComplete, storageKey) {
       personality: buildPersonality(draft.personality, draft.personality.label),
       outfit: readOutfit(getAnimal(), draft.outfit)
     };
-    saveProfile(finalProfile, storageKey);
+  }
+
+  submitBtn.onclick = () => {
+    sfx.playConfirm();
+    const finalProfile = currentProfile();
+    saveProfile(finalProfile, profileKey);
     close(false);
     onComplete(finalProfile);
   };
 
-  function open(existingProfile, {firstTime = false} = {}) {
+  function open(existingProfile, {firstTime = false, saveTo = storageKey} = {}) {
+    profileKey = saveTo;
     const baseAnimal = animals.find(a => a.id === existingProfile?.animalId) || animals[0];
     draft = {
       uuid: getOrCreatePlayerUuid(existingProfile?.uuid),
@@ -734,7 +775,7 @@ export function createOnboarding(onComplete, storageKey) {
     };
     titleEl.textContent = firstTime ? '正在创建宠物...' : '正在装扮宠物...';
     submitBtn.textContent = firstTime ? '进入游乐场' : '保存并返回';
-    closeBtn.hidden = firstTime;
+    if (closeBtn) closeBtn.hidden = firstTime;
     userInput.value = draft.username;
     petInput.value = draft.petName;
     setSettingsOpen(false);
@@ -749,5 +790,5 @@ export function createOnboarding(onComplete, storageKey) {
     startPreviewLoop();
   }
 
-  return {open, close};
+  return {open, close, currentProfile};
 }

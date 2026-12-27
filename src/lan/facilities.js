@@ -721,7 +721,7 @@ function drawCatBed(ctx, f, hovered) {
 }
 
 // 2.5D Glossy Ceramic Water Bowl on braided rattan coaster (matching reference!)
-function drawWaterBowl(ctx, f, time, hovered) {
+export function drawWaterBowl(ctx, f, time, hovered) {
   const {x, y, scale: s} = f;
   ctx.save();
   ctx.translate(x, y);

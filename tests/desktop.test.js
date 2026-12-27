@@ -1,0 +1,635 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createDesktopRoutine} from '../src/desktop/routine.js';
+import {readRoster} from '../src/desktop/profile.js';
+import {createYarnInterest} from '../src/desktop/yarn-interest.js';
+import {desktopTypingPose, wagDesktopTail, withinDesktopTypingRange} from '../src/desktop/typing.js';
+import {createDesktopActions, desktopActionSequences} from '../src/desktop/actions.js';
+import {createDesktopObservation, isDesktopIdle} from '../src/desktop/observation.js';
+import {createPetSocial, petSpacing, socialCuriosity} from '../src/playground/social.js';
+import {createDuckPetting} from '../src/playground/duck-petting.js';
+import {userFacingYaw} from '../src/playground/pet-grab.js';
+import {createScreenToy, screenToyCracks} from '../src/desktop/screen-toy.js';
+import {createPetNap, yarnTouchesPet} from '../src/playground/nap.js';
+import {chooseInterestPoint} from '../src/playground/curiosity.js';
+import {carriedBallScale, createYarnPlay, moveYarnPounce, yarnChaseGuide, yarnInMouth, yarnPursuit} from '../src/toys/yarn-play.js';
+import {animals} from '../src/animals/catalog.js';
+import {DEG, dot3, follow, smoothstep, sub3} from '../src/engine/math.js';
+import {coversInput, crossesInput, desktopInputZone, routeAroundInput} from '../src/desktop/input-avoidance.js';
+import {steer} from '../src/engine/motion.js';
+import {createPlayground} from '../src/playground/scene.js';
+import {createBall, dragBall, throwBall, updateBall} from '../src/toys/ball.js';
+
+test('Legacy pet sizes migrate to one global scale from the first enabled pet', () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  let stored = {pets:[{id:'main', size:85}, {id:'duck', size:125}], enabled:['duck', 'main']};
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{getItem:() => JSON.stringify(stored)}});
+  try {
+    assert.deepEqual(readRoster(), {pets:[{id:'main'}, {id:'duck'}], enabled:['duck','main'], size:125});
+    stored = {...stored, size:105};
+    assert.equal(readRoster().size, 105);
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('Desktop routine alternates between rest and wandering without assigning the ball', () => {
+  const routine = createDesktopRoutine(() => 0);
+  assert.equal(routine.advance(1), 'rest');
+  assert.equal(routine.advance(1), 'wander');
+  assert.equal(routine.advance(1, {arrived: true}), 'rest');
+  assert.equal(routine.advance(3), 'wander');
+  assert.equal(routine.advance(1, {arrived: true}), 'rest');
+});
+
+test('Loneliness starts a cursor visit and spent interest ends it', () => {
+  const routine = createDesktopRoutine(() => 0);
+  assert.notEqual(routine.advance(47), 'mouse');
+  assert.equal(routine.advance(1), 'mouse');
+  assert.equal(routine.advance(10, {nearCursor: true}), 'mouse');
+  assert.equal(routine.advance(2, {nearCursor: true}), 'rest');
+  assert.equal(routine.advance(3), 'wander');
+});
+
+test('Putting the pet down cancels a cursor visit and starts a fresh alone period', () => {
+  const routine = createDesktopRoutine();
+  assert.equal(routine.advance(48), 'mouse');
+  routine.setDown();
+  assert.equal(routine.advance(4.9), 'rest');
+  assert.equal(routine.advance(0.2), 'wander');
+  assert.notEqual(routine.advance(42), 'mouse');
+  assert.equal(routine.advance(1), 'mouse');
+});
+
+test('The desktop yarn rolls and bounces on a monitor left of the primary screen', () => {
+  const world = {width: 1200, leftX: -1200, topY: 30, bottomY: 700, scale: 1, simTime: 0, dragId: null};
+  const ball = Object.assign(createBall(), {x: -1098, y: 300, vx: -200});
+  updateBall(ball, world, 0.04);
+  assert.equal(ball.x, -1104);
+  assert.ok(ball.vx > 0);
+  updateBall(ball, world, 0.04);
+  assert.ok(ball.x > -1104 && ball.x < 0);
+  assert.notEqual(ball.spin, 0);
+});
+
+test('Dragging and releasing desktop yarn uses the same recent mouse trail as the game', () => {
+  const world = {width: 1200, leftX: -1200, topY: 30, bottomY: 700, scale: 1, ballMargin: 28};
+  const ball = Object.assign(createBall(), {x: -800, y: 300});
+  dragBall(ball, world, -800, 300, 10);
+  dragBall(ball, world, -720, 315, 75);
+  throwBall(ball, 80);
+  assert.equal(ball.x, -720);
+  assert.ok(ball.vx > 1100 && ball.vy > 0);
+});
+
+test('Held cats can turn at twice the previous angular speed limit', () => {
+  const cat = animals.find(animal => animal.species === '猫');
+  const scene = createPlayground();
+  scene.resize(1200, 800, 1, 100, 720);
+  const behavior = cat.createBehavior(cat, scene.world, () => 0.5);
+  behavior.grab(520, 300);
+  behavior.drag(650, 300);
+  const dt = 1 / 60;
+  behavior.update(dt);
+  assert.ok(Math.abs(behavior.actor.turnRate - 840 * DEG * follow(9, dt)) < 1e-9);
+});
+
+test('Desktop idle actions only cycle through gestures that make sense during rest', () => {
+  for (const species of ['猫', '鸭']) {
+    const animal = animals.find(entry => entry.species === species);
+    const scheduled = new Set(desktopActionSequences[species].flat());
+    const played = new Set();
+    const actions = createDesktopActions(() => 0.5);
+    for (let i = 0; i < 120; i++) {
+      const clip = actions.advance(15, animal, true);
+      if (clip && clip !== 'follow') played.add(clip);
+    }
+    assert.deepEqual(played, scheduled);
+    for (const contextual of ['pawLeft', 'pawRight', 'pawBoth', 'peck', 'pounce', 'fly', 'spinFall', 'eat', 'drink', 'swim']) {
+      assert.ok(!played.has(contextual), contextual);
+    }
+    for (const clip of scheduled) {
+      const scene = createPlayground();
+      scene.resize(1200, 800, 1, 100, 720);
+      const behavior = animal.createBehavior(animal, scene.world, () => 0.5);
+      Object.assign(behavior.actor, {x: 600, y: 400});
+      if (behavior.playAction) behavior.playAction(clip);
+      else behavior.selectMode(clip);
+      for (let i = 0; i < 180 && behavior.actor.clip !== clip; i++) behavior.update(1 / 60);
+      assert.equal(behavior.actor.clip, clip, `${species} can perform ${clip}`);
+    }
+  }
+});
+
+test('Yarn interest fades continuously and exits at the lower threshold', () => {
+  const interest = createYarnInterest();
+  assert.equal(interest.advance(0.25, 3, 0.25).gained, false);
+  assert.ok(interest.value > 0);
+  assert.equal(interest.advance(0.5, 270, 0.25).gained, true);
+  const gained = interest.value;
+  assert.equal(interest.advance(5, 0, 0.25).engaged, true);
+  assert.ok(interest.value > 0 && interest.value < gained);
+  const fading = interest.value;
+  assert.equal(interest.advance(0.1, 3, 0.25).engaged, true);
+  assert.ok(interest.value > fading);
+  assert.equal(interest.advance(2.7, 0, 0.25).expired, true);
+  assert.ok(interest.value > 0 && interest.value < 0.25 * 0.55);
+  assert.equal(interest.advance(0.01, 0, 0.25).expired, false);
+});
+
+test('Cats and ducks can initiate play with a still ball after idle recovery or a nap', () => {
+  const waiting = createYarnInterest(() => 0.99);
+  waiting.recoverAfterSleep(0.7);
+  assert.equal(waiting.advance(0.01, 0, 0.25, 0.7).engaged, false);
+
+  for (const is_duck of [false, true]) {
+    const interest = createYarnInterest(() => 0.4);
+    for (let i = 0; i < 65; i++) interest.advance(0.1, 0, 0.25, 0.7, {canRecover:true});
+    assert.equal(interest.advance(0, 0, 0.25, 0.7).engaged, false);
+    const recovered = interest.advance(4, 0, 0.25, 0.7, {canRecover:true});
+    assert.equal(recovered.engaged, true);
+    const reserve = interest.value;
+    interest.advance(3, 0, 0.25, 0.7, {approaching:true});
+    assert.equal(interest.value,reserve);
+    interest.recoverAfterSleep(0.7);
+    assert.ok(interest.value > 0.6);
+
+    const toy = {x:42,y:0,vx:0,vy:0};
+    const pet = {slot:0,x:0,y:0,yaw:Math.PI / 2,scale:1,is_duck,
+      ball_drive:0.7,ball_interest:interest.value,want_yarn:true,keeps_yarn:true,play_available:true};
+    const play = createYarnPlay(() => 0.4, {interestDriven:true});
+    const world = {toy,pets:[pet],invited:'interested',land:(x,y)=>({x,y})};
+    assert.equal(play.advance(0.04,world).job.phase,'swat');
+    assert.equal(play.advance(0.33,world).launched,true);
+  }
+});
+
+test('A cat only chooses to bring a stationary ball back when the cursor is nearby', () => {
+  const pet = {slot:0,x:0,y:0,yaw:Math.PI / 2,scale:1,
+    ball_interest:0.7,want_yarn:true,keeps_yarn:true,play_available:true};
+  const phase = cursor => createYarnPlay(() => 0.01, {interestDriven:true})
+    .advance(0.04,{toy:{x:40,y:0,vx:0,vy:0},pets:[pet],invited:'interested',cursor,
+      land:(x,y)=>({x,y})}).job.phase;
+  assert.equal(phase({x:90,y:0}),'lift');
+  assert.equal(phase({x:600,y:0}),'swat');
+});
+
+test('Desktop typing starts within a 500 logical pixel radius', () => {
+  const point = {x:400,y:300};
+  assert.equal(withinDesktopTypingRange({x:700,y:700},point,1),true);
+  assert.equal(withinDesktopTypingRange({x:701,y:700},point,1),false);
+  assert.equal(withinDesktopTypingRange({x:850,y:900},point,1.5),true);
+  assert.equal(withinDesktopTypingRange({x:851,y:900},point,1.5),false);
+});
+
+test('Carried ball hangs clear of the eyes for cat and duck walking poses', () => {
+  const radius = carriedBallScale * 22.8;
+  for (const animal of [animals.find(a=>a.species==='猫'), animals.find(a=>a.species==='鸭')]) {
+    const cat = animal.species === '猫';
+    for (let direction=0; direction<12; direction++) {
+      for (let phase=0; phase<8; phase++) {
+        const pose=animal.sample('walk',phase/8,direction*30*DEG);
+        const rig=animal.solve(pose);
+        const ball=yarnInMouth(animal,pose);
+        if (ball.behind) continue;
+        const eyes=cat ? [-1,1].map(sign=>{
+          const {side,up,nose}=rig.faceAxes;
+          // Use the material's profile eye placement as the face turns away.
+          const sideView=1 - smoothstep(0.08,0.72,Math.abs(nose.z));
+          const localX=sign*(8.1+9.5*sideView);
+          const localZ=19.7*Math.sqrt(1-(localX/23.4)**2-(1.25/16.4)**2);
+          return {x:rig.head.x+(side.x*localX+up.x*1.25+nose.x*localZ)*rig.headSize,
+            y:rig.head.y+(side.y*localX+up.y*1.25+nose.y*localZ)*rig.headSize};
+        }) : [rig.joints.leftEye,rig.joints.rightEye];
+        for(const eye of eyes) assert.ok(Math.hypot(ball.x-eye.x,ball.y-eye.y) > radius+2.5);
+      }
+    }
+  }
+});
+
+test('Typing alternates the cat forelegs and drives the duck peck cycle', () => {
+  const cat = animals.find(entry => entry.species === '猫');
+  const duck = animals.find(entry => entry.species === '鸭');
+  const left = desktopTypingPose(cat, 0, 0.42);
+  const right = desktopTypingPose(cat, 0, 1.42);
+  const raised = desktopTypingPose(cat, 0, 0.24);
+  assert.ok(raised.legFL.y > raised.legFR.y + 5);
+  assert.ok(desktopTypingPose(cat, 0, 1.24).legFR.y > right.legFR.y + 5);
+  assert.ok(left.legFL.z > left.legFR.z + 5);
+  assert.ok(right.legFR.z > right.legFL.z + 5);
+  assert.ok(raised.chest.y > left.chest.y + 3);
+  assert.ok(raised.head.y > left.head.y + 3);
+  assert.deepEqual(raised.legBL, left.legBL);
+  assert.deepEqual(raised.legBR, right.legBR);
+  const beforeSwitch = desktopTypingPose(cat, 0, 1 - 0.00001);
+  const afterSwitch = desktopTypingPose(cat, 0, 1 + 0.00001);
+  for (const joint of ['legFL', 'legFR', 'chest', 'head']) {
+    for (const axis of ['x', 'y', 'z']) {
+      assert.ok(Math.abs(beforeSwitch[joint][axis] - afterSwitch[joint][axis]) < 0.001);
+    }
+  }
+  assert.notEqual(desktopTypingPose(duck, 0, 0.01).head.pitch, desktopTypingPose(duck, 0, 0.48).head.pitch);
+  const duckTyping = desktopTypingPose(duck, 0, 0.48);
+  assert.deepEqual(duckTyping.body, duck.sample('sit', 0).body);
+  assert.equal(duckTyping.feet.tucked, 1);
+});
+
+test('Typing tail follows elapsed time rather than the key cadence', () => {
+  const cat = animals.find(entry => entry.species === '猫');
+  assert.deepEqual(desktopTypingPose(cat, 0, 0.24, 2).tail, desktopTypingPose(cat, 0, 12.42, 2).tail);
+  assert.deepEqual(cat.solve(desktopTypingPose(cat, 0.6, 0.24, 2)).tail,
+    cat.solve(desktopTypingPose(cat, 0.6, 12.42, 2)).tail);
+  assert.notDeepEqual(desktopTypingPose(cat, 0, 1, 2).tail, desktopTypingPose(cat, 0, 1, 3).tail);
+  const tip = time => cat.solve(desktopTypingPose(cat, 0.6, 1, time)).tail.at(-1);
+  const period = 1 / 0.81;
+  const a = tip(0.25 * period), b = tip(0.75 * period);
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 8);
+  const centerline = cat.solve(desktopTypingPose(cat, 0, 1, 0)).tail;
+  const turns = centerline.slice(2).map((c, i) => {
+    const [a, b] = centerline.slice(i, i + 2);
+    return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+  });
+  assert.ok(turns.some(turn => turn > 5) && turns.some(turn => turn < -5));
+  const start = desktopTypingPose(cat, 0.6, 1, 0).tail;
+  const loop = desktopTypingPose(cat, 0.6, 1, period).tail;
+  assert.ok(Math.abs(start.side - loop.side) < 1e-6);
+});
+
+test('Typing tail stays behind the rump at every heading and ducks wag left and right', () => {
+  const cat = animals.find(entry => entry.species === '猫');
+  const duck = animals.find(entry => entry.species === '鸭');
+  for (let heading = 0; heading < 8; heading++) {
+    for (let frame = 0; frame < 12; frame++) {
+      const rig = cat.solve(desktopTypingPose(cat, heading * 45 * DEG, 3.24, frame / 12));
+      assert.ok(rig.tail.slice(1).every((tip, i) => dot3(sub3(tip, rig.tail[i]), rig.bodyAxes.nose) < 0));
+    }
+  }
+  const right = desktopTypingPose(duck, 0, 0.31, 0.25 / 1.55);
+  const left = desktopTypingPose(duck, 0, 0.31, 0.75 / 1.55);
+  assert.ok(right.tail.yaw > 0.35 && left.tail.yaw < -0.35);
+  const wake = duck.sample('idle', 0);
+  wagDesktopTail(duck, wake, 0.25 / 4.6, 1, 4.6);
+  assert.ok(wake.tail.yaw > 0.35);
+});
+
+test('Desktop pets route around a focused input field or leave it by the nearest edge', () => {
+  const zone = desktopInputZone({bounds:{left:310, top:230, right:530, bottom:270}, caret:{x:365,y:250}}, 1);
+  const bounds = (x,y) => ({x: Math.min(800, Math.max(20,x)), y: Math.min(580, Math.max(20,y))});
+  const from = {x:160,y:250}, to = {x:700,y:250};
+  const inside = {x:325,y:250};
+  assert.equal(coversInput(inside, zone),true);
+  const exit = routeAroundInput(inside,null,zone,bounds,18);
+  assert.equal(coversInput(exit,zone),false);
+  assert.equal(crossesInput(from,to,zone),true);
+  const detour = routeAroundInput(from,to,zone,bounds,18);
+  assert.equal(crossesInput(from,detour,zone),false);
+  assert.equal(routeAroundInput(from,inside,zone,bounds,18),null);
+});
+
+test('Low ball interest keeps a walking pace and high interest opens a run-up into a pounce', () => {
+  const motion = {maxTurn:9,walk:110,run:570,accelerate:1350,brake:1850,decelerate:1900,near:60,far:230};
+  const speedFor = interest => {
+    const pet = {x:0,y:0,yaw:Math.PI/2,speed:0,turnRate:0,following:true};
+    for (let i = 0; i < 60; i++) {
+      steer(pet, 1 / 60, motion, {heading:pet.yaw,canMove:true,dist:230,stopDist:8,scale:1,speedFactor:0.56,
+        pursuit:yarnPursuit(interest),externalMotion:true});
+    }
+    return pet.speed;
+  };
+  assert.ok(speedFor(0.28) < 65 && speedFor(0.94) > 300);
+
+  const pet = {slot:0,x:0,y:0,yaw:Math.PI/2,scale:1,play_available:true,want_yarn:true,keeps_yarn:true,running:true,ball_interest:0.97};
+  const toy = {x:180,y:0,vx:145,vy:0};
+  const controller = createYarnPlay(Math.random, {interestDriven:true});
+  const world = {toy,pets:[pet],land:(x,y)=>({x,y}),invited:'group'};
+  assert.equal(controller.advance(0.016,world).job.phase,'pounce');
+  let impacts=0;
+  for(let frame=0;frame<90;frame++){
+    const result=controller.advance(1/60,world);
+    if (result.launched) impacts++;
+    if (result.job?.phase==='pounce') moveYarnPounce(result.job,pet,toy,1,1/60,world.land);
+  }
+  assert.ok(pet.x > 100);
+  assert.equal(impacts,1);
+});
+
+test('Desktop observation turns the gaze without moving the pet and releases it smoothly', () => {
+  const actor = {x: 0, y: 0, yaw: 0, mode: 'follow', clip: 'idle', blend: 1, speed: 0, lift: 0};
+  assert.equal(isDesktopIdle(actor), true);
+  for (const state of [{clip:'sleep'}, {clip:'walk'}, {blend:0.5}, {lift:0.2}, {autoPlay:true}, {meowTime:0}]) {
+    assert.equal(isDesktopIdle({...actor, ...state}), false);
+  }
+  const observation = createDesktopObservation(() => 0.25);
+  const display = {left:-500, right:500, top:-500, bottom:500, workLeft:-500, workRight:500, workTop:-500, workBottom:500};
+  const watched = observation.advance(0.5, actor, {
+    cursor: {x: 130, y: 180, speed: 100}, peers: [], display, scale: 1
+  });
+  assert.ok(watched.yaw > 0.4 && watched.pitch > 0);
+  assert.equal(actor.yaw, 0);
+  const released = observation.advance(0.3, actor);
+  assert.ok(released.yaw > 0 && released.yaw < watched.yaw);
+  assert.ok(released.weight < watched.weight);
+});
+
+test('A curious pet approaches a moving peer, greets first and receives one reply', () => {
+  const first = createPetSocial(0, () => 0.1);
+  const second = createPetSocial(1, () => 1);
+  const actor = {x:0,y:0};
+  const peer = {slot:1,x:220,y:0,scale:1,moving:true,available:true};
+  const idle = {available:true, ready:true, scale:1, curiosity:0.8};
+  assert.ok(first.advance(2.5, actor, [peer], idle).target.x > 0);
+  actor.x = 108;
+  assert.equal(first.advance(0.1, actor, [peer], {...idle, ready:false}).greet, undefined);
+  const greeting = first.advance(0.1, actor, [peer], idle);
+  assert.equal(greeting.greet, true);
+  assert.equal(greeting.greetingTo, 1);
+  const invitation = {slot:0,...actor,scale:1,greeting_to:1};
+  assert.equal(second.advance(0.1, peer, [invitation], idle).greet, undefined);
+  const reply = second.advance(0.8, peer, [invitation], idle);
+  assert.equal(reply.greet, true);
+  assert.equal(reply.greetingTo, undefined);
+  second.advance(1.5, peer, [invitation], idle);
+  assert.equal(second.advance(0.2, peer, [invitation], idle).greet, undefined);
+  const personality = {playful:0.65,lazy:0.5,talkative:0.55};
+  assert.notEqual(socialCuriosity(personality, 'pet-1', 'duckling'), socialCuriosity(personality, 'pet-2', 'duckling'));
+  assert.ok(petSpacing(actor, 0, [{...peer, x:actor.x, y:actor.y}], 1, 0.02).x < 0);
+  assert.deepEqual(petSpacing(actor, 0, [peer], 1, 0.02), {x:0,y:0});
+});
+
+test('A duck responds to gentle stroking over its head and ignores a passing pointer', () => {
+  const petting = createDuckPetting();
+  const duck = animals.find(entry => entry.species === '鸭');
+  const actor = {x:0,y:0,yaw:0,lift:0};
+  assert.equal(petting.advance(0.35, actor, {x:3,y:-32,speed:800}, 1, true), false);
+  assert.equal(petting.advance(0.35, actor, {x:3,y:-32,speed:100}, 1, true), true);
+  const pose = duck.sample('idle', 0);
+  const restingPitch = pose.head.pitch;
+  petting.apply(pose, 0.24);
+  assert.ok(pose.face.blink > 0.8 && pose.head.pitch < restingPitch - 0.15);
+  assert.equal(petting.advance(0.5, actor, {x:100,y:-32,speed:100}, 1, true), false);
+});
+
+test('Duck petting alternates between a nuzzle, wing flutter and quack without turning away', () => {
+  const duck = animals.find(entry => entry.species === '鸭');
+  const petting = createDuckPetting();
+  const actor = {x:0,y:0,yaw:0,lift:0};
+  const cursor = {x:0,y:-30,speed:120};
+  const cycles = [];
+  for (let i = 0; i < 3; i++) {
+    assert.equal(petting.advance(0.3, actor, cursor, 1, true), true);
+    petting.advance(0.2, actor, cursor, 1, true);
+    const pose = duck.sample('sit', 0);
+    petting.apply(pose, 0.1);
+    cycles.push(pose);
+    petting.advance(0.6, actor, {...cursor,x:190}, 1, true);
+  }
+  assert.ok(cycles[0].face.blink > cycles[1].face.blink);
+  assert.ok(cycles[1].leftWing.roll > cycles[0].leftWing.roll);
+  assert.ok(cycles[2].fx.quack > 0.4);
+  assert.equal(userFacingYaw(actor, cursor, 1), 0);
+  assert.equal(userFacingYaw(actor, {...cursor,x:-10}, 1), 0);
+  assert.ok(Math.abs(userFacingYaw(actor, {x:400,y:-900}, 1)) < Math.PI / 2);
+});
+
+test('A sampled round prop keeps its texture and outlasts lost interest until its assigned lifetime', async () => {
+  const texture = Array(6400).fill(255);
+  const frames = [];
+  const actor = {x:90,y:100,speed:0,yaw:Math.PI / 2};
+  const toy = createScreenToy(async (name, input) => {
+    if (name === 'find_screen_circle') {
+      assert.equal(input.request.maxRadius, 19);
+      return {x:180,y:100,radius:15,texture};
+    }
+    frames.push(input.visual);
+    return true;
+  }, () => {}, () => 0);
+  const options = {allow:true, active:true, time:0, automatic:false, scale:1, duck:true,
+    screen:{left:0,top:0,right:600,bottom:500}};
+  const step = (dt, allow = true) => {
+    options.time += dt;
+    return toy.advance(dt, actor, {...options,allow});
+  };
+  toy.request();
+  step(0.01);
+  await Promise.resolve();
+  assert.ok(step(0.06).target.x > actor.x);
+  actor.x = 143;
+  assert.equal(step(0.06).job.phase, 'swat');
+  step(0.23);
+  await Promise.resolve();
+  assert.deepEqual(frames[0].texture, texture);
+  step(0.12);
+  step(0.14);
+  await Promise.resolve();
+  assert.ok(frames.some(frame => frame?.x > 180 && frame.lift > 0));
+  for (let i = 0; i < 170; i++) {
+    step(0.05, false);
+    await Promise.resolve();
+  }
+  assert.equal(frames.at(-1).max_health, 5);
+  assert.equal(frames.at(-1).health, 4);
+  assert.equal(toy.interest, 0);
+  for (let i = 0; i < 40; i++) {
+    step(0.05, false);
+    await Promise.resolve();
+  }
+  assert.ok(frames.some(frame => frame?.break_progress > 0));
+  assert.equal(frames.at(-1), null);
+  assert.equal(toy.interest, 0);
+});
+
+test('A small screen prop breaks from repeated strikes before its lifetime ends', async () => {
+  const frames = [];
+  const toy = createScreenToy(async (name, input) => {
+    if (name === 'find_screen_circle') return {x:156,y:100,radius:9,texture:[]};
+    frames.push(input.visual);
+    return true;
+  }, () => {}, () => 1);
+  const actor = {x:120,y:100,speed:0,yaw:Math.PI / 2};
+  const options = {allow:true,active:true,automatic:false,time:0,scale:1,duck:false,
+    screen:{left:0,top:0,right:800,bottom:500}};
+  toy.request();
+  toy.advance(0.01, actor, options);
+  await Promise.resolve();
+  for (let i = 0; i < 155; i++) {
+    const visual = frames.at(-1);
+    if (visual) actor.x = visual.x - 38;
+    options.time += 0.04;
+    toy.advance(0.04, actor, options);
+    await Promise.resolve();
+  }
+  assert.ok(frames.some(frame => frame?.max_health === 3 && frame.health === 2));
+  assert.ok(frames.some(frame => frame?.health === 1));
+  assert.ok(frames.some(frame => frame?.health === 0 && frame.break_progress > 0.1));
+  assert.equal(frames.at(-1), null);
+  assert.ok(options.time < 10);
+});
+
+test('Screen props show the first crack at half health or below', () => {
+  assert.equal(screenToyCracks(4, 7), 0);
+  assert.equal(screenToyCracks(3, 7), 1);
+  assert.equal(screenToyCracks(4, 6), 0);
+  assert.equal(screenToyCracks(3, 6), 1);
+  assert.ok(screenToyCracks(1, 6) > screenToyCracks(3, 6));
+});
+
+test('Stroking starts a timed nap and a swept ball contact can wake it', () => {
+  const actor = {x:0,y:0,yaw:0,clip:'idle',mode:'follow',lift:0};
+  const nap = createPetNap(() => 0);
+  const state = {cursor:{x:0,y:-37,speed:80},scale:1,species:'猫',canDoze:true};
+  assert.equal(nap.advance(2.15, actor, state).enter, true);
+  actor.clip = 'lieDown';
+  state.cursor.speed = 0;
+  assert.equal(nap.advance(2.4, actor, state).active, true);
+  actor.clip = 'sleep';
+  assert.equal(nap.advance(4.95, actor, state).active, true);
+  assert.equal(nap.advance(0.06, actor, state).wake, true);
+  const longer = createPetNap(() => 1);
+  assert.equal(longer.advance(29.5, actor, state).active, true);
+  assert.equal(longer.advance(29.5, actor, state).active, true);
+  assert.equal(longer.advance(0.51, actor, state).wake, true);
+  const collision = createPetNap(() => 0.9);
+  collision.advance(0.1, actor, state);
+  assert.equal(yarnTouchesPet({x:-110,y:8},{x:110,y:8},actor,1), true);
+  assert.equal(yarnTouchesPet({x:-110,y:85},{x:110,y:85},actor,1), false);
+  assert.equal(collision.advance(0.1, actor, {...state,bumped:true}).wake, true);
+});
+
+test('A settled ball can be picked up and dropped, or caught and returned by a partner', () => {
+  const ball = {x:140,y:0,vx:0,vy:0};
+  const carrier = {slot:0,x:100,y:0,yaw:Math.PI/2,scale:1,play_available:true};
+  const receiver = {slot:1,x:330,y:0,yaw:-Math.PI/2,scale:1,play_available:true};
+  const world = {toy:ball,pets:[carrier,receiver],cursor:{x:410,y:0},land:(x,y)=>({x,y}),held:false};
+  const fetch = createYarnPlay(() => 0.25);
+  const advance = (controller, dt, invited) => controller.advance(dt, {...world,invited,owner:0});
+  assert.equal(advance(fetch, 0.1, 'fetch').job.phase, 'lift');
+  assert.equal(advance(fetch, 0.81).job.phase, 'carry');
+  carrier.x = 300;
+  assert.equal(advance(fetch, 0.39).job.phase, 'drop');
+  assert.equal(ball.x, 349);
+  assert.equal(advance(fetch, 0.65).job.phase, 'offer');
+  assert.equal(advance(fetch, 1.99).job.phase, 'offer');
+  assert.equal(advance(fetch, 0.02).job.phase, 'seek');
+  assert.equal(advance(fetch, 0.1).job.phase, 'swat');
+  assert.equal(advance(fetch, 0.33).job.phase, 'recover');
+  assert.ok(ball.vx > 0);
+  advance(fetch, 0.01);
+  assert.equal(fetch.advance(0.01, {...world, held:true}).job, undefined);
+  carrier.x = 100;
+  ball.x = 140;
+  ball.vx = ball.vy = 0;
+  const pass = createYarnPlay();
+  assert.equal(advance(pass, 0.1, 'pass').job.phase, 'swat');
+  assert.equal(advance(pass, 0.33).job.slot, 1);
+  assert.ok(ball.vx > 150);
+  ball.x = 302;
+  assert.equal(advance(pass, 0.1).job.phase, 'align');
+  assert.equal(advance(pass, 0.1).job.phase, 'swat');
+  assert.equal(advance(pass, 0.33).job.slot, 0);
+  assert.ok(ball.vx < -150);
+  ball.x = 130;
+  assert.equal(advance(pass, 0.1).job, undefined);
+  for (const animal of animals) {
+    const mouth = yarnInMouth(animal, animal.sample('walk', 0.26, 0.6));
+    assert.ok(Number.isFinite(mouth.x) && Number.isFinite(mouth.y));
+  }
+});
+
+test('Ducks seek a stationary cat and will peck at a rolling ball without a partner', () => {
+  const duck = createPetSocial(1, () => 0.1);
+  const cat = {slot:0, x:195, y:0, scale:1, available:true, moving:false,is_duck:false};
+  const actor = {slot:1, x:0, y:0, yaw:Math.PI/2, scale:1, play_available:true, is_duck:true};
+  const plan = duck.advance(3, actor, [cat], {
+    available:true, ready:true, scale:1, curiosity:0.52, preferCat:true
+  });
+  assert.equal(plan.approaching, 0);
+  assert.ok(plan.target.x > actor.x);
+  const toy = {x:60, y:0, vx:120, vy:0};
+  const play = createYarnPlay();
+  const world = {toy, pets:[actor], invited:'solo', owner:1, cursor:{x:200,y:0}, land:(x,y)=>({x,y})};
+  assert.equal(play.advance(0.1, world).job.phase, 'seek');
+  actor.x = 20;
+  assert.equal(play.advance(0.1, world).job.phase, 'swat');
+  assert.equal(play.advance(0.34, world).job.phase, 'recover');
+  assert.ok(toy.vx > 0);
+});
+
+test('A cat strike attracts a duck to the same yarn ball and hands the next turn to it', () => {
+  const cat = {slot:0, x:0, y:0, yaw:Math.PI/2, scale:1, play_available:true, want_yarn:true};
+  const duck = {slot:1, x:230, y:0, yaw:-Math.PI/2, scale:1, play_available:true, is_duck:true};
+  const toy = {x:40, y:0, vx:0, vy:0};
+  const play = createYarnPlay();
+  const world = {toy, pets:[cat, duck], owner:0, cursor:{x:200,y:0}, land:(x,y)=>({x,y})};
+  assert.equal(play.advance(0.01, {...world, invited:'solo'}).job.phase, 'swat');
+  const hit = play.advance(0.33, world);
+  assert.equal(hit.job.struck, cat.slot);
+  const interest = createYarnInterest();
+  interest.advance(0.58, Math.hypot(toy.vx, toy.vy), 0.4, 0.7);
+  duck.want_yarn = interest.value > 0.4;
+  const chase = yarnChaseGuide(duck, toy, duck.slot, duck.scale);
+  assert.ok(duck.want_yarn && chase.target);
+  assert.equal(chase.face, toy);
+  assert.equal(play.advance(0.59, world).job.slot, duck.slot);
+  Object.assign(toy, {x:190, y:0, vx:0, vy:0});
+  assert.equal(play.advance(0.01, world).job.phase, 'swat');
+  assert.equal(play.advance(0.33, world).job.struck, duck.slot);
+});
+
+test('Desktop free play keeps going while interest lasts and hands off when it drops', () => {
+  const cat = {slot:0, x:0, y:0, yaw:Math.PI/2, scale:1, play_available:true,
+    keeps_yarn:true, want_yarn:true, ball_drive:0};
+  const duck = {...cat, slot:1, is_duck:true, keeps_yarn:false, want_yarn:false};
+  const toy = {x:40, y:0, vx:0, vy:0};
+  const play = createYarnPlay(Math.random, {interestDriven:true});
+  const world = {toy, pets:[cat, duck], land:(x,y)=>({x,y})};
+
+  assert.equal(play.advance(0.01, {...world, invited:'group'}).job.phase, 'swat');
+  for (let i = 0; i < 12; i++) {
+    assert.equal(play.advance(0.33, world).job.struck, 0);
+    toy.vx = toy.vy = 0;
+    assert.equal(play.advance(0.59, world).job.slot, 0);
+    assert.equal(play.advance(0.01, world).job.phase, 'swat');
+  }
+
+  cat.keeps_yarn = cat.want_yarn = false;
+  duck.keeps_yarn = duck.want_yarn = true;
+  assert.equal(play.advance(0.33, world).job.struck, 0);
+  assert.equal(play.advance(0.59, world).job.slot, 1);
+  duck.keeps_yarn = duck.want_yarn = false;
+  assert.equal(play.advance(0.01, world).job, undefined);
+});
+
+test('Toy-oriented personalities gain interest faster and keep swatting longer', () => {
+  const casual = createYarnInterest(), playful = createYarnInterest();
+  casual.advance(0.5, 155, 0.4, 0.1);
+  playful.advance(0.5, 155, 0.4, 0.9);
+  assert.ok(playful.value > casual.value);
+  const hits = ball_drive => {
+    const play = createYarnPlay();
+    const pet = {slot:0, x:0, y:0, yaw:Math.PI/2, scale:1, play_available:true, ball_drive};
+    const toy = {x:40, y:0, vx:0, vy:0};
+    const world = {toy, pets:[pet], owner:0, land:(x,y)=>({x,y})};
+    let result = play.advance(0.01, {...world, invited:'solo'});
+    let count = 0;
+    while (result.job && count < 15) {
+      result = play.advance(0.33, world);
+      if (result.launched) count++;
+      toy.vx = toy.vy = 0;
+      result = play.advance(0.59, world);
+      if (result.job) result = play.advance(0.01, world);
+    }
+    return count;
+  };
+  assert.equal(hits(0), 4);
+  assert.equal(hits(1), 10);
+});
+
+test('Curiosity prefers a nearby landmark and avoids returning to it immediately', () => {
+  const points = [{x:120,y:150,kind:'window',interest:0.9},{x:-160,y:140,kind:'edge',interest:0.5}];
+  const state = {points,bounds:(x,y)=>({x,y}),scale:1,curiosity:0.65,random:()=>0.5};
+  const actor = {x:0,y:0,yaw:0};
+  const first = chooseInterestPoint(actor,state);
+  assert.equal(first.feature.kind,'window');
+  assert.equal(chooseInterestPoint(actor,{...state,previous:first}).feature.kind,'edge');
+});

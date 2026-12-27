@@ -1,0 +1,310 @@
+import {DEG, clamp, mix, smoothstep, wrapAngle} from '../engine/math.js';
+import {ballTravel} from './ball.js';
+import {CLIPS as catClips} from '../animals/cat/clips.js';
+
+const pounceDuration = catClips.pounce.duration;
+const pounceImpact = pounceDuration * 0.73;
+
+export const yarnNoticeRadius = drive => 285 + 235 * clamp(drive ?? 0.55);
+export const yarnPursuit = interest => smoothstep(0.42, 0.90, interest);
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const facing = (pet, point) => Math.abs(wrapAngle(Math.atan2(point.x - pet.x, point.y - pet.y) - pet.yaw));
+const playLength = pet => Math.round(mix(4, 10, clamp(pet.ball_drive ?? 0.55)));
+const bestChaser = (pets, toy, skip) => pets.filter(pet => pet.slot !== skip && pet.want_yarn &&
+  pet.play_available && !pet.airborne && distance(pet, toy) <= yarnNoticeRadius(pet.ball_drive) * pet.scale)
+  .sort((a,b) => distance(a,toy) / a.scale - distance(b,toy) / b.scale)[0];
+
+export function createYarnPlay(random = Math.random, {interestDriven = false} = {}) {
+  let job;
+  let time = 0;
+  let next = 0;
+  let passesNext = false;
+  let lastStrike;
+  const pounceReady = new Map();
+
+  function finish(delay = 8) {
+    job = undefined;
+    lastStrike = undefined;
+    next = time + delay;
+  }
+
+  function advance(dt, {toy, pets, cursor, held, invited, owner, land}) {
+    time += dt;
+    const cancel = (pet, delay) => {
+      if (pet && (job?.phase === 'carry' || job?.phase === 'drop')) {
+        Object.assign(toy, land(pet.x + Math.sin(pet.yaw) * 28 * pet.scale,
+          pet.y + Math.cos(pet.yaw) * 28 * pet.scale));
+      }
+      finish(delay);
+    };
+    if (held) {
+      if (job) cancel(pets.find(pet => pet.slot === job.slot), 0.15);
+      return {};
+    }
+    const rollingSpeed = Math.hypot(toy.vx, toy.vy);
+    const autonomous = interestDriven && invited === 'interested';
+    if (!job && invited && time >= next &&
+        (autonomous || invited === 'group' || rollingSpeed < (invited === 'solo' ? 255 : 19))) {
+      const ready = pets.filter(pet => pet.play_available && !pet.airborne);
+      ready.sort((a, b) => distance(a, toy) - distance(b, toy));
+      const pet = autonomous || invited === 'group' ? bestChaser(ready, toy) :
+        owner === undefined ? ready[0] : ready.find(other => other.slot === owner);
+      if (pet) {
+        const partner = ready.find(other => other.slot !== pet.slot && distance(other, toy) > 95 * pet.scale &&
+          distance(other, toy) < 510 * pet.scale);
+        if (invited === 'pass' && !partner) return {};
+        const passing = (invited === 'pass' || invited === true && passesNext) && partner;
+        const fetch = autonomous && !pet.is_duck && rollingSpeed < 18 * pet.scale &&
+          cursor && distance(pet, cursor) <= 260 * pet.scale &&
+          !bestChaser(ready, toy, pet.slot) && random() < 0.18;
+        const free_play = (autonomous && !fetch) || invited === 'solo' || invited === 'group';
+        job = {slot: pet.slot, phase: 'seek', partner: passing ? partner.slot : null, since: time,
+          free_play, tapsLeft: free_play && !interestDriven ? playLength(pet) : 0};
+        if (interestDriven && invited === 'solo' && !pet.keeps_yarn) job.seed_interest = pet.slot;
+        if (invited === true) passesNext = !passesNext;
+      }
+    }
+    if (!job) return {};
+    let pet = pets.find(entry => entry.slot === job.slot);
+    const handOver = nextPet => {
+      if (nextPet) job.slot = nextPet.slot;
+      job.seed_interest = null;
+      job.phase = 'seek';
+      job.since = time;
+      job.approach = null;
+    };
+    if (job.free_play && (!pet?.play_available || pet.airborne)) {
+      pet = bestChaser(pets, toy, job.slot);
+      if (pet) handOver(pet);
+    }
+    if (pet?.keeps_yarn && job.seed_interest === pet.slot) job.seed_interest = null;
+    const partner = pets.find(entry => entry.slot === job.partner);
+    if (!pet?.play_available || pet.airborne || (job.partner !== null && (!partner?.play_available || partner.airborne))) {
+      cancel(pet, 2);
+      return {};
+    }
+    const launch = (pet, receiver, strength = 1) => {
+      let target = receiver;
+      if (!target) {
+        const guide = bestChaser(pets, toy, pet.slot);
+        const heading = guide ? pet.yaw + clamp(wrapAngle(Math.atan2(guide.x - toy.x, guide.y - toy.y) - pet.yaw), -0.75, 0.75) : pet.yaw;
+        const shot = offset => land(toy.x + Math.sin(heading + offset) * 155 * pet.scale,
+          toy.y + Math.cos(heading + offset) * 155 * pet.scale);
+        job.shotSide = !job.shotSide;
+        const offset = (interestDriven ? job.shotSide : job.tapsLeft % 2) ? -0.48 : 0.42;
+        target = [shot(offset), shot(1.12), shot(-1.12)]
+          .reduce((best, point) => distance(point, toy) > distance(best, toy) + 12 * pet.scale ? point : best);
+      }
+      const dx = target.x - toy.x, dy = target.y - toy.y;
+      const magnitude = Math.hypot(dx, dy);
+      const speed = Math.min(1040 * pet.scale, Math.max(95 * pet.scale, strength * magnitude / ballTravel(0.98)));
+      toy.vx = magnitude > 0 ? dx * speed / magnitude : 0;
+      toy.vy = magnitude > 0 ? dy * speed / magnitude : 0;
+      job.has_struck = true;
+    };
+    const setPhase = phase => {
+      job.phase = phase;
+      job.since = time;
+      if (phase === 'seek') job.approach = null;
+    };
+    const elapsed = time - job.since;
+    let launched = false;
+    if (job.phase === 'seek') {
+      const range = distance(pet, toy);
+      if (!job.approach || range < job.approach.range - 10 * pet.scale) {
+        job.approach = {range, time};
+      }
+      if (job.free_play && interestDriven && !pet.keeps_yarn && job.seed_interest !== pet.slot) {
+        const nextPet = bestChaser(pets, toy, pet.slot);
+        if (nextPet) handOver(nextPet);
+        else finish(1);
+      } else if (elapsed > 12 && (!interestDriven || !job.free_play)) finish(2);
+      else if (interestDriven && job.free_play && time - job.approach.time > 3.8) {
+        const nextPet = bestChaser(pets, toy, pet.slot);
+        if (nextPet) handOver(nextPet);
+        else finish(1);
+      } else if (interestDriven && job.free_play && !pet.is_duck && pet.running && pet.ball_interest >= 0.78 &&
+          rollingSpeed > 65 * pet.scale && distance(pet, toy) >= 82 * pet.scale &&
+          distance(pet, toy) <= 285 * pet.scale && facing(pet, toy) < 0.65 &&
+          time >= (pounceReady.get(pet.slot) ?? 0)) {
+        pounceReady.set(pet.slot, time + 4.5);
+        job.pounceContact = false;
+        setPhase('pounce');
+      } else if ((!job.free_play || rollingSpeed < 145 * pet.scale) &&
+          distance(pet, toy) <= 49 * pet.scale && !pet.moving && facing(pet, toy) < 0.33) {
+        toy.vx = toy.vy = 0;
+        setPhase(partner || job.free_play ? 'swat' : 'lift');
+      }
+    } else if (job.phase === 'pounce') {
+      if (!job.pounceContact && elapsed >= pounceImpact) {
+        job.pounceContact = true;
+        if (distance(pet, toy) <= 78 * pet.scale) {
+          launch(pet, null, 1.55);
+          launched = true;
+        }
+      }
+      if (elapsed >= pounceDuration) setPhase('recover');
+    } else if (job.phase === 'lift' && elapsed >= 0.8) {
+      setPhase('carry');
+    } else if (job.phase === 'carry') {
+      if ((elapsed > 0.38 && distance(pet, cursor) < 125 * pet.scale) || elapsed > 14) {
+        Object.assign(toy, land(pet.x + Math.sin(pet.yaw) * 49 * pet.scale,
+          pet.y + Math.cos(pet.yaw) * 49 * pet.scale));
+        setPhase('drop');
+      }
+    } else if (job.phase === 'drop' && elapsed >= 0.64) {
+      if (pet.is_duck) finish(18);
+      else {
+        job.offerFor = 1 + 4 * random();
+        setPhase('offer');
+      }
+    } else if (job.phase === 'offer') {
+      const tossed = rollingSpeed > 20 * pet.scale;
+      if (tossed && !interestDriven) finish(9);
+      else if (tossed || elapsed >= job.offerFor) {
+        job.free_play = true;
+        if (interestDriven) job.seed_interest = pet.slot;
+        else job.tapsLeft = playLength(pet);
+        setPhase('seek');
+      }
+    } else if (job.phase === 'swat' && elapsed >= 0.32) {
+      launch(pet, partner);
+      if (partner) {
+        job.partner = pet.slot;
+        job.slot = partner.slot;
+        setPhase('receive');
+      } else {
+        if (!interestDriven) job.tapsLeft--;
+        setPhase('recover');
+      }
+      lastStrike = {slot: pet.slot, time};
+      return {job: {...job, elapsed: 0, struck: pet.slot, strike_elapsed: 0}, launched: true};
+    } else if (job.phase === 'recover' && elapsed >= 0.58) {
+      const nextPet = bestChaser(pets, toy, pet.slot);
+      if (interestDriven) {
+        if (nextPet || pet.keeps_yarn) handOver(nextPet);
+        else finish(1);
+      } else if (job.tapsLeft) handOver(nextPet);
+      else finish(5 + 8 * (1 - (pet.ball_drive ?? 0.55)));
+    } else if (job.phase === 'receive') {
+      if (distance(pet, toy) <= 42 * pet.scale) {
+        toy.vx = toy.vy = 0;
+        if (job.returned) finish(14);
+        else {
+          job.returned = true;
+          setPhase('align');
+        }
+      } else if (elapsed > 2.6) finish(3);
+    } else if (job.phase === 'align') {
+      if ((!pet.moving && facing(pet, toy) < 0.4) || elapsed > 0.8) setPhase('swat');
+    }
+    const strike = lastStrike && time - lastStrike.time < 0.44 ? lastStrike : null;
+    return job ? {job: {...job, elapsed: time - job.since,
+      struck: strike?.slot ?? null, strike_elapsed: strike ? time - strike.time : 0}, launched} : {};
+  }
+
+  return {advance, finish};
+}
+
+export function moveYarnPounce(job, actor, toy, scale, dt, bounds) {
+  const elapsed = job.elapsed;
+  const lead = ballTravel(Math.max(0, pounceImpact - elapsed));
+  const aim = {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead};
+  const angle = Math.atan2(aim.x - actor.x, aim.y - actor.y);
+  if (elapsed < pounceImpact) {
+    actor.yaw = wrapAngle(actor.yaw + clamp(wrapAngle(angle - actor.yaw), -6 * dt, 6 * dt));
+  }
+  if (elapsed < 0.46 * pounceDuration || elapsed > pounceImpact + 0.04) return;
+  const gap = distance(actor, aim) - 35 * scale;
+  if (gap <= 0) return;
+  const step = Math.min(gap, 1040 * dt * scale, gap * dt / Math.max(0.035, pounceImpact - elapsed));
+  Object.assign(actor, bounds(actor.x + Math.sin(angle) * step, actor.y + Math.cos(angle) * step));
+  actor.speed = 0;
+}
+
+export function yarnPlayGuide(job, slot, actor, toy, cursor, scale) {
+  if (job?.slot !== slot) return {};
+  const approach = (point, gap) => {
+    const length = distance(actor, point);
+    if (length <= gap) return null;
+    const step = Math.min(length - gap + 10 * scale, 300 * scale) / length;
+    return {x: mix(actor.x, point.x, step), y: mix(actor.y, point.y, step)};
+  };
+  if (job.phase === 'seek') {
+    const lead = job.free_play ? ballTravel(0.20) : 0;
+    return {target: approach({x:toy.x + toy.vx * lead, y:toy.y + toy.vy * lead}, 39 * scale), face:toy};
+  }
+  if (job.phase === 'carry') return {target: approach(cursor, 108 * scale), face: cursor};
+  if (job.phase === 'offer') return {face: cursor};
+  if (job.phase === 'receive') {
+    const travel = ballTravel(0.26);
+    return {target: approach({x: toy.x + toy.vx * travel, y: toy.y + toy.vy * travel}, 33 * scale), face: toy};
+  }
+  return {face: job.phase === 'drop' ? null : toy};
+}
+
+export function yarnChaseGuide(actor, toy, slot, scale) {
+  const lead = ballTravel(0.34);
+  const x = toy.x + toy.vx * lead, y = toy.y + toy.vy * lead;
+  const bearing = Math.atan2(actor.x - x, actor.y - y) + ((slot % 3) - 1) * 0.23;
+  const gap = 85 * scale;
+  return {face:toy, target:distance(actor, {x,y}) > gap + 18 * scale ?
+    {x:x + Math.sin(bearing) * gap, y:y + Math.cos(bearing) * gap} : null};
+}
+
+export function yarnPlayPose(animal, pose, job, strike) {
+  if (strike !== null) {
+    const progress = strike / 0.44;
+    const phase = mix(0.42, 1, progress);
+    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : 'peck', phase, pose.root.yaw),
+      1 - smoothstep(0.45, 1, progress));
+  }
+  if (!job) return pose;
+  const {phase, elapsed} = job;
+  if (phase === 'pounce' && animal.clips.pounce) {
+    const progress = clamp(elapsed / pounceDuration);
+    return animal.pose.lerp(pose, animal.sample('pounce', progress, pose.root.yaw),
+      smoothstep(0, 0.10, progress) * (1 - smoothstep(0.88, 1, progress)));
+  }
+  if (phase === 'lift' || phase === 'drop') {
+    const progress = elapsed / (phase === 'lift' ? 0.8 : 0.64);
+    const dip = smoothstep(0, 0.42, progress) * (1 - smoothstep(0.62, 1, progress));
+    const pickup = animal.sample(animal.species === '猫' ? 'eat' : 'peck', animal.species === '猫' ? 0.5 : 0.48, pose.root.yaw);
+    if (pickup.mouth) pickup.mouth.open = phase === 'lift' && progress < 0.48 ? 0.13 : 0.03;
+    return animal.pose.lerp(pose, pickup, dip);
+  }
+  if (phase === 'swat') {
+    const progress = Math.min(0.42, elapsed * 0.42 / 0.32);
+    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : 'peck', progress, pose.root.yaw),
+      smoothstep(0, 0.18, elapsed));
+  }
+  if (phase === 'carry') {
+    if (pose.mouth) pose.mouth.open = 0.15;
+    else if (pose.face) pose.face.open = 0.14;
+  }
+  return pose;
+}
+
+export const carriedBallScale = 0.39;
+
+export function yarnInMouth(animal, pose) {
+  const rig = animal.solve(pose);
+  const cat = animal.species === '猫';
+  const head = cat ? rig.head : rig.joints.bill;
+  const axes = cat ? rig.faceAxes : rig.axes.head;
+  const forward = cat ? 20.0 * rig.headSize : 7.2;
+  const down = cat ? 4.6 * rig.headSize : 1.7;
+  // The lips hold the top edge. The ball hangs below the bite in screen space.
+  const biteX = head.x + axes.nose.x * forward - axes.up.x * down;
+  const biteY = head.y + axes.nose.y * forward - axes.up.y * down;
+  // In profile the near cheek is in front of the bite, even when the nose still faces slightly forward.
+  return {x: biteX, y: biteY + 8.0, behind: axes.nose.z < 0.32};
+}
+
+export function yarnCarryWeight(job) {
+  if (job?.phase === 'carry') return 1;
+  if (job?.phase === 'lift' && job.elapsed >= 0.33) return smoothstep(0.33, 0.68, job.elapsed);
+  if (job?.phase === 'drop') return 1 - smoothstep(0.20, 0.64, job.elapsed);
+  return null;
+}

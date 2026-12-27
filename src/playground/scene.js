@@ -1,6 +1,12 @@
 import {animals} from '../animals/catalog.js';
 import { createBall, updateBall, dragBall, throwBall } from '../toys/ball.js';
-import { clamp } from '../engine/math.js';
+import { clamp, wrapAngle } from '../engine/math.js';
+import {inPetGrabArea, petGrabArea, userFacingYaw} from './pet-grab.js';
+import {createDuckPetting} from './duck-petting.js';
+import {chooseInterestPoint} from './curiosity.js';
+import {createPetNap, yarnTouchesPet} from './nap.js';
+import {createPetSocial} from './social.js';
+import {createYarnPlay, yarnCarryWeight, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
 const {min, max, hypot} = Math;
 
 // The world is owned by one playground. Resizing and drawing never advance a clock.
@@ -16,6 +22,16 @@ export function createPlayground({random = Math.random} = {}) {
   const {toy, rawCursor} = world;
   let lastPointTime = 0;
   let pose = behavior.evaluate(0);
+  const nap = createPetNap(random);
+  const duckPetting = createDuckPetting();
+  const ballPlay = createYarnPlay();
+  let napping = false, localPlay, play, request, played = false;
+  let ballPrevious;
+  let investigation, lastLandmark, nextInvestigation = 7;
+  let curiosity = 0.5;
+  let lastUserMove = -10;
+  let duckWasEnjoying = false;
+  let socialSlot = 0, social = createPetSocial(socialSlot, random), encounter = {};
 
   function bounds(px, py) {
     const {scale, width, topY, bottomY} = world;
@@ -38,19 +54,13 @@ export function createPlayground({random = Math.random} = {}) {
 
   function canGrabPet(x, y) {
     if (world.dragId !== null || world.grabId !== null) return false;
-    if (hypot(x - toy.x, y - toy.y) < 42) return false;
-    const sc = max(0.4, world.scale);
-    const liftPx = (actor.lift || 0) * sc * 0.927;
-    const isCat = animal.species === '猫';
-    const neckX = Math.sin(actor.yaw || 0) * (isCat ? 9 : 4) * sc;
-    const neckY = (isCat ? 40 : 34) * sc * 0.927;
-    const gx = (x - (actor.x + neckX)) / (28 * sc);
-    const gy = (y - (actor.y - neckY - liftPx)) / (24 * sc);
-    return gx * gx + gy * gy <= 1;
+    if (yarnCarryWeight(play) === null && hypot(x - toy.x, y - toy.y) < 42) return false;
+    return inPetGrabArea(x, y, petGrabArea(actor, world.scale, animal.species));
   }
 
   function inPetHover(x, y) {
-    if (animal.species !== '猫' || world.dragId !== null || world.grabId !== null) return false;
+    if (world.dragId !== null || world.grabId !== null) return false;
+    if (animal.species === '鸭') return inPetGrabArea(x, y, petGrabArea(actor, world.scale, '鸭'));
     const sc = max(0.4, world.scale);
     const hx = (x - actor.x) / (44 * sc);
     const hy = (y - (actor.y - 32 * sc)) / (38 * sc);
@@ -60,14 +70,17 @@ export function createPlayground({random = Math.random} = {}) {
   function move(x, y, now, id) {
     const dt = max(0.008, (now - lastPointTime) / 1000);
     rawCursor.speed = hypot(x - rawCursor.x, y - rawCursor.y) / dt;
+    if (rawCursor.speed > 20) lastUserMove = world.simTime;
     rawCursor.x = x; rawCursor.y = y; lastPointTime = now;
     if (world.dragId !== null && id === world.dragId) dragBall(toy, world, x, y, now);
     else if (world.grabId !== null && id === world.grabId) behavior.drag?.(x, y);
-    else behavior.point(x, y);
+    else if (!napping && !play && !inPetHover(x, y)) behavior.point(x, y);
   }
 
   function press(x, y, now, id) {
-    if (hypot(x - toy.x, y - toy.y) < 42) {
+    investigation = null;
+    nextInvestigation = world.simTime + 8;
+    if (yarnCarryWeight(play) === null && hypot(x - toy.x, y - toy.y) < 42) {
       behavior.selectMode('tennis');
       world.dragId = id;
       toy.dragTrail = [{x: toy.x, y: toy.y, t: now}];
@@ -75,10 +88,16 @@ export function createPlayground({random = Math.random} = {}) {
       return true;
     }
     if (canGrabPet(x, y)) {
+      nap.reset();
+      napping = false;
       world.grabId = id;
       behavior.grab?.(x, y);
       rawCursor.x = x; rawCursor.y = y; lastPointTime = now;
       return true;
+    }
+    if (napping) {
+      napping = false;
+      nap.reset();
     }
     behavior.selectMode('follow');
     move(x, y, now, id);
@@ -97,13 +116,154 @@ export function createPlayground({random = Math.random} = {}) {
     if (id === null || id !== world.dragId) return;
     world.dragId = null;
     throwBall(toy, now);
+    if (hypot(toy.vx, toy.vy) > 35) requestBallPlay('fetch');
   }
 
-  function advance(dt) {
+  function requestBallPlay(mode) {
+    request = {mode, until: world.simTime + 14};
+  }
+
+  function stopBallPlay() {
+    request = null;
+    ballPlay.finish(0);
+    localPlay = play = null;
+  }
+
+  function advance(dt, {slot = 0, companions = [], remotePlay, allowBallPlay = true, facilitySleep = false, landmarks, socializing = false} = {}) {
     world.simTime += dt;
-    updateBall(toy, world, dt);
+    const scale = world.scale;
+    const held = world.grabId !== null || actor.lift > 0;
+    const last = ballPrevious ?? {...toy};
+    const ballGrounded = yarnCarryWeight(remotePlay ?? play) === null;
+    if (ballGrounded) updateBall(toy, world, dt);
+    const bumped = ballGrounded && hypot(toy.x - last.x, toy.y - last.y) > 0.4 * scale &&
+      yarnTouchesPet(last, toy, actor, scale);
+    ballPrevious = {x: toy.x, y: toy.y};
+    const napUpdate = facilitySleep ? {} : nap.advance(dt, actor, {cursor:rawCursor, scale, species:animal.species,
+      canDoze: !play && inPetHover(rawCursor.x, rawCursor.y) &&
+        ['idle','sit','pet','walk'].includes(actor.clip) && !actor.autoPlay,
+      bumped, held});
+    napping = Boolean(napUpdate.active);
+    if (!held && (napUpdate.enter || napUpdate.wake)) {
+      behavior.selectMode(napUpdate.enter ? 'sleep' : 'follow');
+      world.pointer = null;
+    }
+    const self = {slot, x:actor.x,y:actor.y,yaw:actor.yaw,scale, airborne:held, is_duck:animal.species === '鸭',
+      moving:actor.speed > 10 * scale,
+      ball_drive: world.petPersonality?.ballDrive ?? animal.personality?.ballDrive,
+      play_available: !napping && !held && !facilitySleep && ['idle','sit','walk','jog','run'].includes(actor.clip)};
+    played = false;
+    if (!remotePlay) {
+      const result = ballPlay.advance(dt, {toy, pets:[self, ...companions], cursor:bounds(rawCursor.x, rawCursor.y),
+        land: (x, y) => ({x:clamp(x, 32, world.width - 32), y:clamp(y,world.topY,world.bottomY)}),
+        held: world.dragId !== null || !allowBallPlay,
+        invited: request && request.until > world.simTime ? request.mode : null, owner:slot});
+      if (result.job && !localPlay) request = null;
+      localPlay = result.job ?? null;
+      played = Boolean(result.launched);
+    }
+    play = remotePlay ?? localPlay;
+    const ownPlay = play?.slot === slot && self.play_available ? play : null;
+    const strike = play?.struck === slot ? play.strike_elapsed : null;
+    const activePlay = Boolean(ownPlay || strike !== null);
+    const duckEnjoying = duckPetting.advance(dt, actor, rawCursor, scale, animal.species === '鸭' &&
+      !napping && !activePlay && !held && !actor.autoPlay && world.dragId === null &&
+      ['idle','sit','walk','wag','flap','dance','march','spin','quack'].includes(actor.clip));
+    if (duckEnjoying && !duckWasEnjoying) {
+      behavior.selectMode('sit');
+      investigation = null;
+    }
+    duckWasEnjoying = duckEnjoying;
+    if (socialSlot !== slot) {
+      socialSlot = slot;
+      social = createPetSocial(slot, random);
+    }
+    const socialBlocked = !socializing || !self.play_available || Boolean(play) || duckEnjoying ||
+      actor.autoPlay || actor.mode === 'tennis';
+    encounter = social.advance(dt, actor, companions, {
+      available: !socialBlocked, interrupt: !socializing || held || napping || Boolean(play) || duckEnjoying,
+      ready: actor.speed <= 1.5 && actor.blend >= 1 && ['idle','sit'].includes(actor.clip), scale, curiosity,
+      preferCat: animal.species === '鸭'
+    });
+    if (encounter.finished && !held && !napping) behavior.selectMode('follow');
+    const face = (point, rate) => {
+      if (point && hypot(point.x - actor.x, point.y - actor.y) > 3 * scale) {
+        const angle = wrapAngle(Math.atan2(point.x - actor.x, point.y - actor.y) - actor.yaw);
+        actor.yaw = wrapAngle(actor.yaw + clamp(angle, -dt * rate, dt * rate));
+      }
+    };
+    const faceUser = rate => {
+      const angle = wrapAngle(userFacingYaw(actor, rawCursor, scale) - actor.yaw);
+      actor.yaw = wrapAngle(actor.yaw + clamp(angle, -dt * rate, dt * rate));
+    };
+    const wasDirect = world.directMove;
+    if (!landmarks || world.simTime - lastUserMove < 1.6 || napping || held || activePlay || duckEnjoying || actor.autoPlay) {
+      investigation = null;
+    }
+    const parked = !world.pointer || hypot(world.pointer.x - actor.x, world.pointer.y - actor.y) < 52 * scale;
+    if (landmarks && !investigation && parked && world.simTime - lastUserMove >= 2.5 && !actor.autoPlay && !held && !napping && !activePlay &&
+        world.simTime >= nextInvestigation && ['idle','sit'].includes(actor.clip)) {
+      const target = chooseInterestPoint(actor, {points:landmarks, bounds, scale, curiosity, previous:lastLandmark, random});
+      investigation = {target, until:world.simTime + 8};
+      nextInvestigation = world.simTime + 13 + random() * 8;
+      if (actor.mode !== 'follow') behavior.selectMode('follow');
+    }
+    if (activePlay && !held) {
+      if (actor.mode !== 'follow' || actor.autoPlay || actor.returning) behavior.selectMode('follow');
+      const guide = yarnPlayGuide(ownPlay, slot, actor, toy, bounds(rawCursor.x, rawCursor.y), scale);
+      world.pointer = guide.target ? bounds(guide.target.x, guide.target.y) : null;
+      world.directMove = Boolean(world.pointer);
+      if (!world.pointer && actor.speed < 10 * scale) face(guide.face, 5.2);
+      if (ownPlay?.phase === 'drop') face(rawCursor, 2.5);
+    } else if (encounter.active) {
+      if (encounter.target && actor.mode !== 'follow') behavior.selectMode('follow');
+      world.pointer = encounter.target ? bounds(encounter.target.x, encounter.target.y) : null;
+      world.directMove = Boolean(world.pointer);
+      if (!world.pointer && actor.speed < 5 * scale) face(encounter.face, 4.2);
+      if (encounter.greet) {
+        if (behavior.playAction) behavior.playAction('meow');
+        else behavior.selectMode('quack');
+      }
+    } else if (napping || duckEnjoying) {
+      world.pointer = null;
+      faceUser(napping ? 0.85 : 3.5);
+    } else if (investigation) {
+      const {target} = investigation;
+      const arrived = hypot(target.x - actor.x, target.y - actor.y) < 22 * scale;
+      if (arrived && !investigation.arrivedAt) {
+        investigation.arrivedAt = world.simTime;
+        lastLandmark = target;
+      }
+      if (!investigation.arrivedAt) {
+        world.pointer = target;
+        world.directMove = true;
+      } else {
+        world.pointer = null;
+        face(target.feature?.focus ?? target.feature ?? target, 2.7);
+        if (!investigation.acted && actor.speed < 5 * scale) {
+          investigation.acted = true;
+          const touch = target.feature?.kind === 'prop' && target.feature.focus &&
+            hypot(target.feature.focus.x - actor.x, target.feature.focus.y - actor.y) < 73 * scale;
+          behavior.selectMode(touch ? (animal.species === '猫' ? 'paw' : 'peck') : 'sit');
+        }
+      }
+      if (world.simTime >= investigation.until || world.simTime - investigation.arrivedAt > 2.6) {
+        investigation = null;
+        world.pointer = null;
+        if (actor.mode === 'sit') behavior.selectMode('follow');
+      }
+    }
+    const mouseSpeed = rawCursor.speed;
+    if (napping || activePlay) rawCursor.speed = 0;
+    world.suppressBallDodge = activePlay || napping;
     behavior.update(dt);
+    if (napping || activePlay) rawCursor.speed = mouseSpeed * Math.exp(-8 * dt);
+    world.directMove = wasDirect;
+    if (actor.clip === 'pet' || napUpdate.wake || (!napping && !activePlay && !encounter.active && !investigation &&
+        !held && actor.speed < 5 * scale && ['idle','sit'].includes(actor.clip))) faceUser(2.5);
     pose = behavior.evaluate(dt);
+    if (duckEnjoying) duckPetting.apply(pose, world.simTime);
+    if (activePlay) pose = yarnPlayPose(animal, pose, ownPlay, strike);
   }
 
   function switchAnimal(entry) {
@@ -117,6 +277,9 @@ export function createPlayground({random = Math.random} = {}) {
       toy.dragTrail = [];
       world.pointer = null;
       rawCursor.speed = 0;
+      nap.reset();
+      napping = false;
+      stopBallPlay();
       behavior = entry.createBehavior(entry, world, random);
       actor = Object.assign(behavior.actor, {x, y, yaw});
       pose = behavior.evaluate(0);
@@ -129,8 +292,19 @@ export function createPlayground({random = Math.random} = {}) {
   return {
     world, get actor() { return actor; }, get cat() { return actor; },
     get animal() { return animal; }, get pose() { return pose; },
-    resize, advance, move, press, release, switchAnimal, canGrabPet, inPetHover,
-    selectMode: id => behavior.selectMode(id),
-    setPersonality: p => behavior.setPersonality?.(p)
+    get play() { return play; }, get localPlay() { return localPlay; }, get playedBall() { return played; },
+    get encounter() { return encounter; }, get napping() { return napping; },
+    resize, advance, move, press, release, switchAnimal, canGrabPet, inPetHover, requestBallPlay, stopBallPlay,
+    selectMode(id) {
+      if (napping && id !== 'sleep') {
+        napping = false;
+        nap.reset();
+      }
+      behavior.selectMode(id);
+    },
+    setPersonality(p) {
+      if (p) curiosity = clamp(p.playful * 0.7 + (1 - p.lazy) * 0.3);
+      behavior.setPersonality?.(p);
+    }
   };
 }

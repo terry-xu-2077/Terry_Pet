@@ -17,6 +17,7 @@ const ALL_KEYS = [
 ];
 
 let audioCtx = null;
+let outputGain;
 const buffers = new Map();
 const loading = new Map();
 const lastPlayedAt = new Map();
@@ -36,6 +37,9 @@ function getCtx() {
     const Ctor = window.AudioContext || window.webkitAudioContext;
     if (!Ctor) return null;
     audioCtx = new Ctor();
+    outputGain = audioCtx.createGain();
+    outputGain.gain.value = muted ? 0 : 1;
+    outputGain.connect(audioCtx.destination);
   }
   return audioCtx;
 }
@@ -79,6 +83,9 @@ export function unlockSfx() {
 }
 
 if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key === MUTE_KEY) updateMute(event.newValue === '1');
+  });
   const onGesture = () => unlockSfx();
   window.addEventListener('pointerdown', onGesture, {passive: true});
   window.addEventListener('keydown', onGesture, {passive: true});
@@ -104,7 +111,7 @@ function playKey(key, {volume = 0.7, rate = 1, cooldownMs = 60} = {}) {
       const gain = ctx.createGain();
       gain.gain.value = Math.max(0, Math.min(1, volume));
       src.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(outputGain);
       src.start(0);
     } catch {}
   };
@@ -119,12 +126,17 @@ function playKey(key, {volume = 0.7, rate = 1, cooldownMs = 60} = {}) {
   }
 }
 
+function updateMute(next) {
+  muted = Boolean(next);
+  if (outputGain) outputGain.gain.value = muted ? 0 : 1;
+}
+
 export const sfx = {
   isMuted() {
     return muted;
   },
   setMuted(next) {
-    muted = Boolean(next);
+    updateMute(next);
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(MUTE_KEY, muted ? '1' : '0');

@@ -4,8 +4,8 @@ import {LANDING, TAKEOFF} from './locomotion.js';
 
 // Direct actions cross the open side of the field, including on narrow screens.
 export function travelTarget(actor, world) {
-  const {scale, width, topY, bottomY, bounds} = world;
-  const x = actor.x <= width / 2 ? width : 0;
+  const {scale, width, leftX = 0, topY, bottomY, bounds} = world;
+  const x = actor.x <= leftX + width / 2 ? leftX + width : leftX;
   const y = actor.y <= (topY + bottomY) / 2 ? bottomY : topY;
   const far = bounds(x, y);
   const dx = far.x - actor.x, dy = far.y - actor.y;
@@ -24,7 +24,7 @@ export function advanceFlight(animal, actor, world, previous, dt, random) {
   const lead = ballTravel(Math.max(0, LANDING - q) * duration);
   const target = chasing
     ? bounds(toy.x + toy.vx * lead, toy.y + toy.vy * lead + 17 * scale)
-    : world.pointer;
+    : actor.flightTarget;
   if (!target) return;
   const dx = target.x - actor.x, dy = target.y - actor.y;
   const heading = Math.atan2(dx, dy);
@@ -32,7 +32,13 @@ export function advanceFlight(animal, actor, world, previous, dt, random) {
   if (Math.hypot(dx, dy) > 35 * scale) {
     actor.yaw = wrapAngle(actor.yaw + clamp(wrapAngle(heading - actor.yaw), -turn, turn));
   }
-  if (q <= TAKEOFF) return;
+  if (q <= TAKEOFF) {
+    const step = Math.min(Math.hypot(dx, dy) * 0.18, (actor.takeoffSpeed || 0) * dt);
+    const point = bounds(actor.x + Math.sin(actor.yaw) * step, actor.y + Math.cos(actor.yaw) * step);
+    actor.x = point.x;
+    actor.y = point.y;
+    return;
+  }
 
   let end = target;
   let bill;
