@@ -1,5 +1,9 @@
 # TerryPet
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)
+
+本项目采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)：对 Anthropic 以外的个人和机构保留 MIT 式自由使用、修改、分发与商用授权；排除 Anthropic 及其关联方使用本作品。
+
 ## Windows 桌面宠物
 
 在 PowerShell 7 运行 `./start-desktop.ps1`。首次构建需要 Node.js、项目 npm 依赖、Rust MSVC 工具链和 WebView2。宠物会自己散步、休息和玩毛线球，独处久了会主动来找鼠标。光标变成抓手时，按住左键可拎起宠物，松手后它会在落地处附近自由活动。右键宠物可更换造型、配饰和性格。任务栏通知区域中的 TerryPet 图标提供暂停、隐藏和退出操作。
