@@ -1207,7 +1207,9 @@ test('Cardboard prop box persists corner position, removes/spawns balls, and let
     const clamped = clampPropBoxPosition(2000, -50, display, 1);
     assert.ok(clamped.x <= display.workRight && clamped.y >= display.workTop);
     writePropBoxState({x: 200, y: 600, visible: false});
-    assert.deepEqual(readPropBoxState(), {x: 200, y: 600, visible: false});
+    assert.deepEqual(readPropBoxState(), {x: 200, y: 600, visible: false, docked: false});
+    writePropBoxState({x: 200, y: 600, visible: true, docked: true});
+    assert.deepEqual(readPropBoxState(), {x: 200, y: 600, visible: true, docked: true});
 
     // Ball visibility persists and removeBall / spawnBall toggle desktop yarn cleanly.
     writeDesktopBall({ballType: 'soccer', colorIdx: 0, visible: false});
