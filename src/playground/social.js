@@ -1,22 +1,68 @@
 import {clamp} from '../engine/math.js';
 
 export function petClearance(scale, peer) {
-  return 42 * (scale + (peer.scale ?? scale));
+  return 48 * (scale + (peer.scale ?? scale));
 }
 
 export function petSpacing(actor, slot, peers, scale, dt) {
   let x = 0, y = 0;
+  const moving = (actor.speed ?? 0) > 5 * scale;
   for (const peer of peers) {
     if (peer.airborne) continue;
     const dx = actor.x - peer.x, dy = actor.y - peer.y;
     const distance = Math.hypot(dx, dy);
     const gap = petClearance(scale, peer) - distance;
     if (gap <= 0) continue;
-    const step = Math.min(220 * scale, gap * 8) * dt;
-    x += step * (distance > 0.01 ? dx / distance : slot < peer.slot ? -1 : 1);
-    y += step * (distance > 0.01 ? dy / distance : 0);
+    const step = Math.min(240 * scale, gap * 8.5) * dt;
+    if (distance <= 0.01) {
+      x += step * (slot < peer.slot ? -1 : 1);
+      continue;
+    }
+    const nx = dx / distance, ny = dy / distance;
+    x += step * nx;
+    y += step * ny;
+    // Right-hand tangential yield slip so two pets meeting head-on slide past instead of deadlocking.
+    if (moving || peer.moving) {
+      const slip = step * (moving && !peer.moving ? 0.55 : 0.35);
+      x += -ny * slip;
+      y += nx * slip;
+    }
   }
   return {x, y};
+}
+
+// Steer around a peer blocking the forward path toward `target` so pets yield cleanly instead of colliding.
+export function steerAroundPeers(actor, slot, target, peers, scale, bounds) {
+  if (!target || !peers?.length) return target;
+  const tdx = target.x - actor.x, tdy = target.y - actor.y;
+  const targetDist = Math.hypot(tdx, tdy);
+  if (targetDist < 12 * scale) return target;
+  const dirX = tdx / targetDist, dirY = tdy / targetDist;
+  // Right-hand perpendicular to travel direction (consistent right-side passing when two pets meet head-on).
+  const rightX = -dirY, rightY = dirX;
+  let blocker = null, bestAlong = Infinity;
+  for (const peer of peers) {
+    if (peer.airborne) continue;
+    const clearance = petClearance(scale, peer);
+    const pdx = peer.x - actor.x, pdy = peer.y - actor.y;
+    const along = pdx * dirX + pdy * dirY;
+    if (along <= -10 * scale || along >= Math.min(targetDist, clearance * 1.65)) continue;
+    const lateral = pdx * rightX + pdy * rightY;
+    if (Math.abs(lateral) >= clearance * 0.92) continue;
+    if (along < bestAlong) {
+      bestAlong = along;
+      blocker = {peer, clearance, along, lateral};
+    }
+  }
+  if (!blocker) return target;
+  // If peer is clearly off-center, steer toward the wider open side; if nearly head-on, yield to the right.
+  const deadCenter = Math.abs(blocker.lateral) < 18 * scale;
+  const side = deadCenter ? 1 : (blocker.lateral > 0 ? -1 : 1);
+  const detourForward = Math.max(24 * scale, Math.min(targetDist, blocker.along + blocker.clearance * 0.55));
+  const detourLateral = blocker.clearance * 1.15 * side;
+  const nextX = actor.x + dirX * detourForward + rightX * detourLateral;
+  const nextY = actor.y + dirY * detourForward + rightY * detourLateral;
+  return bounds ? bounds(nextX, nextY) : {x: nextX, y: nextY};
 }
 
 export function socialCuriosity(personality, petId, animalId) {

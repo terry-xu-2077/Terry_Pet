@@ -8,6 +8,12 @@ import {createYarnPlay, moveYarnPounce, yarnPlayPose} from '../toys/yarn-play.js
 const flightDuration = duckClips.fly.duration;
 const flightImpact = flightDuration * LANDING;
 
+export function aerialLeap(species) {
+  return species === '鸭'
+    ? {duration: flightDuration, impact: flightImpact, reach: 65, strength: 1.30}
+    : {duration: 0.72, impact: 0.46, reach: 64, strength: 1.18};
+}
+
 export function pursuitSpeed(interest) {
   return interest < 0.40 ? 0 : 0.72 + 0.28 * smoothstep(0.40, 0.85, interest);
 }
@@ -17,9 +23,11 @@ export function createBallPlay(random = Math.random) {
     interestDriven: true,
     aerial: {
       canStart(pet, range, angle, speed) {
-        if (!pet.running || pet.aerial_clear === false || pet.ball_interest < 0.50 || angle >= 0.74) return false;
+        const minInterest = pet.is_duck ? 0.40 : 0.46;
+        const maxAngle = pet.is_duck ? 0.80 : 0.76;
+        if (!pet.running || pet.aerial_clear === false || pet.ball_interest < minInterest || angle >= maxAngle) return false;
         const reach = range / pet.scale;
-        return pet.is_duck ? reach >= 78 && reach <= 300 && speed <= 400 * pet.scale :
+        return pet.is_duck ? reach >= 68 && reach <= 310 && speed <= 450 * pet.scale :
           reach >= 68 && reach <= 265 && speed <= 450 * pet.scale;
       },
       flight: {duration: flightDuration, impact: flightImpact, reach: 65, strength: 1.30}

@@ -7,8 +7,8 @@ import {takeoff, landing} from './clips.js';
 import {aimTongue, ballReach} from './tongue.js';
 
 export function createFrogBehavior(animal, world, random = Math.random) {
-  let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null, contact = null;
-  const blink = createOrganicBlink(random);
+  let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null, contact = null, hopCooldown = 0;
+  const blink = createOrganicBlink(random, {allowDouble: false, minInterval: 3.4, maxInterval: 7.2, singleDuration: 0.22});
   const landSpring = createSpring();
   const recoilSpring = createSpring();
   let blinkValue = 0, bankRoll = 0, turnLead = 0;
@@ -81,6 +81,7 @@ export function createFrogBehavior(animal, world, random = Math.random) {
     if (actor.grabbed) return;
     leap = null;
     contact = null;
+    hopCooldown = 0;
     actor.autoPlay = actor.following = false;
     actor.mode = mode;
     actor.speed = actor.restTime = 0;
@@ -172,6 +173,8 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       actor.ballInterest = clamp(actor.ballInterest + dt * (actor.autoPlay ? -decay : 0.042));
       if (actor.ballInterest <= (personality.ballThreshold ?? 0.24)) actor.autoPlay = false;
     }
+    const chasingBall = actor.mode === 'tennis' || actor.autoPlay || (world.pursuit ?? 0) > 0.65;
+    if (hopCooldown > 0) hopCooldown = chasingBall ? 0 : Math.max(0, hopCooldown - dt);
     // Finish landing before measuring the remaining distance for a crawl.
     if (actor.speed === 0) leap = null;
     if (leap) {
@@ -192,6 +195,7 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       updatePendulum(dt);
       if (t >= 0.98) {
         landSpring.vel -= leap.big ? 5.6 : 3.6;
+        if (!chasingBall) hopCooldown = (leap.big ? 0.44 : 0.32) + random() * 0.22;
         leap = null;
       }
       stepMicroLife(dt);
@@ -259,6 +263,13 @@ export function createFrogBehavior(animal, world, random = Math.random) {
         stepMicroLife(dt, turn);
         return;
       }
+      if (!chasingBall && hopCooldown > 0) {
+        player.play('idle', 0.12);
+        actor.travelVx = actor.travelVz = 0;
+        updatePendulum(dt);
+        stepMicroLife(dt, turn);
+        return;
+      }
       const run = remaining > (eager ? 66 : 86);
       const clip = run ? 'run' : 'jog';
       const duration = animal.clips[clip].duration;
@@ -322,7 +333,12 @@ export function createFrogBehavior(animal, world, random = Math.random) {
         flutter = 0.16 * bump(u, 0.5, 0.5) * (0.5 + 0.5 * Math.sin(u * TAU * 5.5));
       }
       p.face.puff = Math.max(p.face.puff, breath + flutter);
-      if (blinkValue > 0.01) p.face.blink = Math.max(p.face.blink, blinkValue);
+      // Let the single calm organic blink drive idle/sit/croak/tilt so clip-level idle blinks never stack into rapid double-blinks.
+      if (actor.clip === 'idle' || actor.clip === 'sit' || actor.clip === 'croak' || actor.clip === 'tilt' || actor.clip === 'beg') {
+        p.face.blink = blinkValue;
+      } else if (blinkValue > 0.01) {
+        p.face.blink = Math.max(p.face.blink, blinkValue);
+      }
     }
     if (actor.lift > 0) {
       p.root.y += actor.lift;
@@ -349,6 +365,6 @@ export function createFrogBehavior(animal, world, random = Math.random) {
   }
 
   return {actor, update, evaluate, point, grab, drag, drop, selectMode,
-    resetFeet() { leap = null; actor.speed = 0; },
+    resetFeet() { leap = null; hopCooldown = 0; actor.speed = 0; },
     setPersonality(p) { traits = p ?? animal.personality; }};
 }

@@ -15,22 +15,28 @@ export function stepSpring(spring, target, k, c, dt, limit = 1) {
   return spring.value;
 }
 
-// Organic irregular blink generator (normal, double blink, and affectionate slow blink).
-export function createOrganicBlink(random = Math.random) {
+// Organic irregular blink generator (normal, optional double blink, and affectionate slow blink).
+export function createOrganicBlink(random = Math.random, {
+  allowDouble = true,
+  minInterval = 2.0,
+  maxInterval = 6.0,
+  singleDuration = 0.17
+} = {}) {
+  const span = Math.max(0.2, maxInterval - minInterval);
   let timer = 0;
-  let next = 1.6 + random() * 2.8;
-  let duration = 0.17;
+  let next = Math.max(1.2, minInterval * 0.8) + random() * (span * 0.7);
+  let duration = singleDuration;
   let kind = 0; // 0 = single, 1 = double, 2 = slow
 
   function advance(dt, calm = true) {
     timer += dt;
     if (timer >= next + duration) {
       timer = 0;
-      next = 2.0 + random() * 4.0;
+      next = minInterval + random() * span;
       const r = random();
       if (calm && r < 0.16) { kind = 2; duration = 0.62; }
-      else if (r < 0.32) { kind = 1; duration = 0.34; }
-      else { kind = 0; duration = 0.17; }
+      else if (allowDouble && r < 0.32) { kind = 1; duration = 0.34; }
+      else { kind = 0; duration = singleDuration; }
     }
     if (timer < next) return 0;
     const u = clamp((timer - next) / Math.max(0.08, duration));

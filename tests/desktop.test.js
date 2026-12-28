@@ -14,7 +14,7 @@ import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/
 import {desktopTypingPose, wagDesktopTail, withinDesktopTypingRange} from '../src/desktop/typing.js';
 import {createDesktopActions, desktopActionSequences} from '../src/desktop/actions.js';
 import {createDesktopIdleFacing, createDesktopObservation, isDesktopIdle} from '../src/desktop/observation.js';
-import {createPetSocial, petSpacing, socialCuriosity} from '../src/playground/social.js';
+import {createPetSocial, petSpacing, socialCuriosity, steerAroundPeers} from '../src/playground/social.js';
 import {createDuckPetting} from '../src/playground/duck-petting.js';
 import {createFrogPetting} from '../src/playground/frog-petting.js';
 import {userFacingYaw} from '../src/playground/pet-grab.js';
@@ -1432,4 +1432,158 @@ test('randomDesktopBall selects valid desktop ball types and bouncy colors', () 
     else assert.equal(spec.colorIdx, 0);
   }
   assert.deepEqual([...seen].sort(), [...DESKTOP_BALL_TYPES].sort());
+});
+
+test('Direct desktop feeding immediately enters and holds the eat animation even near a moving ball', () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const map = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: k => map.has(k) ? map.get(k) : null,
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: k => map.delete(k)
+    }
+  });
+  try {
+    writeDesktopBall({ballType: 'yarn', colorIdx: 0, visible: true});
+    const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const pet = createPet(host, 0);
+    const frame = {
+      ready:true, visible:true, paused:false, displays:[display], cursor_x:200, cursor_y:200,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[],
+      extra_balls: [{
+        id: 1, x: 520, y: 500, vx: 180, vy: 0,
+        ballType: 'tennis', colorIdx: 0, held: false, hidden: false, freshCue: true, cueId: 'extra-1'
+      }],
+      treat: null
+    };
+    pet.init(frame);
+    frame.extra_balls[0].x = pet.actor.x + 70;
+    frame.extra_balls[0].y = pet.actor.y;
+    frame.treat = {x: pet.actor.x + 24, y: pet.actor.y + 10, remaining: 1};
+    assert.equal(pet.feed(0.45), true);
+    for (let i = 0; i < 60; i++) pet.update(frame, 1 / 60, false);
+    assert.equal(pet.actor.mode, 'eat');
+    assert.equal(pet.actor.clip, 'eat');
+    assert.equal(pet.eatingTreat, true);
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('steerAroundPeers yields to opposite sides on head-on approach and routes around stationary peers', () => {
+  const petA = {x: 100, y: 200, speed: 60};
+  const petB = {x: 200, y: 200, speed: 60};
+  const detourA = steerAroundPeers(petA, 0, {x: 400, y: 200}, [{slot: 1, x: 200, y: 200, scale: 1, moving: true}], 1);
+  const detourB = steerAroundPeers(petB, 1, {x: 0, y: 200}, [{slot: 0, x: 100, y: 200, scale: 1, moving: true}], 1);
+  // Head-on pets yield to opposite lateral sides (+y vs -y) so they pass smoothly without deadlock.
+  assert.ok(detourA.y > 200);
+  assert.ok(detourB.y < 200);
+  // Stationary peer off-center: moving pet steers toward the open side.
+  const openSide = steerAroundPeers(petA, 0, {x: 400, y: 200}, [{slot: 2, x: 180, y: 230, scale: 1, moving: false}], 1);
+  assert.ok(openSide.y < 200);
+});
+
+test('Desktop duckling sprints 2-3 steps and launches an aerial flying pounce at a box extra ball', () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const map = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: k => map.has(k) ? map.get(k) : null,
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: k => map.delete(k)
+    }
+  });
+  try {
+    map.set('TerryPet.desktop.profile.v1', JSON.stringify({animalId: 'duckling'}));
+    writeDesktopBall({ballType: 'yarn', colorIdx: 0, visible: false});
+    const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const pet = createPet(host, 0);
+    const frame = {
+      ready:true, visible:true, paused:false, displays:[display], cursor_x:200, cursor_y:200,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[],
+      extra_balls: []
+    };
+    pet.init(frame);
+    pet.actor.x = 300;
+    pet.actor.y = 420;
+    pet.actor.yaw = Math.PI / 2;
+    frame.extra_balls = [{
+      id: 9, x: 560, y: 420, vx: 30, vy: 0,
+      ballType: 'soccer', colorIdx: 0, held: false, hidden: false, freshCue: true, cueId: 'extra-9'
+    }];
+    let pounced = false;
+    let hit = null;
+    for (let i = 0; i < 240; i++) {
+      pet.update(frame, 1 / 60, false);
+      if (pet.aerialPouncing) pounced = true;
+      hit = hit || pet.consumeExtraBallHit();
+      if (pounced && hit) break;
+    }
+    assert.equal(pounced, true);
+    assert.ok(hit && hit.id === 9 && Math.hypot(hit.vx, hit.vy) > 150);
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('Frog pauses briefly between normal hops, chains hops without delay when chasing a ball, and never double-blinks', () => {
+  const frog = animals.find(a => a.id === 'frog');
+  const world = {
+    scale: 1, speedFactor: 1, simTime: 0, dragId: null, managedBallInterest: true,
+    pointer: {x: 420, y: 0}, toy: {x: 420, y: 0, vx: 0, vy: 0},
+    bounds: (x, y) => ({x, y})
+  };
+  const beh = frog.createBehavior(frog, world, () => 0.25);
+  beh.actor.x = 0; beh.actor.y = 0; beh.actor.yaw = Math.PI / 2;
+  // Normal travel: after first hop lands, frog should briefly settle in idle before next hop.
+  let sawHop = false, sawIdlePause = false;
+  for (let i = 0; i < 90; i++) {
+    world.simTime += 1 / 60;
+    beh.update(1 / 60);
+    if (beh.actor.clip === 'run' || beh.actor.clip === 'jog') sawHop = true;
+    else if (sawHop && beh.actor.clip === 'idle') { sawIdlePause = true; break; }
+  }
+  assert.equal(sawHop, true);
+  assert.equal(sawIdlePause, true);
+
+  // Chasing a ball (world.pursuit > 0.65): should chain hops immediately with no idle pause.
+  const chaseWorld = {...world, simTime: 0, pursuit: 0.9, pointer: {x: 480, y: 0}};
+  const chaseBeh = frog.createBehavior(frog, chaseWorld, () => 0.25);
+  chaseBeh.actor.x = 0; chaseBeh.actor.y = 0; chaseBeh.actor.yaw = Math.PI / 2;
+  let chaseHops = 0, chasePause = false, prevClip = 'idle';
+  for (let i = 0; i < 120; i++) {
+    chaseWorld.simTime += 1 / 60;
+    chaseBeh.update(1 / 60);
+    const clip = chaseBeh.actor.clip;
+    if ((clip === 'run' || clip === 'jog') && prevClip !== clip) chaseHops++;
+    if (chaseHops > 0 && clip === 'idle' && chaseBeh.actor.x < 350) chasePause = true;
+    prevClip = clip;
+  }
+  assert.ok(chaseHops >= 1);
+  assert.equal(chasePause, false);
+
+  // Blinking: never produces rapid double-blinks (< 1.5s between separate blink peaks).
+  const idleWorld = {...world, simTime: 0, pointer: null};
+  const idleBeh = frog.createBehavior(frog, idleWorld, () => 0.22);
+  let lastBlinkEnd = -10, inBlink = false, rapidDouble = false;
+  for (let i = 0; i < 1800; i++) {
+    idleWorld.simTime += 1 / 60;
+    idleBeh.update(1 / 60);
+    const b = idleBeh.evaluate().face.blink;
+    if (b > 0.3 && !inBlink) {
+      inBlink = true;
+      if (idleWorld.simTime - lastBlinkEnd < 1.5) rapidDouble = true;
+    } else if (b < 0.05 && inBlink) {
+      inBlink = false;
+      lastBlinkEnd = idleWorld.simTime;
+    }
+  }
+  assert.equal(rapidDouble, false);
 });

@@ -191,6 +191,118 @@ function material([green, cream, blush, stripe], variant = 0) {
   };
 }
 
+function traceLilyPad(ctx, cx, cy, rx, ry, notchA, notchB, notchTipX, notchTipY) {
+  ctx.beginPath();
+  ctx.moveTo(notchTipX, notchTipY);
+  ctx.lineTo(cx + Math.cos(notchB) * rx, cy + Math.sin(notchB) * ry);
+  ctx.ellipse(cx, cy, rx, ry, 0, notchB, notchA + TAU);
+  ctx.closePath();
+}
+
+function drawSleepLilyPad(ctx, p, alpha) {
+  const air = smoothstep(0, 45, p.root.y);
+  const vis = alpha * (1 - air);
+  if (vis <= 0.01) return;
+  const breath = sinC(p.fx.phase || 0);
+  const rx = 47 + breath * 0.6;
+  const ry = 19.5 + breath * 0.25;
+  const cx = 0, cy = 2;
+  // Classic V-shaped lily pad notch on the front-left rim (matches reference).
+  const notchA = 2.14, notchB = 2.52;
+  const notchTipX = cx - 9, notchTipY = cy + 2;
+
+  ctx.save();
+  ctx.globalAlpha = vis;
+  const scale = 0.90 + 0.10 * vis;
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -cy);
+
+  // Soft water shadow underneath the lily pad
+  ctx.fillStyle = 'rgba(56, 86, 62, 0.16)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 5.5, rx + 3, ry + 1.5, 0, 0, TAU);
+  ctx.fill();
+
+  // Gentle pale-teal water ripple arcs around the outer edge
+  ctx.strokeStyle = 'rgba(133, 196, 206, 0.52)';
+  ctx.lineWidth = 1.4;
+  ctx.lineCap = 'round';
+  const rOff = 4.5 + 1.4 * breath;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2.5, rx + rOff, ry + 2.6 + 0.4 * breath, 0, 2.45, 3.05);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2.5, rx + rOff, ry + 2.6 + 0.4 * breath, 0, 0.18, 0.78);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 3.5, rx + rOff + 3.5, ry + 4.0 + 0.5 * breath, 0, 2.55, 2.95);
+  ctx.stroke();
+
+  // Pale-mint thick lower floating rim
+  traceLilyPad(ctx, cx, cy + 3.4, rx, ry, notchA, notchB, notchTipX, notchTipY + 2.6);
+  ctx.fillStyle = '#ddece0';
+  ctx.fill();
+  ctx.strokeStyle = '#9bb89e';
+  ctx.lineWidth = 1.2;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Main lush green lily pad top surface
+  traceLilyPad(ctx, cx, cy, rx, ry, notchA, notchB, notchTipX, notchTipY);
+  const grad = ctx.createRadialGradient(cx - 2, cy - 2, 4, cx, cy, rx);
+  grad.addColorStop(0, '#5a9430');
+  grad.addColorStop(0.55, '#72af40');
+  grad.addColorStop(1, '#8bc554');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Radiating leaf veins inside the pad
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(58, 102, 30, 0.42)';
+  ctx.lineWidth = 1.25;
+  ctx.lineCap = 'round';
+  const veinAngles = [-2.55, -1.85, -1.05, -0.35, 0.35, 1.05, 1.72, 2.92];
+  for (const a of veinAngles) {
+    ctx.beginPath();
+    ctx.moveTo(cx - 2, cy);
+    ctx.quadraticCurveTo(
+      cx + Math.cos(a + 0.08) * rx * 0.45,
+      cy + Math.sin(a + 0.08) * ry * 0.45,
+      cx + Math.cos(a) * rx * 0.88,
+      cy + Math.sin(a) * ry * 0.88
+    );
+    ctx.stroke();
+  }
+
+  // Tiny glistening dewdrop on the left lobe
+  ctx.fillStyle = 'rgba(244, 252, 240, 0.68)';
+  ctx.beginPath();
+  ctx.ellipse(cx - 31, cy + 3.2, 3.6, 2.0, -0.2, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.beginPath();
+  ctx.arc(cx - 32.1, cy + 2.6, 1.0, 0, TAU);
+  ctx.fill();
+
+  // Soft contact shadow right under the sleeping frog
+  ctx.fillStyle = 'rgba(38, 66, 22, 0.24)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 0.5, 26, 9.5, 0, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp hand-drawn dark forest-green outline
+  traceLilyPad(ctx, cx, cy, rx, ry, notchA, notchB, notchTipX, notchTipY);
+  ctx.strokeStyle = '#2c4a1d';
+  ctx.lineWidth = 2.0;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function shadow(ctx, rig, p) {
   if (p.fx.ripple) {
     ctx.strokeStyle = '#85cfd9';
@@ -200,8 +312,13 @@ function shadow(ctx, rig, p) {
     ctx.stroke();
     return;
   }
+  const sleepPad = smoothstep(0.02, 0.55, p.fx.zzz || 0);
+  if (sleepPad > 0.01) {
+    drawSleepLilyPad(ctx, p, sleepPad);
+    if (sleepPad > 0.92) return;
+  }
   const air = smoothstep(0, 60, p.root.y);
-  ctx.fillStyle = 'rgba(68,46,25,' + (0.15 - 0.10 * air) + ')';
+  ctx.fillStyle = 'rgba(68,46,25,' + ((0.15 - 0.10 * air) * (1 - sleepPad)) + ')';
   ctx.beginPath();
   ctx.ellipse(0, 1, 28 - air * 9, 10 - air * 3, 0, 0, TAU);
   ctx.fill();

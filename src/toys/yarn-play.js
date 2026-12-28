@@ -160,14 +160,11 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
         const nextPet = chaser(pets, toy, pet.slot);
         if (nextPet) handOver(nextPet);
         else finish(1);
-      } else if (pet.intercept && job.free_play) {
-        // Wind up before the ball arrives. Never stop or hit it until actual contact.
-        const lead = ballTravel(snapTime);
-        const future = {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead};
-        if (distance(pet, future) <= (pet.ball_reach ?? 52) * pet.scale && facing(pet, toy) < 0.85) {
-          setPhase('swat');
-          job.intercept = true;
-        }
+      } else if (pet.intercept && job.free_play &&
+          distance(pet, {x: toy.x + toy.vx * ballTravel(snapTime), y: toy.y + toy.vy * ballTravel(snapTime)}) <= (pet.ball_reach ?? 52) * pet.scale &&
+          facing(pet, toy) < 0.85) {
+        setPhase('swat');
+        job.intercept = true;
       } else if (interestDriven && job.free_play && reacted && time >= (pounceReady.get(pet.slot) ?? 0) && canPounce()) {
         pounceReady.set(pet.slot, time + 3.2);
         job.pounceContact = false;
