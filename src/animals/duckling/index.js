@@ -1,3 +1,4 @@
+import {coatPalette} from '../coat-colors.js';
 import { createDuckSkin } from './skin.js';
 import { defineAnimal } from '../../engine/runtime.js';
 import { DUCK_PLUMAGE_IDS } from '../../engine/render/gpu.js';
@@ -28,12 +29,16 @@ const skeleton = {
   ]
 };
 
-function duck(id, label, plumage) {
-  const skin = createDuckSkin(plumage);
-  skin.gpuSpec = {kind: 'duck', variant: DUCK_PLUMAGE_IDS[id] ?? 0};
-  return defineAnimal({
-    id, label, pose: duckPose, skeleton, skin, clips: duckClips
-  });
+function duck(id, label, pattern) {
+  function createSkin(colors) {
+    const palette = coatPalette(id, colors);
+    const skin = createDuckSkin(pattern?.(palette), palette);
+    skin.gpuSpec = {kind: 'duck', variant: DUCK_PLUMAGE_IDS[id] ?? 0, palette};
+    return skin;
+  }
+  return Object.assign(defineAnimal({
+    id, label, pose: duckPose, skeleton, skin: createSkin(), clips: duckClips
+  }), {createSkin});
 }
 
 export const duckling = duck('duckling', '小黄鸭');

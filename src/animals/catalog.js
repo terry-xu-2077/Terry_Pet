@@ -1,3 +1,4 @@
+import {frog} from './frog/index.js';
 import {cats} from './cat/index.js';
 import {createCatBehavior} from './cat/behavior.js';
 import {ducks} from './duckling/index.js';
@@ -5,7 +6,7 @@ import {createDuckBehavior} from './duckling/behavior.js';
 
 // Each action specifies a mode and the pose, heading and phase used by its thumbnail.
 const feline = {
-  species: '猫', slots: ['neck', 'ears'], intercept: 'pounce', createBehavior: createCatBehavior, tap: 'paw',
+  species: '猫', call:'meow', slots: ['neck', 'ears', 'head', 'face'], intercept: 'pounce', createBehavior: createCatBehavior, tap: 'paw',
   hints: ['移动鼠标引导小猫 · 轻抚猫头呼噜', '点击地面拍爪 · 拖动抛出网球'],
   actions: [
     ['follow', '自由跟随', 'walk', 90, 0.22],
@@ -19,7 +20,7 @@ const feline = {
   ]
 };
 const duck = {
-  species: '鸭', slots: ['neck', 'head'], intercept: 'fly', createBehavior: createDuckBehavior, tap: 'peck',
+  species: '鸭', call:'quack', slots: ['neck', 'head', 'face'], intercept: 'fly', createBehavior: createDuckBehavior, tap: 'peck',
   hints: ['移动鼠标引导小鸭 · 点击身边啄地', '抛出网球 · 小鸭会飞扑或啄球'],
   actions: [
     ['follow', '自由跟随', 'walk', 55, 0.22],
@@ -37,5 +38,6 @@ const duck = {
 
 export const animals = [
   ...cats.map(cat => ({...cat, ...feline})),
-  ...ducks.map(entry => ({...entry, ...duck}))
+  ...ducks.map(entry => ({...entry, ...duck})),
+  {...frog, slots:duck.slots}
 ];

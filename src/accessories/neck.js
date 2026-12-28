@@ -1,6 +1,6 @@
 import {frame, oval} from './geometry.js';
 import {addBall} from '../engine/render/surface.js';
-import {TAU, V3, add3, sub3, mul3, nrm3, lerp3, cross3, invAxes} from '../engine/math.js';
+import {TAU, V3, dot3, add3, sub3, mul3, nrm3, lerp3, cross3, invAxes} from '../engine/math.js';
 const {sin, cos, sqrt, hypot, min, max} = Math;
 
 function bow(s, neck, [ribbon, knot]) {
@@ -127,6 +127,11 @@ function sampleNeckSeam(head, geom, delta, count) {
     pts.push(add3(pHit, out, 0.95));
   }
 
+  return pts;
+}
+
+function smoothSeam(pts) {
+  const count = pts.length;
   // One cyclic Laplacian pass keeps the band taut and smooth across sharp pose creases.
   const smooth = [];
   for (let k = 0; k < count; k++) {
@@ -142,13 +147,39 @@ function sampleNeckSeam(head, geom, delta, count) {
   return smooth;
 }
 
+// On a short-necked body, trace the outside of the chest and throat above
+// the arm sockets. The band dips only in front, rising towards the nape.
+function sampleCollar(mount) {
+  const shapes = mount.solids.map(({c, axes, rx, ry, rz}) => {
+    const local = v => V3(dot3(v, axes.side) / rx, dot3(v, axes.up) / ry, dot3(v, axes.nose) / rz);
+    const o = local(sub3(mount.origin, c));
+    return {o, local, k:dot3(o, o) - 1};
+  });
+  const count = 32;
+  return Array.from({length:count}, (_, i) => {
+    const t = TAU * i / count, z = cos(t);
+    // A continuous slope avoids a kink where the strap crosses the shoulder.
+    const slope = -z * (0.21 + 0.095 * z + 0.13 * z * z);
+    const dir = V3(sin(t), slope, z);
+    const ray = add3(add3(mul3(mount.axes.side, dir.x), mount.axes.up, slope), mount.axes.nose, z);
+    let radius = 0;
+    for (const {o, local, k} of shapes) {
+      const v = local(ray), a = dot3(v, v), b = dot3(o, v);
+      const disc = b * b - a * k;
+      if (disc >= 0) radius = max(radius, (sqrt(disc) - b) / a);
+    }
+    return mul3(dir, radius + 0.7);
+  });
+}
+
 export function buildNeck(s, rig, choice, colors) {
-  const head = frame(rig.joints.head, rig.axes.head);
+  const mount = rig.collar;
+  const head = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
   const chest = rig.joints.body ?? rig.joints.chest;
   const delta = invAxes(head.axes, sub3(chest, head.origin));
   const strap = choice === 'clover' ? colors[2] : colors[0];
-  const seam = sampleNeckSeam(head, rig.neckGeom, delta, 20);
-  const rTube = 2.45;
+  const seam = smoothSeam(mount ? sampleCollar(mount) : sampleNeckSeam(head, rig.neckGeom, delta, 20));
+  const rTube = mount ? 1.85 : 2.45;
   const n = seam.length;
   for (let k = 0; k < n; k++) {
     const a = seam[k], b = seam[(k + 1) % n];

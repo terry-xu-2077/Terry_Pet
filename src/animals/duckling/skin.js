@@ -1,3 +1,4 @@
+import {coatPalette} from '../coat-colors.js';
 import {addBall, addOval} from '../../engine/render/surface.js';
 import {packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
@@ -5,9 +6,6 @@ import {drawPetCall} from '../../engine/render/pet-call.js';
 import {TAU, mix, smoothstep, ramp, add3, lerp3, turnAxes} from '../../engine/math.js';
 
 const BODY = 1, HEAD = 2, BILL = 3, EYE = 4, WING = 5, FOOT = 6, MOUTH = 7;
-const colors = [0, packRGBA(255, 213, 91), packRGBA(255, 226, 119), packRGBA(254, 145, 57),
-  packRGBA(43, 33, 26), packRGBA(255, 236, 153), packRGBA(244, 139, 51), packRGBA(121, 55, 40)];
-
 function build(s, rig) {
   const {joints: j, axes: a, pose: p} = rig;
   addOval(s, j.body, a.body, 17, 15, 21, BODY);
@@ -61,7 +59,9 @@ function build(s, rig) {
   }
 }
 
-export function createDuckSkin(plumage = null) {
+export function createDuckSkin(plumage, palette = coatPalette('duckling')) {
+  const colors = [0, palette[0], palette[1], packRGBA(254, 145, 57), packRGBA(43, 33, 26),
+    palette[2], packRGBA(244, 139, 51), packRGBA(121, 55, 40)];
   return {
     build,
     material: {

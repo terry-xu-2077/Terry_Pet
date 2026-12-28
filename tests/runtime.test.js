@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {siamese, cats} from '../src/animals/cat/index.js';
+import {desktopTypingPose} from '../src/desktop/typing.js';
+import {frog} from '../src/animals/frog/index.js';
 import {animals} from '../src/animals/catalog.js';
 import {duckling, ducks} from '../src/animals/duckling/index.js';
 import {createPlayer, frameIndex, frameProgress} from '../src/engine/runtime.js';
@@ -15,7 +17,7 @@ function finite(joints) {
   }
 }
 
-for (const [animal, expected] of [...cats.map(a => [a, 5264]), ...ducks.map(a => [a, 4720])]) {
+for (const [animal, expected] of [...cats.map(a => [a, 5264]), ...ducks.map(a => [a, 4720]), [frog, 4320]]) {
   test(animal.id + ' | every preview frame at eight headings', () => {
     let count = 0;
     for (const [name, clip] of Object.entries(animal.clips)) {
@@ -212,6 +214,7 @@ test('Each catalog action plays on its own animal, including duck jumps and tenn
       }
     }
   }
+  scene.switchAnimal(animals.find(a => a.id === 'duckling'));
   scene.selectMode('jump');
   for (let i = 0; i < 33; i++) scene.advance(1 / 60);
   assert.ok(scene.pose.root.y > 30);
@@ -469,4 +472,42 @@ test('Duckling performs autonomous quack, idle emotes, ball play and returns whe
   assert.ok(emotes > 0, 'duckling random idle emotes');
   assert.ok(playFrames > 0, 'duckling autonomous ball play');
   assert.ok(returned > 0, 'duckling returns to idle below ball-interest threshold');
+});
+
+test('Frog advances in the air, plants on landing and abandons its hop when lifted', () => {
+  const world = {scale:1, speedFactor:1, simTime:0, managedBallInterest:true,
+    pointer:{x:0, y:156}, bounds:(x,y) => ({x,y})};
+  const b = frog.createBehavior(frog, world);
+  const step = dt => { world.simTime += dt; b.update(dt); return b.evaluate(); };
+  step(0.01);
+  assert.equal(b.actor.clip, 'run');
+  assert.equal(step(0.05).root.y, 0);
+  assert.equal(b.actor.y, 0);
+  assert.ok(step(0.14).root.y > 19);
+  assert.ok(b.actor.y > 0 && b.actor.y < 114);
+  assert.equal(step(0.13).root.y, 0);
+  assert.equal(b.actor.y, 114);
+  step(0.06);
+  assert.equal(b.actor.speed, 0);
+  world.pointer.y = 400;
+  step(0.02);
+  b.grab(30, 60);
+  assert.ok(step(0.14).root.y > 20);
+  b.drop();
+  world.pointer = null;
+  for (let i = 0; i < 60; i++) step(1 / 60);
+  assert.deepEqual([b.actor.x, b.actor.y, b.actor.lift], [30, 115, 0]);
+});
+
+test('Frog has duck accessory slots, alternating typing hands and a stable roll exit', () => {
+  const entry = id => animals.find(a => a.id === id);
+  assert.deepEqual(entry('frog').slots, entry('duckling').slots);
+  const left = desktopTypingPose(frog, 0, 0.45), right = desktopTypingPose(frog, 0, 1.45);
+  assert.ok(left.leftHand.y < left.rightHand.y && right.rightHand.y < right.leftHand.y);
+  finite(frog.solve(left).joints);
+  const player = createPlayer(frog);
+  player.play('roll');
+  player.advance(frog.clips.roll.duration);
+  player.advance(0.08);
+  assert.ok(Math.cos(player.current().root.roll) > 0.999);
 });

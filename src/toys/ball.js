@@ -7,6 +7,9 @@ const DRAG = 1.12;
 // Integral of the rolling speed multiplier, until the next wall bounce.
 export const ballTravel = seconds => (1 - Math.exp(-DRAG * seconds)) / DRAG;
 
+// Time to travel a distance divided by current speed. A rolling ball may stop short.
+export const ballArrival = ratio => ratio >= 1 / DRAG ? Infinity : -Math.log1p(-DRAG * ratio) / DRAG;
+
 export function createBall() {
   return {x: 0, y: 0, vx: 0, vy: 0, spin: 0, dragTrail: []};
 }

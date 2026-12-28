@@ -1,3 +1,4 @@
+import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
 import {createPlayer} from '../../engine/runtime.js';
 import {steer} from '../../engine/motion.js';
@@ -43,7 +44,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
   const actor = Object.assign(player.state, {
     x: 0, y: 0, yaw: 0, turnRate: 0, speed: 0, restTime: 0, following: false, mode: 'follow',
     // Autonomous idle & hidden ball-interest state
-    ballInterest: 0.72, ballThreshold: 0.24,
+    runFatigue: 0, runTired: false, ballInterest: 0.72, ballThreshold: 0.24,
     autoPlay: false, returning: false, homeX: 0, homeY: 0,
     quackTime: -1, autoEmoteTimer: 0,
     nextIdleAct: 3.5 + random() * 4.0, quirkCooldown: 0,
@@ -166,6 +167,9 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     const {toy, scale, simTime, speedFactor, bounds} = world;
     const traits = world.petPersonality;
     const ballThreshold = traits?.ballThreshold ?? actor.ballThreshold;
+    if (world.managedBallInterest) {
+      advanceRunFatigue(actor, dt, actor.clip === 'run' && actor.speed > 95 * scale, traits?.endurance);
+    }
     actor.quirkCooldown = Math.max(0, actor.quirkCooldown - dt);
     if (actor.quackTime >= 0) {
       actor.quackTime += dt;
@@ -280,7 +284,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     const x = actor.x, y = actor.y;
     const {maxWalk} = steer(actor, dt, running ? dash : motion, {
       heading, dist, stopDist, canMove: active && !peck, aim: playing && (shot ? shot.ready : dist > 10),
-      scale, speedFactor, bounds, pursuit: world.pursuit
+      scale, speedFactor, bounds, pursuit: world.pursuit, runTired: actor.runTired
     });
     const invScale = 1 / Math.max(0.35, scale);
     actor.travelVx = ((actor.x - x) * invScale) / Math.max(0.008, dt);

@@ -1,5 +1,9 @@
 // Static shapes only. Color swatches feed the same palette as the 3D model.
 const icons = {
+  glasses: `<g fill="none" stroke="var(--c0)" stroke-width="4">
+    <path d="M5 26L12 14M63 26L56 14M30 27Q34 23 38 27"/>
+    <circle cx="18" cy="29" r="12.5"/><circle cx="50" cy="29" r="12.5"/></g>
+    <g fill="var(--c1)" stroke-width="1"><circle cx="5" cy="26" r="2.6"/><circle cx="63" cy="26" r="2.6"/></g>`,
   bow: `<path fill="var(--c0)" d="M31 23C22 18 14 10 8 13C4 16 4 40 8 43C14 46 24 38 31 34H37C45 38 54 46 60 43C64 40 64 16 60 13C54 10 46 18 37 23Z"/>
     <path d="M18 26L27 28L19 32M50 26L41 28L49 32" fill="none" opacity=".45"/>
     <rect x="27" y="19" width="14" height="18" rx="6" fill="var(--c1)"/>`,
@@ -11,6 +15,10 @@ const icons = {
   clover: `<path d="M33 31Q37 44 29 51" stroke="var(--c2)" stroke-width="4" fill="none"/>
     ${[0,90,180,270].map(a=>'<path transform="rotate('+a+' 34 26)" d="M34 26C4 29 9 8 21 13C20 -1 39 -1 34 26Z" fill="var(--c0)"/>').join('')}
     <circle cx="34" cy="26" r="5" fill="var(--c1)"/>`,
+  crown: `<path fill="var(--c0)" d="M11 17L24 27L34 9L44 27L57 17L52 43H16Z"/>
+    <path fill="var(--c1)" d="M15 38Q34 41 53 38V45Q34 48 15 45Z"/>
+    <g fill="var(--c0)"><circle cx="11" cy="16" r="4"/><circle cx="34" cy="9" r="4"/><circle cx="57" cy="16" r="4"/></g>
+    <path fill="var(--c2)" d="M34 25L40 33L34 41L28 33Z"/><path stroke="white" d="M34 30L32 33"/>`,
   cap: `<path d="M28 31Q6 28 4 38Q4 45 34 41Z" fill="var(--c2)"/>
     <path d="M16 32Q13 8 37 7Q59 6 61 31Q42 40 16 32Z" fill="var(--c0)"/>
     <path d="M37 7Q56 8 61 31L38 35Q31 15 37 7Z" fill="var(--c1)"/>

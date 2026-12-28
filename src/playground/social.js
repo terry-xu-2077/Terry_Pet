@@ -20,6 +20,7 @@ export function petSpacing(actor, slot, peers, scale, dt) {
 }
 
 export function socialCuriosity(personality, petId, animalId) {
+  if (Number.isFinite(personality.curiosity)) return clamp(personality.curiosity);
   let character = 0;
   for (const c of `${petId}/${animalId}`) character = (character * 31 + c.charCodeAt(0)) >>> 0;
   return clamp(0.48 * personality.playful + 0.27 * (1 - personality.lazy) +

@@ -30,7 +30,9 @@ export function writeRoster(roster) {
 
 export function readDesktopProfile(id = 'main') {
   const animalId = id === 'main' ? defaultDesktopAnimal : 'ginger';
-  const profile = loadSavedProfile(profileKey(id)) ?? {
+  const saved = loadSavedProfile(profileKey(id));
+  const pointBudget = desktopTraits.savedBudget(saved);
+  const profile = saved ?? {
     username: '铲屎官',
     petName: '',
     animalId,
@@ -38,5 +40,5 @@ export function readDesktopProfile(id = 'main') {
     personality: presetForAnimal(animalId)
   };
   const personality = {...presetForAnimal(profile.animalId), ...profile.personality};
-  return {...profile, personality: buildPersonality(desktopTraits.normalize(personality), personality.label)};
+  return {...profile, pointBudget, personality: buildPersonality(desktopTraits.normalize(personality, pointBudget), personality.label)};
 }

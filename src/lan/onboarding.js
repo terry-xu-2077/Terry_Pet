@@ -1,6 +1,10 @@
+import {coatControls} from '../app/coat-controls.js';
+import {randomCoat} from '../animals/coat-colors.js';
+import {personalityPresets} from '../behavior/presets.js';
+import {createTypePicker} from '../app/type-picker.js';
 import {animals} from '../animals/catalog.js';
 import {personalities} from '../animals/cat/personality.js';
-import {items, slots, itemId, labelFor, readOutfit} from '../accessories/catalog.js';
+import {items, slotFor, itemId, labelFor, readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {createPlayground} from '../playground/scene.js';
 import {drawPlayground} from '../playground/draw.js';
@@ -47,7 +51,7 @@ export function buildPersonality(sliders, baseLabel = '自定义性格') {
     lazy,
     ballDrive,
     rollChance,
-    ...Object.fromEntries(['clingy', 'agility', 'endurance']
+    ...Object.fromEntries(['clingy', 'curiosity', 'agility', 'endurance']
       .filter(key => Number.isFinite(sliders[key]))
       .map(key => [key, clamp(sliders[key], 0, 1)])),
     ballDecay: mix(0.18, 0.045, ballDrive),
@@ -58,9 +62,24 @@ export function buildPersonality(sliders, baseLabel = '自定义性格') {
 }
 
 export function presetForAnimal(animalId) {
-  const p = personalities[animalId];
+  const p = personalities[animalId] ?? animals.find(a => a.id === animalId)?.personality;
   if (p) return {...p};
   return buildPersonality({talkative: 0.62, playful: 0.68, lazy: 0.38, ballDrive: 0.65}, '鸭鸭性格');
+}
+
+export function randomPet(traits, budget = traits?.budget) {
+  const pick = list => list[Math.floor(Math.random() * list.length)];
+  const animal = pick(animals);
+  const outfit = readOutfit(animal, {});
+  outfit.coat = {id: animal.id, colors: randomCoat(animal.id)};
+  const base = presetForAnimal(animal.id);
+  let allocation;
+  if (traits) allocation = traits.randomize(budget);
+  else {
+    const {points} = pick(personalityPresets(['talkative', 'playful', 'lazy', 'ballDrive', 'curiosity']));
+    allocation = Object.fromEntries(Object.entries(points).map(([key, value]) => [key, value / 10]));
+  }
+  return {animalId: animal.id, outfit, pointBudget: budget, personality: buildPersonality({...base, ...allocation})};
 }
 
 export function loadSavedProfile(storageKey = STORAGE_KEY) {
@@ -73,6 +92,7 @@ export function loadSavedProfile(storageKey = STORAGE_KEY) {
     const uuid = getOrCreatePlayerUuid(data.uuid);
     const loaded = {
       uuid,
+      ...(Number.isInteger(data.pointBudget) ? {pointBudget:data.pointBudget} : {}),
       username: String(data.username).slice(0, 16),
       petName: String(data.petName).slice(0, 16),
       animalId: animal.id,
@@ -116,20 +136,23 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     talkative: document.getElementById('sliderTalkative'),
     playful: document.getElementById('sliderPlayful'),
     lazy: document.getElementById('sliderLazy'),
-    ballDrive: document.getElementById('sliderBallDrive')
+    ballDrive: document.getElementById('sliderBallDrive'),
+    curiosity: document.getElementById('sliderCuriosity')
   };
   const valEls = {
     talkative: document.getElementById('valTalkative'),
     playful: document.getElementById('valPlayful'),
     lazy: document.getElementById('valLazy'),
-    ballDrive: document.getElementById('valBallDrive')
+    ballDrive: document.getElementById('valBallDrive'),
+    curiosity: document.getElementById('valCuriosity')
   };
 
+  let pointBudget = traitBudget?.budget;
   const traitBalance = traitBudget && document.getElementById('desktopTraitBalance');
   const traitPoints = (value) => Math.round(value * traitBudget.max);
   const readTraits = sliders => traitBudget
-    ? buildPersonality(traitBudget.normalize(sliders), sliders.label)
-    : sliders;
+    ? buildPersonality(traitBudget.normalize(sliders, pointBudget), sliders.label)
+    : {...sliders, curiosity:sliders.curiosity ?? 0.5};
   if (traitBudget) {
     const list = modal.querySelector('.sliders-list');
     list.replaceChildren();
@@ -155,6 +178,19 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       sliderEls[key] = input;
       valEls[key] = value;
     }
+  }
+
+  const picker = createTypePicker(Object.keys(sliderEls), allocation => {
+    const changes = Object.fromEntries(Object.entries(allocation).map(([key, points]) => [key, points / 10]));
+    draft.personality = buildPersonality({...draft.personality, ...changes}, '自定义性格');
+    syncSlidersUI();
+    previewScene.setPersonality(draft.personality);
+  });
+  const ribbon = modal.querySelector('.trait-card .card-ribbon');
+  if (traitBalance) ribbon.insertBefore(picker.badge, traitBalance);
+  else {
+    ribbon.querySelectorAll('.star').forEach(star => star.remove());
+    ribbon.append(picker.badge);
   }
 
   // Live autonomous mini-playground for the center showcase
@@ -330,10 +366,9 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       // Live preview audio: meow/quack, purr while petting, and tennis ball kicks/bounces
       if (actor) {
         const isCat = previewScene.animal.species === '猫';
-        const vocalNow = (actor.meowTime ?? -1) >= 0 || (actor.quackTime ?? -1) >= 0 || actor.clip === 'meow';
+        const vocalNow = (actor.meowTime ?? -1) >= 0 || (actor.quackTime ?? -1) >= 0 || actor.clip === previewScene.animal.call;
         if (vocalNow && !prevPreviewVocal) {
-          if (isCat) sfx.playMeow(0.65);
-          else sfx.playQuack(0.62);
+          sfx.playCall(previewScene.animal.call, 0.63);
         }
         prevPreviewVocal = vocalNow;
         if (isCat && (actor.petCharge > 0.45 || actor.clip === 'pet')) {
@@ -420,8 +455,10 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   function syncSlidersUI() {
     let spent = 0;
+    const points = {};
     for (const [key, input] of Object.entries(sliderEls)) {
       const value = draft.personality[key] ?? 0.5;
+      points[key] = value * 10;
       const amount = traitBudget ? traitPoints(value) : Math.round(value * 100);
       input.value = amount;
       valEls[key].textContent = amount + (traitBudget ? ' 点' : '%');
@@ -429,7 +466,12 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       spent += amount;
       updateSliderVisual(input);
     }
-    if (traitBalance) traitBalance.textContent = `剩余 ${traitBudget.budget - spent} / ${traitBudget.budget} 点`;
+    const budget = traitBudget ? pointBudget - Math.round(points.agility) - Math.round(points.endurance) : undefined;
+    picker.sync(points, budget);
+    if (traitBalance) {
+      traitBalance.textContent = '剩余 ' + (pointBudget - spent) + ' / ' + pointBudget + ' 点';
+      resetTraitBtn.textContent = pointBudget > traitBudget.budget ? '重置为' + traitBudget.budget + '点' : '恢复默认';
+    }
   }
 
   // Build left 3-column pet grid once, then toggle active state
@@ -458,7 +500,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       tc.scale(2, 2);
       const clip = a.species === '猫' ? 'sit' : 'idle';
       const p = a.sample(clip, 0.5, 22 * DEG);
-      a.draw(tc, 42, 57, 0.78, p, false, null);
+      a.draw(tc, 42, a.species === '青蛙' ? 52 : 57, 0.78, p, false, null);
 
       const lbl = document.createElement('span');
       lbl.className = 'breed-tile-label';
@@ -469,13 +511,12 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
         sfx.playClick();
         draft.animalId = a.id;
         draft.outfit = readOutfit(a, draft.outfit);
-        draft.personality = readTraits(presetForAnimal(a.id));
+        if (!traitBudget) draft.personality = readTraits(presetForAnimal(a.id));
         syncSlidersUI();
         buildBreedGrid();
         renderAccessorySlots();
         syncPreviewAnimal();
-        if (a.species === '猫') sfx.playMeow(0.62);
-        else sfx.playQuack(0.6);
+        sfx.playCall(a.call, 0.6);
       };
       breedGrid.append(btn);
     }
@@ -583,10 +624,14 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   function renderAccessorySlots() {
     const animal = getAnimal();
-    accessorySlots.replaceChildren();
+    accessorySlots.replaceChildren(coatControls(animal, draft.outfit, () => {
+      const ears = accessorySlots.querySelector('[data-slot="ears"]');
+      if (ears) updateSlotOptionsVisuals(ears, 'ears');
+      refreshPreviewLayer();
+    }, randomAccessoryColors ? swatchIcon : null));
 
     for (const slot of animal.slots) {
-      const {label, options} = slots[slot];
+      const {label, options} = slotFor(animal, slot);
       const section = document.createElement('div');
       section.className = 'acc-slot-section';
       section.dataset.slot = slot;
@@ -603,6 +648,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
       const optionsRow = document.createElement('div');
       optionsRow.className = 'accessory-options';
+      if (options.length === 4) optionsRow.classList.add('four-options');
       for (const choice of options) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -644,7 +690,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       if (traitBudget) {
         const spentElsewhere = Object.keys(sliderEls).reduce((sum, other) =>
           other === key ? sum : sum + traitPoints(draft.personality[other]), 0);
-        value = Math.min(Number(input.value), traitBudget.budget - spentElsewhere) / traitBudget.max;
+        value = Math.min(Number(input.value), pointBudget - spentElsewhere) / traitBudget.max;
       }
       draft.personality = buildPersonality({...draft.personality, [key]: value}, '自定义性格');
       syncSlidersUI();
@@ -654,6 +700,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   resetTraitBtn.onclick = () => {
     sfx.playClick();
+    pointBudget = traitBudget?.budget;
     draft.personality = readTraits(presetForAnimal(draft.animalId));
     syncSlidersUI();
     previewScene.setPersonality(draft.personality);
@@ -729,6 +776,14 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       ['#e8b674', '#e37b96', '#92c5fa', '#ffde6b'], // 粉带 + 勿忘我
       ['#f0c684', '#7a5843', '#ff9478', '#ffe07d']  // 咖啡带 + 珊瑚花
     ],
+    glasses: [
+      ['#49352d', '#edb85e'], ['#333139', '#b3becc'], ['#864b3d', '#ffc478'],
+      ['#43515e', '#abd4db'], ['#af7436', '#ffe190'], ['#70465e', '#f4b3ad']
+    ],
+    crown: [
+      ['#ffcf49', '#ed9133', '#ee5465'], ['#ffdb74', '#d78e26', '#329b99'],
+      ['#e3efff', '#90a5ca', '#6470df'], ['#ffd4af', '#cf8366', '#bf537c']
+    ],
     headphones: [
       ['#ff9fb5', '#d35877', '#fff6e8'], // 草莓奶昔
       ['#7ec4f5', '#4285b8', '#ffe478'], // 晴空星光
@@ -747,14 +802,15 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     return [...palette];
   }
 
+  randomizePetBtn.title = '重新随机品种、花色、配饰和性格' + (traitBudget ? '与能力配点' : '');
   randomizePetBtn.onclick = () => {
-    const animal = animals[Math.floor(Math.random() * animals.length)];
-    draft.animalId = animal.id;
-    const nextOutfit = readOutfit(animal, {});
+    Object.assign(draft, randomPet(traitBudget, pointBudget));
+    const animal = getAnimal();
+    const nextOutfit = draft.outfit;
     const randomizedIds = new Set();
     for (const slot of animal.slots) {
-      const opts = slots[slot].options;
-      if (Math.random() < 0.78) {
+      const opts = slotFor(animal, slot).options;
+      if (Math.random() < (opts.length === 1 ? 0.24 : 0.78)) {
         nextOutfit[slot] = opts[Math.floor(Math.random() * opts.length)];
       }
       for (const choice of opts) {
@@ -764,15 +820,12 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
         nextOutfit.colors[id] = pickPalette(id);
       }
     }
-    draft.outfit = nextOutfit;
-    if (!traitBudget) draft.personality = presetForAnimal(animal.id);
     syncSlidersUI();
     buildBreedGrid();
     renderAccessorySlots();
     syncPreviewAnimal();
     sfx.playClick();
-    if (animal.species === '猫') sfx.playMeow(0.62);
-    else sfx.playQuack(0.6);
+    sfx.playCall(animal.call, 0.6);
     setSettingsOpen(false);
   };
 
@@ -793,6 +846,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       username,
       petName,
       animalId: draft.animalId,
+      ...(traitBudget ? {pointBudget} : {}),
       personality: buildPersonality(draft.personality, draft.personality.label),
       outfit: readOutfit(getAnimal(), draft.outfit)
     };
@@ -808,6 +862,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   function open(existingProfile, {firstTime = false, saveTo = storageKey} = {}) {
     profileKey = saveTo;
+    pointBudget = traitBudget?.savedBudget(existingProfile);
     const baseAnimal = animals.find(a => a.id === existingProfile?.animalId) || animals[0];
     draft = {
       uuid: getOrCreatePlayerUuid(existingProfile?.uuid),

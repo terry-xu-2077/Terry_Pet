@@ -2,25 +2,23 @@ import {packRGBA as rgb, blend32} from '../../engine/render/color.js';
 import {smoothstep} from '../../engine/math.js';
 
 // 1. White Duck (小白鸭)
-export const whiteDuck = {
-  body: () => rgb(247, 243, 234),
-  head: () => rgb(255, 253, 246),
-  wing: () => rgb(255, 253, 247),
+export const whiteDuck = ([body, head, wing]) => ({
+  body: () => body,
+  head: () => head,
+  wing: () => wing,
   bill: () => rgb(255, 148, 56),
   foot: rgb(244, 131, 42)
-};
+});
 
 // 2. Mallard (绿头鸭) — clean kawaii flat-style palette:
 //    fresh leaf-green head with subtle light eye-ring, crisp white collar,
 //    warm caramel-brown chest band, soft light-grey body/wings, butter-yellow bill & feet.
-const malGreen = rgb(107, 174, 92);
+
 const malEyeRing = rgb(222, 240, 208);
 const malWhite = rgb(250, 250, 248);
-const malChest = rgb(164, 110, 73);
-const malGrey = rgb(202, 207, 214);
 const malYellow = rgb(252, 206, 68);
 
-export const mallard = {
+export const mallard = ([malGrey, malGreen, malChest]) => ({
   foot: malYellow,
   bill: () => malYellow,
   wing(x, y, z) {
@@ -60,4 +58,4 @@ export const mallard = {
     col = blend32(col, malWhite, whiteTop);
     return col;
   }
-};
+});

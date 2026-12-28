@@ -1,4 +1,4 @@
-import {createOnboarding, saveProfile} from '../lan/onboarding.js';
+import {createOnboarding, createUuid, randomPet, saveProfile} from '../lan/onboarding.js';
 import {animals} from '../animals/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {DEG} from '../engine/math.js';
@@ -87,7 +87,7 @@ const studio = createOnboarding(() => {
 function drawPortrait(portrait, animal, decoration) {
   const ctx = portrait.canvas.getContext('2d');
   ctx.clearRect(0, 0, 96, 96);
-  animal.draw(ctx, 48, 79, animal.species === '猫' ? 0.94 : 1.03,
+  animal.draw(ctx, 48, animal.species === '青蛙' ? 69 : 79, animal.species === '猫' ? 0.94 : 1.03,
     animal.sample('sit', 0.24, 20 * DEG), false, decoration);
 }
 
@@ -182,7 +182,8 @@ petName.addEventListener('input', () => {
 });
 add.onclick = () => {
   drafts.set(selected, studio.currentProfile());
-  const id = crypto.randomUUID();
+  const id = createUuid();
+  drafts.set(id, {...randomPet(desktopTraits), username: '铲屎官', petName: ''});
   roster.pets.push({id});
   roster.enabled.push(id);
   renderShelf();

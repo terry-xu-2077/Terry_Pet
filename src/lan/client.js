@@ -422,7 +422,7 @@ function updateProgressiveBallInterest(dt) {
 
 // Multi-pet scramble collision: gentle bounce + comic bubble (？/💢) + brief scatter
 function petBodyRadius(animal) {
-  return animal?.species === '猫' ? 19 : 15;
+  return animal?.species === '鸭' ? 15 : 19;
 }
 
 function updatePetCollisions() {
@@ -837,8 +837,7 @@ function emitSoundwave(x, y, kind) {
 function handleIncomingSoundwave(msg) {
   const pos = fromNorm(msg.nx, msg.ny);
   emitSoundwave(pos.x, pos.y, msg.kind);
-  if (msg.kind === 'quack') sfx.playQuack(0.5);
-  else sfx.playMeow(0.52);
+  sfx.playCall(msg.kind, 0.5);
   const a = scene.actor;
   if (a.grabbed) return;
   const sc = max(0.6, world.scale);
@@ -1142,8 +1141,8 @@ function rebuildActionBar() {
         syncFacilityButtons();
         scene.selectMode(id);
         syncActionButtons();
-        // Meow / Quack emits a playful soundwave that interrupts nearby pets!
-        if (id === 'meow' || id === 'quack') {
+        // Calling emits a playful soundwave that interrupts nearby pets!
+        if (id === scene.animal.call) {
           const a = scene.actor;
           emitSoundwave(a.x, a.y, id);
           const {nx, ny} = toNorm(a.x, a.y);
@@ -1984,15 +1983,14 @@ function loop(ts) {
   if (!scene.napping && !scene.play && !scene.encounter.active) updateFacilityLogic(dt, sunspot);
   syncActionButtons();
 
-  // Play local vocalizations (random 1 of 3 meows for cats, quack for ducks) and petting purrs
+  // Play local vocalizations and petting purrs
   const localActor = scene.actor;
   if (localActor) {
     const isCat = scene.animal.species === '猫';
     const vocalNow = (localActor.meowTime ?? -1) >= 0 || (localActor.quackTime ?? -1) >= 0 ||
-      localActor.clip === 'meow' || localActor.clip === 'quack';
+      localActor.clip === scene.animal.call;
     if (vocalNow && !prevLocalVocal) {
-      if (isCat) sfx.playMeow(0.72);
-      else sfx.playQuack(0.68);
+      sfx.playCall(scene.animal.call, 0.68);
     }
     prevLocalVocal = vocalNow;
     if (isCat && (localActor.petCharge > 0.45 || localActor.clip === 'pet')) {

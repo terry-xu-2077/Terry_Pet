@@ -4,8 +4,8 @@ import { TAIL_SEGS } from '../../animals/cat/skeleton.js';
 import { TAU, clamp, mix, smoothstep, ramp, sub3, nrm3, CAM_AXES, xfAxes } from '../math.js';
 const { abs, min, max, sqrt, floor, ceil, round } = Math;
 
-const MAX_PRIMS = 320;
-const FLOATS_PER_PRIM = 12; // cx,cy,cz,r, xx,yy,xy,zx, zy,zz,part,0
+export const MAX_PRIMS = 384;
+const FLOATS_PER_PRIM = 12; // cx,cy,cz,r, xx,yy,xy,zx, zy,zz,part,clip
 const SOFTEN_R_MODEL = 1.75;
 
 const gpuPools = new WeakMap();
@@ -23,13 +23,13 @@ precision highp float;
 layout(location = 0) in vec2 aQuad;
 layout(location = 1) in vec4 iCenterR;  // cx, cy, cz, r
 layout(location = 2) in vec4 iQuadZ1;   // xx, yy, xy, zx
-layout(location = 3) in vec4 iZ2Part;   // zy, zz, part, _
+layout(location = 3) in vec4 iZ2Part;   // zy, zz, part, clip
 
 out vec2 vModelPos;
 flat out vec3 vCenter;
 flat out vec3 vQuad;
 flat out vec3 vZCoef;
-flat out float vPart;
+flat out float vPart, vClip;
 
 void main() {
   float padR = iCenterR.w + 1.5;
@@ -39,6 +39,7 @@ void main() {
   vQuad = iQuadZ1.xyz;
   vZCoef = vec3(iQuadZ1.w, iZ2Part.x, iZ2Part.y);
   vPart = iZ2Part.z;
+  vClip = iZ2Part.w;
   float ndcX = ((mp.x + ${MODEL_X0.toFixed(1)}) / ${MODEL_W.toFixed(1)}) * 2.0 - 1.0;
   float ndcY = 1.0 - ((mp.y + ${MODEL_Y0.toFixed(1)}) / ${MODEL_H.toFixed(1)}) * 2.0;
   gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
@@ -50,7 +51,8 @@ in vec2 vModelPos;
 flat in vec3 vCenter;
 flat in vec3 vQuad;
 flat in vec3 vZCoef;
-flat in float vPart;
+flat in float vPart, vClip;
+uniform vec4 uClipPlane;
 out vec4 outGeo;
 
 void main() {
@@ -58,6 +60,7 @@ void main() {
   float inside = 1.0 - vQuad.y * d.y * d.y - d.x * (vQuad.x * d.x + vQuad.z * d.y);
   if (inside <= 0.0) discard;
   float z = vCenter.z + d.x * vZCoef.x + d.y * vZCoef.y + sqrt(inside * vZCoef.z);
+  if (vClip > 0.5 && dot(uClipPlane.xyz, vec3(vModelPos, z)) < uClipPlane.w) discard;
   // Larger z = closer to viewer -> smaller gl_FragDepth
   gl_FragDepth = clamp(0.5 - z * 0.0025, 0.0001, 0.9999);
   outGeo = vec4(z, vPart, 1.0, 1.0);
@@ -121,8 +124,9 @@ precision highp float;
 uniform sampler2D uSoftTex;
 uniform ivec2 uSize;
 uniform int uSamples;
-uniform int uKind;        // 0 = cat, 1 = duck
+uniform int uKind;        // 0 = cat, 1 = duck, 2 = frog
 uniform int uVariant;     // coatId (0..7) or plumageId (0..2)
+uniform vec3 uCoat[7];
 uniform vec3 uAccPal[16]; // accessory palette for part >= 128
 
 // Cat / Duck shared rig uniforms
@@ -147,7 +151,7 @@ uniform vec4 uFaceGeom2;  // cxW, cyW, rW, invNoseX
 uniform vec3 uTailCols[29];
 
 // Duck-specific uniforms
-uniform vec3 uDuckBodyPos, uDuckBodySide, uDuckBodyUp, uDuckBodyNose;
+uniform vec3 uBodyFramePos, uBodyFrameSide, uBodyFrameUp, uBodyFrameNose;
 
 out vec4 outColor;
 
@@ -156,13 +160,13 @@ const float OUTLINE_R = ${OUTLINE_R_MODEL.toFixed(3)};
 const vec3 COL_INK = vec3(0x2E, 0x23, 0x1D) / 255.0;
 
 // Cat palette constants
-const vec3 COL_FUR        = vec3(0xF7, 0xEF, 0xE1) / 255.0;
-const vec3 COL_SADDLE     = vec3(0xDF, 0xC4, 0xA8) / 255.0;
-const vec3 COL_AIRBRUSH   = vec3(0xC2, 0xA2, 0x89) / 255.0;
-const vec3 COL_MASK       = vec3(0x7A, 0x5E, 0x4D) / 255.0;
-const vec3 COL_MASK_DEEP  = vec3(0x5A, 0x42, 0x35) / 255.0;
-const vec3 COL_TAIL_ROOT  = vec3(0x8C, 0x6D, 0x59) / 255.0;
-const vec3 COL_POINT      = vec3(0x52, 0x3B, 0x2F) / 255.0;
+#define COL_FUR uCoat[0]
+#define COL_MASK uCoat[1]
+#define COL_POINT uCoat[2]
+#define COL_SADDLE uCoat[3]
+#define COL_AIRBRUSH uCoat[4]
+#define COL_MASK_DEEP uCoat[5]
+#define COL_TAIL_ROOT uCoat[6]
 const vec3 COL_EARIN      = vec3(0x9A, 0x7A, 0x6D) / 255.0;
 const vec3 COL_EARIN_WARM = vec3(0xC8, 0x95, 0x8A) / 255.0;
 const vec3 COL_EYE        = vec3(0x16, 0x12, 0x11) / 255.0;
@@ -195,6 +199,7 @@ vec3 velvet(vec3 col, float shade, float rim) {
 bool samePlushGroup(int a, int b) {
   if (a == b) return true;
   if (a >= 128 || b >= 128) return false;
+  if (uKind == 2) return a <= 3 && b <= 3;
   if (uKind == 1) return false; // duck: only same part
   // Cat:
   if (a >= 16 && b >= 16) return true;
@@ -205,6 +210,7 @@ bool samePlushGroup(int a, int b) {
 
 bool castsCrease(int id) {
   if (id >= 128) return true;
+  if (uKind == 2) return id == 7 || id == 8;
   if (uKind == 1) return id == 2 || id == 5 || id == 3; // duck: HEAD, WING, BILL
   return id != 1 && id != 3 && id != 4; // cat: not TRUNK, EAR_L, EAR_R
 }
@@ -212,9 +218,10 @@ bool castsCrease(int id) {
 float creaseWeight(int id, int nb, float dz) {
   if (nb == 0 || id == nb) return 0.0;
   if (id >= 128 || nb >= 128) {
-    float str = (id >= 128 && nb >= 128) ? 0.4 : 0.83;
+    float str = id >= 144 ? 0.18 : (id >= 128 && nb >= 128) ? 0.4 : 0.83;
     return str * smoothstep(0.5, 3.2, dz);
   }
+  if (uKind == 2) return 0.74 * smoothstep(3.0, 9.0, dz);
   if (uKind == 1) return rampf(dz, 2.0, 6.0);
   // Cat:
   if (id == 3 || id == 4 || nb == 3 || nb == 4) return 0.0;
@@ -236,17 +243,17 @@ float ribStripes(float u, float h, float x, float count) {
 }
 
 vec3 catCoatHead(int v, float x, float y, float z) {
-  vec3 cWhite = vec3(255.0, 249.0, 238.0) / 255.0;
+  vec3 cWhite = uCoat[2];
   if (v == 1) { // british
-    vec3 blue = vec3(105.0, 114.0, 128.0) / 255.0;
-    vec3 light = vec3(150.0, 157.0, 167.0) / 255.0;
+    vec3 blue = uCoat[0];
+    vec3 light = uCoat[2];
     return mix(blue, light, smoothstep(1.0, 0.0, length(vec2(x / 12.0, (y + 5.0) / 8.0))) * fadef(z - 8.0));
   }
   if (v == 2) { // ragdoll
-    vec3 ragFur = vec3(253.0, 250.0, 244.0) / 255.0;
-    vec3 ragSaddle = vec3(206.0, 189.0, 166.0) / 255.0;
-    vec3 ragMask = vec3(138.0, 120.0, 106.0) / 255.0;
-    vec3 ragDeep = vec3(98.0, 84.0, 74.0) / 255.0;
+    vec3 ragFur = uCoat[0];
+    vec3 ragSaddle = uCoat[1];
+    vec3 ragMask = uCoat[2];
+    vec3 ragDeep = uCoat[4];
     float a = abs(x);
     vec3 hood = mix(ragSaddle, ragMask, smoothstep(-6.0, 9.0, z));
     hood = mix(hood, ragDeep, smoothstep(2.0, 13.0, z) * smoothstep(5.0, 14.0, a) * 0.45);
@@ -261,8 +268,8 @@ vec3 catCoatHead(int v, float x, float y, float z) {
   }
   if (v == 3 || v == 4) { // silver / ginger tabby
     bool bib = (v == 4);
-    vec3 base = bib ? vec3(245.0, 172.0, 86.0) / 255.0 : vec3(195.0, 197.0, 196.0) / 255.0;
-    vec3 stripe = bib ? vec3(189.0, 96.0, 39.0) / 255.0 : vec3(87.0, 91.0, 99.0) / 255.0;
+    vec3 base = uCoat[0];
+    vec3 stripe = uCoat[1];
     float a = abs(x);
     float forehead = min(a - 1.65, abs(a - 4.4 - y * 0.23) - 1.4);
     float brow = fadef(-forehead) * smoothstep(4.0 + a * 0.26, 7.0 + a * 0.26, y);
@@ -273,8 +280,8 @@ vec3 catCoatHead(int v, float x, float y, float z) {
     return mix(patchC, cWhite, max(muzzle, smoothstep(-8.0, -14.0, y)));
   }
   if (v == 5) { // tuxedo
-    vec3 ink = vec3(42.0, 42.0, 47.0) / 255.0;
-    vec3 porc = vec3(255.0, 253.0, 247.0) / 255.0;
+    vec3 ink = uCoat[0];
+    vec3 porc = uCoat[1];
     float a = abs(x);
     float dyCap = y > 4.5 ? y - 4.5 : (y < -2.0 ? -2.0 - y : 0.0);
     float flare = max(0.0, 4.5 - y) * 0.36;
@@ -285,8 +292,8 @@ vec3 catCoatHead(int v, float x, float y, float z) {
     return mix(ink, porc, max(capsule, max(lowerWhite, chinWhite)));
   }
   if (v == 6) { // golden
-    vec3 honey = vec3(247.0, 194.0, 97.0) / 255.0;
-    vec3 caramel = vec3(177.0, 108.0, 43.0) / 255.0;
+    vec3 honey = uCoat[0];
+    vec3 caramel = uCoat[1];
     float a = abs(x);
     float crown = min(a, abs(a - 4.2 - 0.12 * y));
     float brow = fadef(1.12 - crown) * smoothstep(6.0 + 0.14 * a, 10.0 + 0.14 * a, y);
@@ -295,9 +302,9 @@ vec3 catCoatHead(int v, float x, float y, float z) {
     return mix(honey, caramel, max(brow, cheek));
   }
   if (v == 7) { // lihua
-    vec3 tawny = vec3(149.0, 118.0, 85.0) / 255.0;
-    vec3 umber = vec3(65.0, 49.0, 41.0) / 255.0;
-    vec3 oat = vec3(239.0, 212.0, 167.0) / 255.0;
+    vec3 tawny = uCoat[0];
+    vec3 umber = uCoat[1];
+    vec3 oat = uCoat[2];
     float a = abs(x);
     float fork = abs(a - 0.3 * (y - 6.0));
     float m = min(fork, abs(a - 7.5 + 0.45 * cos(y * 0.44)));
@@ -327,37 +334,37 @@ vec3 catCoatHead(int v, float x, float y, float z) {
 }
 
 vec3 catCoatBody(int v, float u, float h, float x) {
-  vec3 cWhite = vec3(255.0, 249.0, 238.0) / 255.0;
+  vec3 cWhite = uCoat[2];
   if (v == 1) {
-    vec3 blue = vec3(105.0, 114.0, 128.0) / 255.0, slate = vec3(72.0, 80.0, 94.0) / 255.0;
+    vec3 blue = uCoat[0], slate = uCoat[1];
     return mix(blue, slate, smoothstep(2.0, 16.0, h) * 0.3);
   }
   if (v == 2) {
-    vec3 ragFur = vec3(253.0, 250.0, 244.0) / 255.0;
-    vec3 ragSaddle = vec3(206.0, 189.0, 166.0) / 255.0, ragMid = vec3(184.0, 165.0, 142.0) / 255.0;
+    vec3 ragFur = uCoat[0];
+    vec3 ragSaddle = uCoat[1], ragMid = uCoat[3];
     float saddle = smoothstep(-4.5, 5.5, h) * smoothstep(0.96, 0.48, u);
     vec3 sh = mix(ragSaddle, ragMid, smoothstep(3.0, 13.0, h) * 0.6);
     return mix(ragFur, sh, saddle * 0.92);
   }
   if (v == 3 || v == 4) {
     bool bib = (v == 4);
-    vec3 base = bib ? vec3(245.0, 172.0, 86.0) / 255.0 : vec3(195.0, 197.0, 196.0) / 255.0;
-    vec3 stripe = bib ? vec3(189.0, 96.0, 39.0) / 255.0 : vec3(87.0, 91.0, 99.0) / 255.0;
+    vec3 base = uCoat[0];
+    vec3 stripe = uCoat[1];
     float bands = cos((u * 3.4 + 0.17 * sin(h * 0.19)) * TAU);
     vec3 backC = mix(base, stripe, smoothstep(0.26, 0.72, bands) * smoothstep(-8.0, 7.0, h));
     return mix(backC, cWhite, smoothstep(-3.0, -9.0, h) * (bib ? 1.0 : 0.62));
   }
   if (v == 5) {
-    vec3 ink = vec3(42.0, 42.0, 47.0) / 255.0, porc = vec3(255.0, 253.0, 247.0) / 255.0;
+    vec3 ink = uCoat[0], porc = uCoat[1];
     float bib = fadef(11.7 - length(vec2(x, max(0.0, 1.4 - u) * 16.0)));
     return mix(ink, porc, bib * smoothstep(7.0, -1.0, h));
   }
   if (v == 6) {
-    vec3 honey = vec3(247.0, 194.0, 97.0) / 255.0, caramel = vec3(177.0, 108.0, 43.0) / 255.0;
+    vec3 honey = uCoat[0], caramel = uCoat[1];
     return mix(honey, caramel, ribStripes(u, h, x, 3.2));
   }
   if (v == 7) {
-    vec3 tawny = vec3(149.0, 118.0, 85.0) / 255.0, umber = vec3(65.0, 49.0, 41.0) / 255.0, oat = vec3(239.0, 212.0, 167.0) / 255.0;
+    vec3 tawny = uCoat[0], umber = uCoat[1], oat = uCoat[2];
     float ridge = fadef(2.35 - abs(x)) * smoothstep(5.0, 11.0, h);
     vec3 base = mix(tawny, oat, smoothstep(-6.0, -14.0, h));
     return mix(base, umber, max(ridge, ribStripes(u, h, x, 3.8)));
@@ -367,22 +374,22 @@ vec3 catCoatBody(int v, float u, float h, float x) {
 }
 
 vec3 catCoatLeg(int v, float h, float sitS, int legIdx) {
-  vec3 cWhite = vec3(255.0, 249.0, 238.0) / 255.0;
-  if (v == 1) return mix(vec3(72.0, 80.0, 94.0) / 255.0, vec3(105.0, 114.0, 128.0) / 255.0, smoothstep(0.0, 10.0, h));
-  if (v == 2) return vec3(253.0, 250.0, 244.0) / 255.0;
+  vec3 cWhite = uCoat[2];
+  if (v == 1) return mix(uCoat[1], uCoat[0], smoothstep(0.0, 10.0, h));
+  if (v == 2) return uCoat[0];
   if (v == 3 || v == 4) {
-    vec3 base = (v == 4) ? vec3(245.0, 172.0, 86.0) / 255.0 : vec3(195.0, 197.0, 196.0) / 255.0;
-    vec3 stripe = (v == 4) ? vec3(189.0, 96.0, 39.0) / 255.0 : vec3(87.0, 91.0, 99.0) / 255.0;
+    vec3 base = uCoat[0];
+    vec3 stripe = uCoat[1];
     float band = fadef(1.0 - abs(h - 11.0));
     return mix(cWhite, mix(base, stripe, band), smoothstep(4.0, 9.0, h));
   }
-  if (v == 5) return mix(vec3(255.0, 253.0, 247.0) / 255.0, vec3(42.0, 42.0, 47.0) / 255.0, fadef(h - 3.1));
+  if (v == 5) return mix(uCoat[1], uCoat[0], fadef(h - 3.1));
   if (v == 6) {
-    vec3 honey = vec3(247.0, 194.0, 97.0) / 255.0, caramel = vec3(177.0, 108.0, 43.0) / 255.0;
+    vec3 honey = uCoat[0], caramel = uCoat[1];
     return mix(honey, caramel, fadef(0.95 - min(abs(h - 7.5), abs(h - 13.5))));
   }
   if (v == 7) {
-    vec3 tawny = vec3(149.0, 118.0, 85.0) / 255.0, umber = vec3(65.0, 49.0, 41.0) / 255.0;
+    vec3 tawny = uCoat[0], umber = uCoat[1];
     float bands = fadef(1.2 - min(abs(h - 8.0), abs(h - 14.0)));
     return mix(tawny, umber, max(bands, 0.44 * smoothstep(5.0, 0.0, h)));
   }
@@ -414,13 +421,9 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
     float ey = dot(d, uEarUp[ei]);
     float ez = dot(d, uEarNose[ei]);
     vec3 col = mix(COL_TAIL_ROOT, COL_POINT, smoothstep(-1.2, 5.2, ey));
-    if (v == 1) col = vec3(72.0, 80.0, 94.0) / 255.0;
-    else if (v == 2) col = vec3(98.0, 84.0, 74.0) / 255.0;
-    else if (v == 3) col = vec3(87.0, 91.0, 99.0) / 255.0;
-    else if (v == 4) col = vec3(189.0, 96.0, 39.0) / 255.0;
-    else if (v == 5) col = vec3(42.0, 42.0, 47.0) / 255.0;
-    else if (v == 6) col = vec3(247.0, 194.0, 97.0) / 255.0;
-    else if (v == 7) col = vec3(65.0, 49.0, 41.0) / 255.0;
+    if (v == 2) col = uCoat[4];
+    else if (v == 5 || v == 6) col = uCoat[0];
+    else if (v != 0) col = uCoat[1];
     if (ez > 0.20 && ey > 0.6 && ey < 13.0) {
       float vv = (12.6 - ey) / 11.2;
       if (vv > 0.0 && vv < 1.05) {
@@ -554,31 +557,72 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
   return velvet(col, shade, rim);
 }
 
+// Match frog/skin.js. Face markings are in head space, never projected
+// onto the back or onto the hands passing in front of the mouth.
+vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
+  vec3 ink = vec3(33.0, 24.0, 19.0) / 255.0;
+  if (id == 4) return ink;
+  vec3 col = uCoat[0];
+  if (id == 6) col = uCoat[1];
+  if (id == 5) col = mix(uCoat[1], uCoat[0], 0.15);
+  if (id == 1) {
+    vec3 body = q - uBodyFramePos;
+    float h = dot(body, uBodyFrameUp), across = abs(dot(body, uBodyFrameSide));
+    float band = dot(body, uBodyFrameNose) + 0.009 * across * across;
+    float width = 3.0 * smoothstep(-2.0, 13.0, h);
+    float dist = min(abs(band - 2.0), min(abs(band + 8.0), abs(band + 18.0)));
+    col = mix(col, uCoat[3], (1.0 - smoothstep(-0.38, 1.25, dist - width)) * smoothstep(0.0, 1.0, width));
+    vec3 d = q - uHeadPos;
+    float front = smoothstep(-4.0, 4.0, dot(d,uFaceNose)) *
+      (1.0 - smoothstep(10.0, 23.0, abs(dot(d,uFaceSide)))) * (1.0 - smoothstep(-13.0, -4.0, dot(d,uFaceUp)));
+    col = mix(col, uCoat[1], max(front, 1.0 - smoothstep(-16.0, -5.0, h)));
+  }
+  if (id == 2 && dot(q - uHeadPos, uFaceNose) > -8.0) {
+    float w = dot(q - uHeadPos, uFaceNose);
+    float u = abs(dot(q - uHeadPos, uFaceSide)), v = dot(q - uHeadPos, uFaceUp);
+    float smile = uEyeParam2.w;
+    float line = v - uEyeParam2.z - uEyeParam2.x * u*u;
+    float edge = u - 16.7 - 0.12 * min(0.0, line);
+    float tip = min(u - 2.35, abs(u - 6.1) - 1.5);
+    float taper = smoothstep(u < 3.8 ? 9.5 : 12.5, 16.6, v);
+    col = mix(col, uCoat[3], (1.0 - smoothstep(-0.55, 0.8, tip + 1.5 * (1.0 - taper))) * taper * smoothstep(-8.0, 4.0, w));
+    if (w <= 1.0) return velvet(col, shade, rim);
+    col = mix(col, uCoat[1], (1.0 - smoothstep(-6.0, 6.0, edge)) * (1.0 - smoothstep(-2.8, 2.8, line)));
+    vec2 cheek = (vec2(u,v) - vec2(20.3, 5.65)) / vec2(5.3, 3.35);
+    col = mix(col, uCoat[2], 0.84 * (1.0 - smoothstep(0.14, 1.15, dot(cheek, cheek))));
+    float gap = uEyeParam2.y * 3.0 * (1.0 - smoothstep(0.0, smile - 3.3, u));
+    float dist = abs(line) - gap;
+    col = mix(col, ink, (1.0 - smoothstep(0.27, 1.18, dist)) * (1.0 - smoothstep(smile - 1.4, smile, u)));
+    col = mix(col, vec3(230.0,130.0,120.0)/255.0, 1.0 - smoothstep(-1.1, -0.1, dist));
+  }
+  return velvet(col, shade, rim);
+}
+
 vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
   int v = uVariant;
-  vec3 col = vec3(255.0, 213.0, 91.0) / 255.0;
+  vec3 col = uCoat[0];
   if (v == 0) { // yellow duckling
-    if (id == 1) col = vec3(255.0, 213.0, 91.0) / 255.0;
-    else if (id == 2) col = vec3(255.0, 226.0, 119.0) / 255.0;
+    if (id == 1) col = uCoat[0];
+    else if (id == 2) col = uCoat[1];
     else if (id == 3) col = vec3(254.0, 145.0, 57.0) / 255.0;
     else if (id == 4) col = vec3(43.0, 33.0, 26.0) / 255.0;
-    else if (id == 5) col = vec3(255.0, 236.0, 153.0) / 255.0;
+    else if (id == 5) col = uCoat[2];
     else if (id == 6) col = vec3(244.0, 139.0, 51.0) / 255.0;
     else col = vec3(121.0, 55.0, 40.0) / 255.0;
   } else if (v == 1) { // whiteDuck
-    if (id == 1) col = vec3(247.0, 243.0, 234.0) / 255.0;
-    else if (id == 2) col = vec3(255.0, 253.0, 246.0) / 255.0;
+    if (id == 1) col = uCoat[0];
+    else if (id == 2) col = uCoat[1];
     else if (id == 3) col = vec3(255.0, 148.0, 56.0) / 255.0;
     else if (id == 4) col = vec3(43.0, 33.0, 26.0) / 255.0;
-    else if (id == 5) col = vec3(255.0, 253.0, 247.0) / 255.0;
+    else if (id == 5) col = uCoat[2];
     else if (id == 6) col = vec3(244.0, 131.0, 42.0) / 255.0;
     else col = vec3(121.0, 55.0, 40.0) / 255.0;
   } else { // mallard
-    vec3 malGreen = vec3(107.0, 174.0, 92.0) / 255.0;
+    vec3 malGreen = uCoat[1];
     vec3 malEyeRing = vec3(222.0, 240.0, 208.0) / 255.0;
     vec3 malWhite = vec3(250.0, 250.0, 248.0) / 255.0;
-    vec3 malChest = vec3(164.0, 110.0, 73.0) / 255.0;
-    vec3 malGrey = vec3(202.0, 207.0, 214.0) / 255.0;
+    vec3 malChest = uCoat[2];
+    vec3 malGrey = uCoat[0];
     vec3 malYellow = vec3(252.0, 206.0, 68.0) / 255.0;
     if (id == 2) {
       vec3 d = q - uHeadPos;
@@ -593,13 +637,13 @@ vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
     } else if (id == 7) {
       col = vec3(121.0, 55.0, 40.0) / 255.0;
     } else if (id == 5) {
-      vec3 d = q - uDuckBodyPos;
-      float bx = dot(d, uDuckBodySide), bz = dot(d, uDuckBodyNose);
+      vec3 d = q - uBodyFramePos;
+      float bx = dot(d, uBodyFrameSide), bz = dot(d, uBodyFrameNose);
       float tip = min(1.0, smoothstep(13.5, 20.5, abs(bx)) * 0.75 + smoothstep(2.5, -6.5, bz) * 0.9);
       col = mix(malGrey, malWhite, tip);
     } else {
-      vec3 d = q - uDuckBodyPos;
-      float by = dot(d, uDuckBodyUp), bz = dot(d, uDuckBodyNose);
+      vec3 d = q - uBodyFramePos;
+      float by = dot(d, uBodyFrameUp), bz = dot(d, uBodyFrameNose);
       if (by > 12.2 && bz > -2.0) {
         col = mix(mix(malChest, malWhite, smoothstep(12.2, 14.2, by)), malGreen, smoothstep(17.0, 19.5, by));
       } else {
@@ -671,7 +715,9 @@ void main() {
 
   vec3 col;
   if (id >= 128) {
-    col = velvet(uAccPal[clamp(id - 128, 0, 15)], shade, rim);
+    col = velvet(uAccPal[id & 15], shade, rim);
+  } else if (uKind == 2) {
+    col = shadeFrogPixel(id, vec3(qx, qy, qz), shade, rim);
   } else if (uKind == 1) {
     col = shadeDuckPixel(id, vec3(qx, qy, qz), shade, rim);
   } else {
@@ -795,6 +841,8 @@ function createGpuContext(owner) {
   const pShade = linkProgram(gl, VS_FULL, FS_SHADE);
   if (!pEll || !pSoft || !pShade) return null;
 
+  const uClipPlane = gl.getUniformLocation(pEll, 'uClipPlane');
+
   // Unit quad + instanced buffer VAO for Pass 1
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
@@ -825,20 +873,29 @@ function createGpuContext(owner) {
     softD: gl.getUniformLocation(pSoft, 'uSoftD')
   };
   const uNames = [
-    'uSoftTex', 'uSize', 'uSamples', 'uKind', 'uVariant', 'uAccPal',
+    'uSoftTex', 'uSize', 'uSamples', 'uKind', 'uVariant', 'uCoat', 'uAccPal',
     'uHeadPos', 'uFaceSide', 'uFaceUp', 'uFaceNose', 'uInvHS',
     'uHipsPos', 'uBodyFwd', 'uBodyBack', 'uBodySide', 'uInvSpan',
     'uEarBase', 'uEarSide', 'uEarUp', 'uEarNose',
     'uPawCenter', 'uLegUp', 'uPawSide', 'uPawUp', 'uPawNose', 'uLegSole',
     'uSitS', 'uEyeParam1', 'uEyeParam2', 'uEyeL', 'uEyeR', 'uFaceGeom1', 'uFaceGeom2', 'uTailCols',
-    'uDuckBodyPos', 'uDuckBodySide', 'uDuckBodyUp', 'uDuckBodyNose'
+    'uBodyFramePos', 'uBodyFrameSide', 'uBodyFrameUp', 'uBodyFrameNose'
   ];
   const uShade = {};
   for (const name of uNames) uShade[name] = gl.getUniformLocation(pShade, name);
 
   // Scratch arrays to avoid GC churn per frame
-  const accPalBuf = new Float32Array(16 * 3);
-  const tailColsBuf = new Float32Array((TAIL_SEGS + 1) * 3);
+  const paletteBuffer = new Float32Array((TAIL_SEGS + 1) * 3);
+  function uploadPalette(location, palette) {
+    const count = palette.length;
+    for (let i = 0; i < count; i++) {
+      const color = palette[i];
+      paletteBuffer[i * 3] = (color & 255) / 255;
+      paletteBuffer[i * 3 + 1] = ((color >> 8) & 255) / 255;
+      paletteBuffer[i * 3 + 2] = ((color >> 16) & 255) / 255;
+    }
+    gl.uniform3fv(location, paletteBuffer, 0, count * 3);
+  }
   const earBaseBuf = new Float32Array(6), earSideBuf = new Float32Array(6), earUpBuf = new Float32Array(6), earNoseBuf = new Float32Array(6);
   const pawCenterBuf = new Float32Array(12), legUpBuf = new Float32Array(12);
   const pawSideBuf = new Float32Array(12), pawUpBuf = new Float32Array(12), pawNoseBuf = new Float32Array(12);
@@ -873,6 +930,7 @@ function createGpuContext(owner) {
     recorder,
     beginRecord() {
       recorder.count = 0;
+      recorder.clipPlane = null;
       recorder.xMin = MODEL_W;
       recorder.xMax = 0;
       recorder.yMin = MODEL_H;
@@ -918,6 +976,9 @@ function createGpuContext(owner) {
       gl.disable(gl.BLEND);
 
       gl.useProgram(pEll);
+      // A single brim plane is shared by all clipped crown pieces on this pet.
+      const plane = recorder.clipPlane;
+      if (plane) gl.uniform4f(uClipPlane, plane.x, plane.y, plane.z, plane.min);
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, recorder.prims.subarray(0, recorder.count * FLOATS_PER_PRIM));
@@ -952,32 +1013,27 @@ function createGpuContext(owner) {
       gl.uniform1i(uShade.uSoftTex, 0);
       gl.uniform2i(uShade.uSize, w, h);
       gl.uniform1i(uShade.uSamples, samples);
-      gl.uniform1i(uShade.uKind, gpuSpec.kind === 'duck' ? 1 : 0);
+      gl.uniform1i(uShade.uKind, gpuSpec.kind === 'frog' ? 2 : gpuSpec.kind === 'duck' ? 1 : 0);
       gl.uniform1i(uShade.uVariant, gpuSpec.variant || 0);
 
-      // Upload accessory palette (if any)
-      if (accPalette && accPalette.length) {
-        const n = min(16, accPalette.length);
-        for (let i = 0; i < n; i++) {
-          const c32 = accPalette[i];
-          accPalBuf[i * 3]     = (c32 & 255) / 255;
-          accPalBuf[i * 3 + 1] = ((c32 >> 8) & 255) / 255;
-          accPalBuf[i * 3 + 2] = ((c32 >> 16) & 255) / 255;
-        }
-        gl.uniform3fv(uShade.uAccPal, accPalBuf);
-      }
+      uploadPalette(uShade.uCoat, gpuSpec.palette);
+      if (accPalette?.length) uploadPalette(uShade.uAccPal, accPalette);
 
-      if (gpuSpec.kind === 'duck') {
+      if (gpuSpec.kind !== 'cat') {
+        if (gpuSpec.kind === 'frog') {
+          const {curve, lip, smile} = gpuSpec.mouth(rig);
+          gl.uniform4f(uShade.uEyeParam2, curve, rig.pose.face.open, lip, smile);
+        }
         const h0 = rig.joints.head, ha = rig.axes.head;
         const b0 = rig.joints.body, ba = rig.axes.body;
         gl.uniform3f(uShade.uHeadPos, h0.x, h0.y, h0.z);
         gl.uniform3f(uShade.uFaceSide, ha.side.x, ha.side.y, ha.side.z);
         gl.uniform3f(uShade.uFaceUp, ha.up.x, ha.up.y, ha.up.z);
         gl.uniform3f(uShade.uFaceNose, ha.nose.x, ha.nose.y, ha.nose.z);
-        gl.uniform3f(uShade.uDuckBodyPos, b0.x, b0.y, b0.z);
-        gl.uniform3f(uShade.uDuckBodySide, ba.side.x, ba.side.y, ba.side.z);
-        gl.uniform3f(uShade.uDuckBodyUp, ba.up.x, ba.up.y, ba.up.z);
-        gl.uniform3f(uShade.uDuckBodyNose, ba.nose.x, ba.nose.y, ba.nose.z);
+        gl.uniform3f(uShade.uBodyFramePos, b0.x, b0.y, b0.z);
+        gl.uniform3f(uShade.uBodyFrameSide, ba.side.x, ba.side.y, ba.side.z);
+        gl.uniform3f(uShade.uBodyFrameUp, ba.up.x, ba.up.y, ba.up.z);
+        gl.uniform3f(uShade.uBodyFrameNose, ba.nose.x, ba.nose.y, ba.nose.z);
       } else {
         // Cat uniforms
         const p = rig.pose;
@@ -1060,15 +1116,7 @@ function createGpuContext(owner) {
         uploadEye(uShade.uEyeL, 1);
         uploadEye(uShade.uEyeR, -1);
 
-        // Upload precomputed tail gradient for this coat
-        const tCols = gpuSpec.tailCols;
-        for (let i = 0; i <= TAIL_SEGS; i++) {
-          const c32 = tCols[i];
-          tailColsBuf[i * 3]     = (c32 & 255) / 255;
-          tailColsBuf[i * 3 + 1] = ((c32 >> 8) & 255) / 255;
-          tailColsBuf[i * 3 + 2] = ((c32 >> 16) & 255) / 255;
-        }
-        gl.uniform3fv(uShade.uTailCols, tailColsBuf);
+        uploadPalette(uShade.uTailCols, gpuSpec.tailCols);
       }
 
       gl.drawArrays(gl.TRIANGLES, 0, 3);

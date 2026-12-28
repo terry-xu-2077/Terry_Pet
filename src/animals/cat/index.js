@@ -6,27 +6,30 @@ import {buildCatSurface} from './geometry.js';
 import {CLIPS} from './clips.js';
 import {Pose} from './pose.js';
 import {british, silver, ragdoll, ginger, tuxedo, golden, lihua} from './coats.js';
-import {COL_TAIL_ROOT, COL_POINT} from './palette.js';
+import {coatPalette} from '../coat-colors.js';
 import {blend32} from '../../engine/render/color.js';
 import {smoothstep} from '../../engine/math.js';
 import {CAT_COAT_IDS} from '../../engine/render/gpu.js';
 import {personalities} from './personality.js';
 
-function cat(id, label, coat) {
-  const tailCols = new Uint32Array(TAIL_SEGS + 1);
-  for (let i = 0; i <= TAIL_SEGS; i++) {
-    tailCols[i] = coat
-      ? coat.tail(i / TAIL_SEGS)
-      : blend32(COL_TAIL_ROOT, COL_POINT, smoothstep(0.0, 0.52, i / TAIL_SEGS));
+function cat(id, label, pattern) {
+  function createSkin(colors) {
+    const palette = coatPalette(id, colors);
+    const coat = pattern?.(palette);
+    const tailCols = new Uint32Array(TAIL_SEGS + 1);
+    for (let i = 0; i <= TAIL_SEGS; i++) {
+      const u = i / TAIL_SEGS;
+      tailCols[i] = coat ? coat.tail(u) : blend32(palette[6], palette[2], smoothstep(0, 0.52, u));
+    }
+    return {
+      build: (surface, rig) => buildCatSurface(surface, rig, coat),
+      material: fur(coat, palette, tailCols), shadow: drawGroundShadow, effects: drawFX,
+      gpuSpec: {kind: 'cat', variant: CAT_COAT_IDS[id] ?? 0, tailCols, palette}
+    };
   }
   return Object.assign(defineAnimal({
-    id, label, pose: Pose, skeleton: felineSkeleton, clips: CLIPS,
-    skin: {
-      build: (surface, rig) => buildCatSurface(surface, rig, coat),
-      material: fur(coat), shadow: drawGroundShadow, effects: drawFX,
-      gpuSpec: {kind: 'cat', variant: CAT_COAT_IDS[id] ?? 0, tailCols}
-    }
-  }), {personality: personalities[id]});
+    id, label, pose: Pose, skeleton: felineSkeleton, clips: CLIPS, skin: createSkin()
+  }), {createSkin, personality: personalities[id]});
 }
 
 export const siamese = cat('siamese', '暹罗猫');

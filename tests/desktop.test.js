@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/engine/athletic-traits.js';
+import {closestPreset, personalityPresets} from '../src/behavior/presets.js';
 import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
 import {readRoster} from '../src/desktop/profile.js';
@@ -835,6 +836,45 @@ test('Curiosity prefers a nearby landmark and avoids returning to it immediately
   assert.equal(chooseInterestPoint(actor,{...state,previous:first}).feature.kind,'edge');
 });
 
+test('Desktop presets respect even the smallest personality budget and stay distinct at 10+ points', () => {
+  const fields = Object.keys(desktopTraits.fields);
+  for (let budget = 6; budget <= 43; budget++) {
+    const presets = personalityPresets(fields, budget);
+    assert.equal(presets.length, 16);
+    for (const {type, points} of presets) {
+      assert.match(type, /^[EI][NS][TF][JP]$/);
+      assert.ok(!('agility' in points) && !('endurance' in points));
+      assert.ok(Object.values(points).every(value => Number.isInteger(value) && value >= 1 && value <= 10));
+      assert.equal(Object.values(points).reduce((sum, n) => sum + n, 0), budget);
+      const {match, exact} = closestPreset(presets, points);
+      assert.ok(exact);
+      assert.deepEqual(match.points, points);
+      if (budget >= 10) assert.equal(match.type, type);
+    }
+  }
+});
+
+test('Adding curiosity preserves all seven existing point allocations even with a full budget', () => {
+  const old = {talkative:0.6, playful:0.4, lazy:0.5, ballDrive:0.5, clingy:1, agility:0.4, endurance:0.6};
+  const legacy = desktopTraits.savedBudget({personality:old});
+  assert.equal(legacy, 45);
+  assert.deepEqual(desktopTraits.normalize(old, legacy), {...old, curiosity:0.5});
+  const changed = {...old, talkative:0.2, curiosity:0.9};
+  assert.deepEqual(desktopTraits.normalize(changed, legacy), changed);
+  assert.equal(socialCuriosity(changed, 'pet-1', 'siamese'), 0.9);
+  assert.equal(socialCuriosity({...changed, curiosity:0.1}, 'pet-1', 'siamese'), 0.1);
+});
+
+test('New desktop pets start at 25 percent of the eight-slider maximum', () => {
+  const {fields, budget, max, normalize} = desktopTraits;
+  assert.equal(budget, Object.keys(fields).length * max / 4);
+  assert.equal(desktopTraits.savedBudget(null), budget);
+  for (const animal of animals) {
+    const preset = normalize(animal.personality ?? {});
+    assert.equal(Object.keys(fields).reduce((total, key) => total + Math.round(max * preset[key]), 0), budget);
+  }
+});
+
 test('Desktop point migration respects the budget and preserves the order of strong traits', () => {
   const profile = desktopTraits.normalize({
     talkative: 0.8, playful: 1, lazy: 0.9, ballDrive: 1, clingy: 0.7, agility: 0.8, endurance: 0.3
@@ -856,4 +896,26 @@ test('Agility shortens incoming ball reactions and narrows aim error; endurance 
   assert.equal(high.runTired, false);
   advanceRunFatigue(low, 4, false, 0.2);
   assert.equal(low.runTired, false);
+});
+
+test('Random allocations retain individual strengths and spend exactly the current budget', () => {
+  let seed = 1;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const builds = new Set();
+  let distinctive = 0;
+  for (const budget of [20, 24, 40, 45]) {
+    for (let i = 0; i < 300; i++) {
+      const points = desktopTraits.randomize(budget, random);
+      assert.deepEqual(Object.keys(points), Object.keys(desktopTraits.fields));
+      const values = Object.values(points).map(n => n * 10);
+      assert.ok(values.every(n => Number.isInteger(n) && n >= 1 && n <= 10));
+      assert.equal(values.reduce((sum, n) => sum + n), budget);
+      if (budget === 20) {
+        builds.add(values.join(','));
+        if (Math.max(...values.slice(0, 6)) >= 6) distinctive++;
+      }
+    }
+  }
+  assert.ok(builds.size > 240);
+  assert.ok(distinctive > 210);
 });

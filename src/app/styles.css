@@ -165,6 +165,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
 .fitting button{background:var(--paper);border-color:var(--mist)}
 .fitting button:hover,#dressClose:hover{background:var(--sky)}
 .accessory-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.accessory-options.four-options{grid-template-columns:repeat(4,minmax(0,1fr))}
 .accessory-options button{min-width:0;flex-direction:column;border-radius:13px;background:var(--tint);border:1px solid #ede6d7;gap:2px;padding:6px 0 7px;font-size:12px;font-weight:600}
 .accessory-options button:hover{background:var(--honey);border-color:var(--gold)}
 .accessory-options button[aria-pressed=true]{background:#ffedb4;border-color:var(--gold);box-shadow:inset 0 0 0 .5px var(--gold)}
@@ -177,6 +178,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
 .swatches input::-webkit-color-swatch{border:0;border-radius:50%}
 .swatches input::-moz-color-swatch{border:0;border-radius:50%}
 .swatches button{margin-left:auto}
+.coat-controls .swatches button+button{margin-left:0}
 @media(max-width:850px){
   #dressBtn span{display:none}
   #dressBtn{padding:0;min-width:40px}
@@ -295,8 +297,8 @@ footer {
 #behaviorControls .primary-button:hover { background:#1e6860; }
 .scenario-grid, .scenario-options, .lab-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
 .scenario-options { margin:10px 0; }
-.scenario-options label, #labTraitInputs label { display:grid; min-width:0; gap:3px; color:var(--muted); font-size:12px; }
-.scenario-options label > span, #labTraitInputs label > span { display:flex; justify-content:space-between; }
+.scenario-options label, #labTraitInputs fieldset label { display:grid; min-width:0; gap:3px; color:var(--muted); font-size:12px; }
+.scenario-options label > span, #labTraitInputs fieldset label > span { display:flex; justify-content:space-between; }
 .scenario-options select {
   min-width:0; width:100%; border:1px solid var(--line); background:#fffaf1;
   border-radius:7px; padding:4px; color:var(--ink); font-size:12px;
@@ -312,6 +314,22 @@ footer {
 #behaviorLog li { display:flex; gap:9px; align-items:baseline; padding:4px 0; border-top:1px solid #efdfcc; }
 #behaviorLog time { min-width:46px; color:#236a61; font-variant-numeric:tabular-nums; }
 #saveSnapshot { width:100%; }
+.type-picker {
+  display:inline-flex; align-items:center; position:relative; gap:7px; white-space:nowrap;
+  background:#e4f4ee; border:1px solid #9acdc1; color:#21685f; border-radius:8px;
+  padding:5px 10px; font:700 12px/16px 'Microsoft YaHei UI',sans-serif;
+}
+.type-picker::after {
+  content:''; width:5px; height:5px; transform:translateY(-1px) rotate(45deg);
+  border:solid currentColor; border-width:0 1.5px 1.5px 0;
+}
+.type-picker:hover { background:#d7eee7; }
+.type-picker:focus-within { outline:2px solid #27847c; outline-offset:2px; }
+.type-picker select {
+  position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer;
+  font:13px 'Microsoft YaHei UI',sans-serif;
+}
+#labTraitInputs .type-picker { display:flex; width:fit-content; margin:10px 0 0; }
 #labTraits summary { cursor:pointer; font-weight:750; }
 #labTraitInputs fieldset {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); min-width:0; gap:6px 10px;

@@ -1,4 +1,4 @@
-// Lightweight Web Audio SFX manager for TerryPet (MP3 only, Node-safe, autoplay-safe)
+// Lightweight Web Audio SFX manager for TerryPet (Node-safe, autoplay-safe)
 const MUTE_KEY = 'TerryPet.sfx.muted.v1';
 const BASE_URL = '/assets/sfx/';
 const embeddedSfx = typeof TERRY_OFFLINE_SFX === 'undefined' ? null : TERRY_OFFLINE_SFX;
@@ -162,6 +162,40 @@ export const sfx = {
   playQuack(volume = 0.68) {
     const rate = 0.95 + Math.random() * 0.11;
     playKey('duck-quack', {volume, rate, cooldownMs: 240});
+  },
+
+  playCall(kind, volume) {
+    if (kind === 'quack') return this.playQuack(volume);
+    if (kind !== 'croak') return this.playMeow(volume);
+    if (muted || typeof window === 'undefined') return;
+    const ctx = getCtx();
+    if (!ctx || ctx.currentTime - (lastPlayedAt.get('croak') ?? -1) < 0.8) return;
+    lastPlayedAt.set('croak', ctx.currentTime);
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    // Two short resonant pulses, aligned with the throat motion.
+    for (const [delay, pitch, strength] of [[0.18, 245, 1], [0.74, 220, 0.72]]) {
+      const t = ctx.currentTime + delay;
+      const voice = ctx.createOscillator(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
+      voice.type = 'sawtooth';
+      voice.frequency.setValueAtTime(pitch * 0.72, t);
+      voice.frequency.exponentialRampToValueAtTime(pitch, t + 0.075);
+      voice.frequency.exponentialRampToValueAtTime(pitch * 0.54, t + 0.28);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(660, t);
+      filter.frequency.linearRampToValueAtTime(1080, t + 0.08);
+      filter.frequency.linearRampToValueAtTime(470, t + 0.28);
+      filter.Q.value = 3.2;
+      gain.gain.setValueAtTime(0, t);
+      for (let i = 0; i < 9; i++) {
+        const pulse = (volume ?? 0.6) * strength * Math.sin((i + 1) * Math.PI / 10);
+        gain.gain.linearRampToValueAtTime(pulse, t + i * 0.03 + 0.012);
+        gain.gain.linearRampToValueAtTime(pulse * 0.4, t + i * 0.03 + 0.028);
+      }
+      gain.gain.linearRampToValueAtTime(0, t + 0.29);
+      voice.connect(filter).connect(gain).connect(outputGain);
+      voice.start(t);
+      voice.stop(t + 0.3);
+    }
   },
 
   playPurr(volume = 0.52) {

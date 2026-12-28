@@ -1,26 +1,22 @@
 import {packRGBA as rgb, blend32} from '../../engine/render/color.js';
 import {smoothstep, TAU} from '../../engine/math.js';
 
-const white = rgb(255, 249, 238), pink = rgb(234, 163, 150);
-const blue = rgb(105, 114, 128), slate = rgb(72, 80, 94);
-const seal = rgb(118, 88, 78), mink = rgb(173, 142, 124);
+const pink = rgb(234, 163, 150);
 const fade = d => smoothstep(-0.7, 0.7, d);
 
 // Coordinates are local to the moving head, spine or limb. The pattern follows
 // the rig through turns, rolls and stretches without screen-space projection.
-export const british = {
+export const british = ([blue, slate, light]) => ({
   bodyWidth: 1.09, cheeks: 1.09, earHeight: 0.82, tailWidth: 1.22,
   ear: slate, inner: rgb(196, 147, 150),
-  head: (x, y, z) => blend32(blue, rgb(150, 157, 167), smoothstep(1, 0, Math.hypot(x / 12, (y + 5) / 8)) * fade(z - 8)),
+  head: (x, y, z) => blend32(blue, light, smoothstep(1, 0, Math.hypot(x / 12, (y + 5) / 8)) * fade(z - 8)),
   body: (u, h) => blend32(blue, slate, smoothstep(2, 16, h) * 0.3),
   leg: h => blend32(slate, blue, smoothstep(0, 10, h)),
   tail: u => blend32(blue, slate, u)
-};
+});
 
-const ragFur = rgb(253, 250, 244), ragSaddle = rgb(206, 189, 166), ragSaddleMid = rgb(184, 165, 142);
-const ragMask = rgb(138, 120, 106), ragDeep = rgb(98, 84, 74);
 const ragEarPink = rgb(248, 186, 196), ragBlue = rgb(124, 184, 228);
-export const ragdoll = {
+export const ragdoll = ([ragFur, ragSaddle, ragMask, ragSaddleMid, ragDeep]) => ({
   bodyWidth: 1.08, cheeks: 1.045, tailWidth: 1.75,
   ear: ragDeep, inner: ragEarPink, iris: ragBlue,
   head(x, y, z) {
@@ -49,9 +45,9 @@ export const ragdoll = {
   },
   leg: () => ragFur,
   tail: u => blend32(ragSaddleMid, ragDeep, smoothstep(0.05, 0.85, u))
-};
+});
 
-export function tabby(base, stripe, bib) {
+function tabby([base, stripe, white], bib) {
   return {
     ear: stripe, inner: pink, tailWidth: 1.15,
     head(x, y, z) {
@@ -77,11 +73,10 @@ export function tabby(base, stripe, bib) {
   };
 }
 
-export const silver = tabby(rgb(195, 197, 196), rgb(87, 91, 99), false);
-export const ginger = tabby(rgb(245, 172, 86), rgb(189, 96, 39), true);
+export const silver = palette => tabby(palette, false);
+export const ginger = palette => tabby(palette, true);
 
-const ink = rgb(42, 42, 47), porcelain = rgb(255, 253, 247);
-export const tuxedo = {
+export const tuxedo = ([ink, porcelain]) => ({
   bodyWidth: 1.04, cheeks: 1.03, earHeight: 0.93, tailWidth: 1.12,
   ear: ink, inner: rgb(180, 130, 132), iris: rgb(188, 168, 123), nose: rgb(199, 111, 113),
   head(x, y, z) {
@@ -101,10 +96,7 @@ export const tuxedo = {
   },
   leg: h => blend32(porcelain, ink, fade(h - 3.1)),
   tail: u => u > 0.82 ? porcelain : ink
-};
-
-const honey = rgb(247, 194, 97), caramel = rgb(177, 108, 43);
-const tawny = rgb(149, 118, 85), umber = rgb(65, 49, 41), oat = rgb(239, 212, 167);
+});
 
 // Stripes sweep around the sides of the ribcage and taper toward the belly.
 function ribStripes(u, h, x, count) {
@@ -113,7 +105,7 @@ function ribStripes(u, h, x, count) {
   return smoothstep(0.37, 0.78, wave) * smoothstep(-16, -7, h) * smoothstep(0, 8, Math.abs(x) + 0.72 * h);
 }
 
-export const golden = {
+export const golden = ([honey, caramel]) => ({
   bodyWidth: 1.05, cheeks: 1.04, earHeight: 0.92, tailWidth: 1.16,
   ear: honey, inner: rgb(230, 137, 100),
   head(x, y, z) {
@@ -127,9 +119,9 @@ export const golden = {
   body: (u, h, x) => blend32(honey, caramel, ribStripes(u, h, x, 3.2)),
   leg: h => blend32(honey, caramel, fade(0.95 - Math.min(Math.abs(h - 7.5), Math.abs(h - 13.5)))),
   tail: u => blend32(honey, caramel, smoothstep(0.36, 0.82, Math.cos(TAU * u * 4.3)))
-};
+});
 
-export const lihua = {
+export const lihua = ([tawny, umber, oat]) => ({
   cheeks: 0.99, earHeight: 1.04, tailWidth: 1.09,
   ear: umber, inner: rgb(197, 134, 111),
   head(x, y, z) {
@@ -154,4 +146,4 @@ export const lihua = {
     return blend32(tawny, umber, Math.max(bands, 0.44 * smoothstep(5, 0, h)));
   },
   tail: u => blend32(tawny, umber, Math.max(smoothstep(-0.1, 0.6, Math.cos(TAU * u * 5)), fade((u - 0.86) * 30)))
-};
+});

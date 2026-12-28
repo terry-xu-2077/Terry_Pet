@@ -4,7 +4,7 @@ function portrait(canvas, pet, layer) {
   const c = canvas.getContext('2d');
   c.clearRect(0, 0, canvas.width, canvas.height);
   const k = canvas.height / 80;
-  pet.draw(c, canvas.width / 2, 69 * k, 0.87 * k, pet.sample('sit', 0.12, -0.17), false, layer);
+  pet.draw(c, canvas.width / 2, (pet.species === '青蛙' ? 57 : 69) * k, 0.87 * k, pet.sample('sit', 0.12, -0.17), false, layer);
 }
 
 export function createPicker(animals, onChange, layerFor) {

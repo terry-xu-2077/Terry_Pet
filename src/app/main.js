@@ -262,7 +262,7 @@ el('scenarioList').onclick = event => {
 el('replayScenario').onclick = () => replay(lab.reset);
 el('stepScenario').onclick = () => {
   setPause(true);
-  lab.advance(labStep);
+  lab.advance(labStep, true);
   renderScene();
 };
 el('pause').onclick = () => setPause(!paused);

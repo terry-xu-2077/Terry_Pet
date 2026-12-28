@@ -1,7 +1,6 @@
 import { TAIL_SEGS } from './skeleton.js';
 import { PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PART_TAIL } from './parts.js';
 import {
-  COL_FUR, COL_SADDLE, COL_AIRBRUSH, COL_MASK, COL_MASK_DEEP, COL_TAIL_ROOT, COL_POINT,
   COL_EARIN, COL_EARIN_WARM, COL_EYE, COL_EYE_RIM, COL_EYE_MID, COL_EYE_MATTE, COL_PINK,
   COL_BLUSH, COL_PAD
 } from './palette.js';
@@ -35,7 +34,8 @@ function samePlushGroup(a, b) {
 }
 
 
-function prepare(rig, aa, coat) {
+function prepare(rig, aa, coat, palette, tailCols) {
+  const [COL_FUR, COL_MASK, COL_POINT, COL_SADDLE, COL_AIRBRUSH, COL_MASK_DEEP, COL_TAIL_ROOT] = palette;
   const p = rig.pose;
   const face = rig.faceAxes;
   const invHS = 1 / rig.headSize;
@@ -54,11 +54,6 @@ function prepare(rig, aa, coat) {
   // Upward limb axis per leg (from pawCenter -> hip/shoulder mount) so sock gradient never clips front toe tips!
   const legUp = [0, 1, 2, 3].map(i => nrm3(sub3(rig.mounts[i], rig.pawCenters[i]), CAM_AXES.up));
   const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
-  // Precomputed airbrushed tail segment gradient (warm cocoa root -> deep seal-chocolate tip)
-  const tailCols = new Uint32Array(TAIL_SEGS + 1);
-  for (let i = 0; i <= TAIL_SEGS; i++) {
-    tailCols[i] = coat ? coat.tail(i / TAIL_SEGS) : blend32(COL_TAIL_ROOT, COL_POINT, smoothstep(0.0, 0.52, i / TAIL_SEGS));
-  }
   const bodyFwd = xfAxes(rig.bodyAxes, rig.forward);
   const bodyBack = xfAxes(rig.bodyAxes, rig.back);
   const bodySide = xfAxes(rig.bodyAxes, rig.across);
@@ -270,8 +265,7 @@ function prepare(rig, aa, coat) {
       const sockFade = legIdx < 2 ? mix(10.8, 10.6, sitS) : mix(11.2, 7.6, sitS);
       const fMid  = smoothstep(sockFade, sockCore, upDist);
       const fDeep = smoothstep(sockCore + 2.4, sockCore - 0.8, upDist);
-      col = blend32(COL_FUR, COL_AIRBRUSH, fMid * 0.85);
-      col = coat ? coat.leg(upDist) : blend32(col, COL_POINT, fDeep);
+      col = coat ? coat.leg(upDist) : blend32(blend32(COL_FUR, COL_AIRBRUSH, fMid * 0.85), COL_POINT, fDeep);
 
       // Cute subtle paw pad + 3 toe beans when paw sole faces viewer (e.g. belly-up roll / paw raise)
       if (id >= PART_TIP && legSole[legIdx] > 0.20) {
@@ -298,9 +292,9 @@ function prepare(rig, aa, coat) {
   };
 }
 
-export function fur(coat) {
+export function fur(coat, palette, tailCols) {
   return {
-    prepare: (rig, aa) => prepare(rig, aa, coat), samePlushGroup, creaseWeight,
+    prepare: (rig, aa) => prepare(rig, aa, coat, palette, tailCols), samePlushGroup, creaseWeight,
     castsCrease: id => id !== PART_TRUNK && id !== PART_EAR_L && id !== PART_EAR_R
   };
 }

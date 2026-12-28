@@ -1,0 +1,241 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {desktopTypingPose} from '../src/desktop/typing.js';
+import {getSurface, MODEL_X0, MODEL_Y0} from '../src/engine/render/surface.js';
+import {MAX_PRIMS} from '../src/engine/render/gpu.js';
+import {invAxes, sub3, len3} from '../src/engine/math.js';
+import {frameProgress} from '../src/engine/runtime.js';
+import {animals} from '../src/animals/catalog.js';
+import {coats, randomCoat, readCoat, packedColor} from '../src/animals/coat-colors.js';
+import {readOutfit} from '../src/accessories/catalog.js';
+import {createDecoration} from '../src/accessories/render.js';
+
+test('Natural palettes remain species-specific, even after a free-form manual edit', () => {
+  for (const pet of animals) {
+    const {id} = pet;
+    const {fields, colors} = coats[id];
+    assert.equal(fields.length, colors.length);
+    const manual = colors.map(() => '#00ff00');
+    assert.deepEqual(readCoat(id, manual), manual);
+    assert.deepEqual(readCoat(id, ['invalid', 4, null]), colors);
+    const variants = new Set();
+    for (let i = 0; i < 100; i++) {
+      const result = randomCoat(id, manual, () => i / 100);
+      assert.deepEqual(readCoat(id, result), result);
+      variants.add(result.join());
+      if (pet.species !== '猫') continue;
+      for (const hex of result) {
+        const [r, g, b] = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16));
+        assert.ok(g <= r + 15 && b <= r + 30 && r - g <= 105, id + ' ' + hex);
+      }
+    }
+    assert.ok(variants.size > 20, id);
+  }
+});
+
+test('Custom coats survive storage without accessories and stay local to one pet', () => {
+  for (const animal of animals) {
+    const id = animal.id;
+    const colors = coats[id].colors.map(() => '#ff0000');
+    const outfit = readOutfit(animal, {coat: {id, colors}});
+    const layer = createDecoration(animal, outfit);
+    assert.equal(layer.skin.gpuSpec.palette[0], packedColor('#ff0000'));
+    assert.equal(createDecoration(animal, readOutfit(animal, {})), null);
+    assert.equal(readOutfit(animals.find(pet => pet.id !== id), outfit).coat, undefined);
+    const second = readOutfit(animal, JSON.parse(JSON.stringify(outfit)));
+    second.coat.colors[0] = '#0000ff';
+    assert.equal(createDecoration(animal, second).skin.gpuSpec.palette[0], packedColor('#0000ff'));
+    assert.equal(outfit.coat.colors[0], '#ff0000');
+    assert.equal(layer.skin.gpuSpec.palette[0], packedColor('#ff0000'));
+  }
+});
+
+test('Round frames retain their tint across species and fit alongside existing accessories', () => {
+  let saved = {face:'glasses', colors:{glasses:['#123456', '#abcdef']}};
+  for (const pet of animals) {
+    saved = readOutfit(pet, {...saved, neck:'bow', ears:'both', head:'headphones'});
+    assert.equal(saved.face, 'glasses');
+    assert.equal(saved.neck, 'bow');
+    assert.equal(saved.ears || saved.head, pet.species === '猫' ? 'both' : 'headphones');
+    const layer = createDecoration(pet, saved);
+    assert.deepEqual(layer.palette.slice(-2), ['#123456', '#abcdef'].map(packedColor));
+    const skin = pet.createSkin();
+    const rec = {gpu:true, prims:new Float32Array(512 * 12)};
+    for (const name of Object.keys(pet.clips)) {
+      const rig = pet.solve(pet.sample(name, 0.7, Math.PI / 2));
+      rec.count = 0;
+      skin.build(rec, rig);
+      layer(rec, rig, skin.material);
+      assert.ok(rec.count <= MAX_PRIMS);
+      assert.ok(rec.prims.subarray(0, rec.count * 12).every(Number.isFinite));
+    }
+  }
+});
+
+test('All pets can wear the crown without losing neckwear, glasses or ear flowers', () => {
+  for (const pet of animals) {
+    const outfit = readOutfit(pet, {neck:'bow', head:'crown', ears:'both', face:'glasses'});
+    assert.equal(outfit.head, 'crown');
+    assert.equal(outfit.colors.crown.length, 3);
+    if (pet.species === '猫') {
+      assert.equal(outfit.ears, 'both');
+      assert.equal(readOutfit(pet, {head:'straw'}).head, undefined);
+    }
+    const layer = createDecoration(pet, outfit), skin = pet.createSkin();
+    const rec = {gpu:true, prims:new Float32Array(512 * 12)};
+    for (const name of Object.keys(pet.clips)) {
+      const rig = pet.solve(pet.sample(name, 0.5, 0.5));
+      rec.count = 0;
+      skin.build(rec, rig);
+      layer(rec, rig, skin.material);
+      assert.ok(rec.count <= MAX_PRIMS, pet.id + '/' + name + ': ' + rec.count);
+      assert.ok(rec.prims.subarray(0, rec.count * 12).every(Number.isFinite));
+    }
+  }
+});
+
+test('Glasses have coplanar circular rims and fixed spacing on all heads at all angles', () => {
+  let span;
+  const rec = {gpu:true, prims:new Float32Array(MAX_PRIMS * 12)};
+  for (const pet of animals) {
+    const layer = createDecoration(pet, readOutfit(pet, {face:'glasses'}));
+    for (const yaw of [0, Math.PI / 3, Math.PI / 2, Math.PI]) {
+      const rig = pet.solve(pet.sample('idle', 0, yaw));
+      rec.count = 0;
+      layer(rec, rig, pet.createSkin().material);
+      const hinges = [], rims = [];
+      const axes = rig.axes.head;
+      for (let i = 0; i < rec.count * 12; i += 12) {
+        const p = rec.prims;
+        const point = {x:p[i], y:p[i+1], z:p[i+2]};
+        const local = invAxes(axes, sub3(point, rig.joints.head));
+        if ((p[i + 10] & 15) === 1) hinges.push(local);
+        // Each hinge ends one lens assembly, starting with its 32 rim segments.
+        else if (hinges.length < 2 && rims.length < (hinges.length + 1) * 32) rims.push(local);
+      }
+      assert.equal(hinges.length, 2);
+      assert.equal(rims.length, 64);
+      const cy = (rims[0].y + rims[16].y) / 2;
+      for (const p of rims) {
+        assert.ok(Math.abs(p.z - hinges[0].z) < 0.001);
+        const radius = Math.hypot(Math.abs(p.x) - 12, p.y - cy);
+        assert.ok(Math.abs(radius - 10.1 * Math.cos(Math.PI / 32)) < 0.001);
+      }
+      const gap = len3(sub3(...hinges));
+      span ??= gap;
+      assert.ok(Math.abs(gap - span) < 0.001, pet.id);
+    }
+  }
+});
+
+function accessorySurface() {
+  const owner = {createElement:() => ({getContext:() => ({
+    createImageData:(w,h) => ({data:new Uint8ClampedArray(w * h * 4)})
+  })})};
+  return getSurface(2, owner);
+}
+
+test('Frog glasses leave a visible gap above the smile', () => {
+  const pet = animals.find(a => a.id === 'frog');
+  const skin = pet.createSkin(), surface = accessorySurface();
+  const layer = createDecoration(pet, readOutfit(pet, {face:'glasses'}));
+  const {parts, depth, w, samples} = surface;
+  for (const yaw of [-45, 0, 45]) {
+    parts.fill(0);
+    const rig = pet.solve(pet.sample('idle', 0, yaw * Math.PI / 180));
+    skin.build(surface, rig);
+    layer(surface, rig, skin.material);
+    const pixel = skin.material.prepare(rig, 1);
+    let lips = 0;
+    for (let i = 0; i < parts.length; i++) {
+      if (parts[i] !== 2) continue;
+      const x = (i % w + 0.5) / samples - MODEL_X0;
+      const y = (Math.floor(i / w) + 0.5) / samples - MODEL_Y0;
+      if ((pixel(2, x, y, depth[i], 0, 0) & 255) > 70) continue;
+      lips++;
+      for (let dy = -samples; dy <= samples; dy++) {
+        for (let dx = -samples; dx <= samples; dx++) assert.ok(parts[i + dy*w + dx] < 144);
+      }
+    }
+    assert.ok(lips > 30);
+  }
+});
+
+test('Frog hats leave the eyes visible during head motion', () => {
+  const pet = animals.find(a => a.id === 'frog');
+  const skin = pet.createSkin(), surface = accessorySurface();
+  for (const head of ['cap', 'straw', 'crown']) {
+    const layer = createDecoration(pet, readOutfit(pet, {head}));
+    for (const [clip, q] of [['idle', 0], ['tilt', 0.46], ['swim', 0.75], ['croak', 0.31], ['drink', 0.5]]) {
+      for (const yaw of [-90, -45, 0, 45, 90]) {
+        const rig = pet.solve(pet.sample(clip, q, yaw * Math.PI / 180));
+        const {parts} = surface;
+        parts.fill(0);
+        skin.build(surface, rig);
+        const eyes = [];
+        for (let i = 0; i < parts.length; i++) if (parts[i] === 4) eyes.push(i);
+        layer(surface, rig, skin.material);
+        assert.ok(eyes.length && eyes.every(i => parts[i] === 4), [head, clip, yaw].join('/'));
+      }
+    }
+  }
+});
+
+test('Frog keeps two raised brows and a smooth collar across the shoulder in profile', () => {
+  const pet = animals.find(a => a.id === 'frog');
+  const rig = pet.solve(pet.sample('idle', 0, -Math.PI / 2));
+  const {leftEye, rightEye, leftBrow, rightBrow} = rig.joints;
+  const spacing = len3(sub3(leftEye, rightEye));
+  assert.ok(Math.abs(spacing - 29.9) < 0.01);
+  assert.ok(len3(sub3(leftBrow, rightBrow)) < spacing);
+  const skin = pet.createSkin();
+  const rec = {gpu:true, count:0, prims:new Float32Array(MAX_PRIMS * 12)};
+  skin.build(rec, rig);
+  const start = rec.count;
+  createDecoration(pet, readOutfit(pet, {neck:'clover'}))(rec, rig, skin.material);
+  const path = [];
+  for (let i = start * 12; i < rec.count * 12; i += 12) {
+    const p = rec.prims;
+    if (p[i + 10] !== 130) continue;
+    const point = {x:p[i], y:p[i+1], z:p[i+2]};
+    const local = invAxes(rig.collar.axes, sub3(point, rig.collar.origin));
+    if (local.x > 0 && Math.abs(local.z) < 11) path.push(point);
+  }
+  assert.ok(path.length >= 6);
+  const angle = (a, b) => Math.atan2(b.y-a.y, b.x-a.x);
+  for (let i = 2; i < path.length; i++) {
+    const turn = angle(path[i-1], path[i]) - angle(path[i-2], path[i-1]);
+    assert.ok(Math.abs(turn) < 0.15, 'Abrupt bend in collar');
+  }
+});
+
+test('Frog keeps legacy colors and the collar stays clear of both forelimbs', () => {
+  const frog = animals.find(a => a.id === 'frog');
+  const original = ['#123456', '#789abc', '#def012'];
+  assert.deepEqual(readCoat('frog', original), [...original, coats.frog.colors[3]]);
+  const skin = frog.createSkin();
+  const layer = createDecoration(frog, readOutfit(frog, {neck:'clover'}));
+  const rec = {gpu:true, prims:new Float32Array(MAX_PRIMS * 12)};
+  const v = rec.prims;
+  function check(pose, label) {
+    const rig = frog.solve(pose);
+    rec.count = 0;
+    skin.build(rec, rig);
+    const start = rec.count * 12;
+    layer(rec, rig, skin.material);
+    let gap = Infinity;
+    for (let i = 0; i < start; i += 12) {
+      if (v[i + 10] !== 7) continue; // Forearm and toe bounds.
+      for (let j = start; j < rec.count * 12; j += 12) {
+        if (v[j + 10] !== 130) continue; // Clover's third color is the strap alone.
+        const d = Math.hypot(v[i]-v[j], v[i+1]-v[j+1], v[i+2]-v[j+2]);
+        gap = Math.min(gap, d - v[i+3] - v[j+3]);
+      }
+    }
+    assert.ok(gap > 0 && gap < 5, label + ' collar clearance ' + gap);
+  }
+  for (const [name, clip] of Object.entries(frog.clips)) {
+    for (let i = 0; i < clip.frames; i++) check(frog.sample(name, frameProgress(clip, i)), name);
+  }
+  for (let i = 0; i < 180; i++) check(desktopTypingPose(frog, 0, i / 18, i / 30), 'typing');
+});

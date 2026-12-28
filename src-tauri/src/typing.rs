@@ -8,6 +8,10 @@ use std::{
 
 const TYPING_GAP: Duration = Duration::from_millis(950);
 
+// Keep an established session through a short thinking pause, without inventing keystrokes.
+const RESUME_GAP: Duration = Duration::from_secs(4);
+const WARMUP: Duration = Duration::from_secs(3);
+
 #[derive(Default)]
 struct Cadence {
     started: Option<Instant>,
@@ -16,11 +20,12 @@ struct Cadence {
 
 impl Cadence {
     fn tap(&mut self, time: Instant) {
-        if self
-            .recent
-            .back()
-            .is_none_or(|last| time.duration_since(*last) > TYPING_GAP)
-        {
+        if self.recent.back().is_none_or(|last| {
+            let confirmed = self
+                .started
+                .is_some_and(|start| last.duration_since(start) >= WARMUP);
+            time.duration_since(*last) > if confirmed { RESUME_GAP } else { TYPING_GAP }
+        }) {
             self.started = Some(time);
             self.recent.clear();
         }
@@ -37,7 +42,7 @@ impl Cadence {
     fn rate(&self, now: Instant) -> f32 {
         if self
             .started
-            .is_none_or(|start| now.duration_since(start) < Duration::from_secs(3))
+            .is_none_or(|start| now.duration_since(start) < WARMUP)
             || self
                 .recent
                 .back()
@@ -318,6 +323,10 @@ mod tests {
         assert_eq!(data.rate(start + Duration::from_secs(3)), 6.0);
         assert_eq!(data.rate(start + Duration::from_secs(4)), 0.0);
         data.tap(start + Duration::from_millis(4200));
-        assert_eq!(data.rate(start + Duration::from_millis(4300)), 0.0);
+        assert_eq!(data.rate(start + Duration::from_millis(4300)), 1.0);
+        data.tap(start + Duration::from_secs(9));
+        assert_eq!(data.rate(start + Duration::from_secs(9)), 0.0);
+        data.tap(start + Duration::from_secs(12));
+        assert_eq!(data.rate(start + Duration::from_secs(12)), 0.0);
     }
 }

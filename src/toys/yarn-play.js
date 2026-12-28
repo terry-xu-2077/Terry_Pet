@@ -3,6 +3,8 @@ import {DEG, clamp, mix, smoothstep, wrapAngle} from '../engine/math.js';
 import {ballTravel} from './ball.js';
 import {CLIPS as catClips} from '../animals/cat/clips.js';
 
+const snapTime = 0.10;
+const swatTime = 0.32;
 const pounceDuration = catClips.pounce.duration;
 const pounceImpact = pounceDuration * 0.73;
 const catLeap = {duration: pounceDuration, impact: pounceImpact, reach: 78, strength: 1.55};
@@ -82,6 +84,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     let pet = pets.find(entry => entry.slot === job.slot);
     const handOver = nextPet => {
       if (nextPet) job.slot = nextPet.slot;
+      job.intercept = false;
       job.seed_interest = null;
       job.phase = 'seek';
       job.since = time;
@@ -130,7 +133,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     const elapsed = time - job.since;
     let launched = false;
     const range = distance(pet, toy);
-    const incoming = !pet.is_duck && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
+    const incoming = pet.intercept == null && !pet.is_duck && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
     job.incomingSince = incoming ? job.incomingSince ?? time : null;
     const reacted = !incoming || time - job.incomingSince >= ballReactionDelay(pet.agility);
     const canPounce = () => aerial ? aerial.canStart(pet, range, facing(pet, toy), rollingSpeed) :
@@ -149,6 +152,14 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
         const nextPet = chaser(pets, toy, pet.slot);
         if (nextPet) handOver(nextPet);
         else finish(1);
+      } else if (pet.intercept && job.free_play) {
+        // Wind up before the ball arrives. Never stop or hit it until actual contact.
+        const lead = ballTravel(snapTime);
+        const future = {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead};
+        if (distance(pet, future) <= 52 * pet.scale && facing(pet, toy) < 0.85) {
+          setPhase('swat');
+          job.intercept = true;
+        }
       } else if (interestDriven && job.free_play && reacted && time >= (pounceReady.get(pet.slot) ?? 0) && canPounce()) {
         pounceReady.set(pet.slot, time + 4.5);
         job.pounceContact = false;
@@ -194,7 +205,14 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
         else job.tapsLeft = playLength(pet);
         setPhase('seek');
       }
-    } else if (job.phase === 'swat' && elapsed >= 0.32) {
+    } else if (job.phase === 'swat' && elapsed + 1e-9 >= (job.intercept ? snapTime : swatTime)) {
+      if (job.intercept) {
+        job.intercept = false;
+        if (range > 60 * pet.scale || facing(pet, toy) > 1.25) {
+          setPhase('recover');
+          return {job: {...job, elapsed: 0, struck: null}};
+        }
+      }
       launch(pet, partner);
       if (partner) {
         job.partner = pet.slot;
@@ -226,7 +244,9 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
       if ((!pet.moving && facing(pet, toy) < 0.4) || elapsed > 0.8) setPhase('swat');
     }
     const strike = lastStrike && time - lastStrike.time < 0.44 ? lastStrike : null;
-    return job ? {job: {...job, elapsed: time - job.since,
+    // Keep the existing swat pose and wire format, including for secondary windows.
+    const poseTime = job && (time - job.since) * (job.intercept ? swatTime / snapTime : 1);
+    return job ? {job: {...job, elapsed: poseTime,
       struck: strike?.slot ?? null, strike_elapsed: strike ? time - strike.time : 0}, launched} : {};
   }
 
@@ -283,7 +303,7 @@ export function yarnPlayPose(animal, pose, job, strike) {
   if (strike !== null) {
     const progress = strike / 0.44;
     const phase = mix(0.42, 1, progress);
-    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : 'peck', phase, pose.root.yaw),
+    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : animal.tap, phase, pose.root.yaw),
       1 - smoothstep(0.45, 1, progress));
   }
   if (!job) return pose;
@@ -296,13 +316,13 @@ export function yarnPlayPose(animal, pose, job, strike) {
   if (phase === 'lift' || phase === 'drop') {
     const progress = elapsed / (phase === 'lift' ? 0.8 : 0.64);
     const dip = smoothstep(0, 0.42, progress) * (1 - smoothstep(0.62, 1, progress));
-    const pickup = animal.sample(animal.species === '猫' ? 'eat' : 'peck', animal.species === '猫' ? 0.5 : 0.48, pose.root.yaw);
+    const pickup = animal.sample(animal.species === '猫' ? 'eat' : animal.tap, animal.species === '猫' ? 0.5 : 0.48, pose.root.yaw);
     if (pickup.mouth) pickup.mouth.open = phase === 'lift' && progress < 0.48 ? 0.13 : 0.03;
     return animal.pose.lerp(pose, pickup, dip);
   }
   if (phase === 'swat') {
-    const progress = Math.min(0.42, elapsed * 0.42 / 0.32);
-    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : 'peck', progress, pose.root.yaw),
+    const progress = Math.min(0.42, elapsed * 0.42 / swatTime);
+    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : animal.tap, progress, pose.root.yaw),
       smoothstep(0, 0.18, elapsed));
   }
   if (phase === 'carry') {
@@ -317,9 +337,9 @@ export const carriedBallScale = 0.39;
 export function yarnInMouth(animal, pose) {
   const rig = animal.solve(pose);
   const cat = animal.species === '猫';
-  const head = cat ? rig.head : rig.joints.bill;
+  const head = cat ? rig.head : rig.joints.mouth ?? rig.joints.bill;
   const axes = cat ? rig.faceAxes : rig.axes.head;
-  const forward = cat ? 20.0 * rig.headSize : 7.2;
+  const forward = cat ? 20.0 * rig.headSize : rig.joints.mouth ? 1.5 : 7.2;
   const down = cat ? 4.6 * rig.headSize : 1.7;
   // The lips hold the top edge. The ball hangs below the bite in screen space.
   const biteX = head.x + axes.nose.x * forward - axes.up.x * down;

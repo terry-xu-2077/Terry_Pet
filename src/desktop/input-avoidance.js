@@ -54,3 +54,13 @@ export function routeAroundInput(from, to, zone, bounds, gap) {
   exits.sort((a, b) => cost(a) - cost(b));
   return exits[0] ?? null;
 }
+
+// Pick a resting place once the owner moves away. Small caret movements need no new path.
+export function companionTarget(actor, focus, zone, scale, bounds) {
+  const distance = Math.hypot(actor.x - focus.x, actor.y - focus.y);
+  if (distance <= 320 * scale && !coversInput(actor, zone)) return null;
+  const gap = 165 * scale;
+  const target = bounds(focus.x + (actor.x < focus.x ? -gap : gap), focus.y + gap);
+  if (!coversInput(target, zone)) return target;
+  return routeAroundInput(target, null, zone, bounds, 26 * scale);
+}

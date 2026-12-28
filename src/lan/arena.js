@@ -594,7 +594,7 @@ export function drawSoundwaves(ctx, waves, nowSec, scale) {
     const p = age / 0.95;
     ctx.save();
     ctx.globalAlpha = (1 - p) * 0.75;
-    ctx.strokeStyle = w.kind === 'quack' ? '#f2b84b' : '#ee866a';
+    ctx.strokeStyle = w.kind === 'croak' ? '#96bd4e' : w.kind === 'quack' ? '#f2b84b' : '#ee866a';
     ctx.lineWidth = (3.2 - p * 1.8) * max(0.7, scale);
     for (let ring = 0; ring < 2; ring++) {
       const rp = clamp(p - ring * 0.16, 0, 1);

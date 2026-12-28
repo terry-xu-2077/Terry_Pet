@@ -15,6 +15,21 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator('#actions button').count(), 8);
 
+  await page.click('#dressBtn');
+  const greenPixels = () => page.locator('#outfitPreview').evaluate(canvas => {
+    const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let green = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] < 100 && data[i + 1] > 160 && data[i + 2] < 100) green++;
+    }
+    return green;
+  });
+  const before = await greenPixels();
+  await page.locator('#wardrobe .coat-controls input').first().fill('#00ff00');
+  assert.ok((await greenPixels()) > before + 500);
+  await page.locator('#wardrobe .coat-controls button').last().click();
+  assert.equal(await greenPixels(), before);
+  await page.click('#dressClose');
   await page.click('#studioBtn');
   await page.click('#stPlay');
   await page.click('[data-clip="lieDown"]');
@@ -32,7 +47,7 @@ try {
     await page.click('[data-animal="' + id + '"]');
     assert.equal(await page.evaluate(() => window.TerryPet.animal.id), id);
   }
-  assert.equal(await page.locator('#animalList button').count(), 11);
+  assert.equal(await page.locator('#animalList button').count(), 12);
   for (const name of ['british', 'ginger', 'ragdoll', 'silver', 'tuxedo', 'golden', 'lihua']) {
     await choose(name);
     assert.equal(await page.textContent('#frameInfo'), '2 / 16');
@@ -43,6 +58,11 @@ try {
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'fly');
   await page.click('#stNext');
   assert.equal(await page.textContent('#frameInfo'), '2 / 48');
+  await choose('frog');
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
+  assert.equal(await page.locator('#clipList button').count(), 14);
+  await page.click('[data-clip="croak"]');
+  await page.click('[data-clip="pounce"]');
   await choose('tuxedo');
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
   await choose('duckling');
@@ -78,9 +98,18 @@ try {
         }
       }
     }
+    const frog = animals.find(a => a.id === 'frog');
+    ctx.clearRect(0, 0, 300, 300);
+    frog.draw(ctx, 150, 190, 3, frog.sample('idle', 0, 0), false);
+    const pixels = ctx.getImageData(0, 0, 300, 300).data;
+    function top(x) {
+      for (let y = 0; y < 190; y++) if (pixels[(y * 300 + x) * 4 + 3] > 200) return y;
+      throw Error('Missing frog silhouette');
+    }
+    if (top(150) - Math.max(top(105), top(195)) < 6) throw Error('Frog needs two raised brows in front view');
     return draws;
   });
-  assert.equal(result, 1904);
+  assert.equal(result, 2016);
   await page.click('#studioBtn');
   assert.equal(await page.locator('#actions button').count(), 10);
   await page.click('[data-mode="run"]');
@@ -102,8 +131,22 @@ try {
   await page.mouse.down();
   await page.mouse.move(field.x + x - 120, field.y + y + 40, {steps: 4});
   await page.mouse.up();
-  assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'tennis');
+  // A throw now wakes the shared decision loop instead of forcing legacy tennis mode.
+  assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'follow');
+  await page.waitForFunction(() => TerryPet.validation.decision.interest > 0);
   assert.deepEqual(requests, [url]);
+  const direct = await page.evaluate(() => {
+    document.querySelector('[data-scenario="ball"]').click();
+    const step = document.getElementById('stepScenario');
+    for (let i = 0; i < 12; i++) step.click();
+    const preparing = TerryPet.validation.decision;
+    for (let i = 0; i < 10; i++) step.click();
+    return {preparing, after:TerryPet.validation};
+  });
+  assert.equal(direct.preparing.intent, 'intercept');
+  assert.equal(direct.preparing.phase, 'swat');
+  assert.equal(direct.after.decision.phase, 'recover');
+  assert.ok(direct.after.events.some(event => event.message === '球被拍动'));
   // Reproduce an incoming ball and a scripted passing companion without the arena.
   await page.click('[data-scenario="mixed"]');
   await page.locator('#ballRoute').selectOption('rear');
@@ -127,8 +170,15 @@ try {
     input.value = value;
     input.dispatchEvent(new Event('input', {bubbles:true}));
   }, points);
+  const labPicker = page.locator('#labTraits select');
+  await labPicker.selectOption('ENFP');
+  const allocated = await page.evaluate(() => TerryPet.validation.pet.attributes);
+  assert.equal(allocated.agility, mixed.pet.attributes.agility);
+  assert.equal(allocated.endurance, mixed.pet.attributes.endurance);
+  assert.equal(Object.values(allocated).reduce((sum, n) => sum + n) - allocated.agility - allocated.endurance, 42);
+  assert.equal(await page.locator('#labTraits .type-picker span').textContent(), 'MBTI · ENFP');
   await setPoints('话痨', 1);
-  await setPoints('好奇心', 6);
+  await setPoints('好奇', 6);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#saveSnapshot')]);
   const exported = JSON.parse(await readFile(await download.path(), 'utf8'));
   assert.equal(exported.scenario, 'mixed');
@@ -150,6 +200,19 @@ try {
   page.on('websocket', ws => sockets.push(ws.url()));
   await page.click('#openArena');
   const arena = page.frameLocator('#soloArena');
+  await arena.locator('#sliderCuriosity').waitFor();
+  await arena.locator('.breed-tile[data-id="frog"]').click();
+  await arena.locator('[data-choice="cap"]').click();
+  await arena.locator('[data-choice="glasses"]').click();
+  assert.equal(await arena.locator('[data-choice="glasses"]').getAttribute('aria-pressed'), 'true');
+  assert.ok(await arena.locator('.sliders-list').evaluate(list => list.scrollHeight <= list.clientHeight + 1));
+  assert.deepEqual(await arena.locator('.trait-card .slider-meta span').allTextContents(),
+    ['话痨', '贪玩', '爱睡', '兴趣', '好奇']);
+  await arena.getByRole('combobox', {name:'MBTI 性格预设'}).selectOption('INTP');
+  assert.equal(await arena.locator('#valCuriosity').textContent(), '100%');
+  assert.equal(await arena.locator('#valTalkative').textContent(), '30%');
+  await arena.locator('#sliderCuriosity').fill('85');
+  assert.equal(await arena.locator('#valCuriosity').textContent(), '85%');
   await arena.locator('#inputPetName').fill('布丁');
   await arena.locator('#submitProfileBtn').click();
   assert.equal(await arena.locator('#statusBadge').textContent(), '离线单人');

@@ -1,3 +1,4 @@
+import {createBrain} from '../behavior/brain.js';
 import {clinginess} from '../engine/clingy.js';
 import {animals} from '../animals/catalog.js';
 import {readOutfit} from '../accessories/catalog.js';
@@ -20,12 +21,13 @@ import {createYarnCue, createYarnInterest, visibleYarnCue} from './yarn-interest
 import {carriedBallScale, yarnNoticeRadius, yarnCarryWeight, yarnChaseGuide, yarnInMouth, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
 import {desktopTypingPose, drawDesktopKeyboard, typingTailSide, wagDesktopTail, withinDesktopTypingRange} from './typing.js';
 import {createScreenToy} from './screen-toy.js';
-import {coversInput, crossesInput, desktopInputZone, routeAroundInput} from './input-avoidance.js';
+import {companionTarget, coversInput, crossesInput, desktopInputZone, routeAroundInput} from './input-avoidance.js';
 import {sfx} from '../lan/sfx.js';
 
-// One simulated pet. Every pet (and the shared yarn ball owned by slot 0) lives in the same page and
-// is drawn by the overlay host (overlay.js) into one shared canvas.
+// Both desktop hosts run the same simulation. Slot zero coordinates the shared ball.
 export function createPet(host, slot) {
+  let brain = createBrain();
+  let pauseUntil = 0, lastInput;
   const primary = slot === 0;
   const screenToy = createScreenToy((command, args) => command === 'paint_screen_prop' ?
     host.paintCircle(slot, args.visual) : host.scanCircle(args.request), text => host.status(text, slot));
@@ -65,7 +67,7 @@ export function createPet(host, slot) {
   let inspection;
   let yarnOffset = null;
   let yarnThrown = false;
-  let previousYarn;
+  let previousYarn, lastContact;
   let playJob;
   let playAvailable = false;
   let wantsYarn = false;
@@ -81,7 +83,6 @@ export function createPet(host, slot) {
   let typingPrep = 0;
   let typingDuration = 0;
   let typingSide;
-  let textInput;
   let inputZone;
   let quickWagAt = -10;
   let mouseTapUntil = 0;
@@ -101,8 +102,7 @@ export function createPet(host, slot) {
   let wasPurring = false;
 
   function playVoice() {
-    if (animal.species === '猫') sfx.playMeow(0.64);
-    else sfx.playQuack(0.63);
+    sfx.playCall(animal.call, 0.63);
   }
 
   function loadSlot() {
@@ -110,6 +110,10 @@ export function createPet(host, slot) {
     const id = roster.enabled[slot];
     if (!id) return;
     if (profileId !== id) {
+      brain = createBrain(host.memoryFor?.(id));
+      typing = false;
+      typingBlend = typingPrep = pauseUntil = 0;
+      lastInput = undefined;
       yarnInterest = createYarnInterest();
       wakeRecoveryPending = false;
       wasVocal = false;
@@ -120,6 +124,7 @@ export function createPet(host, slot) {
     }
     drawScale = 1.18 * roster.size / 100;
     applyProfile(readDesktopProfile(id));
+    if (primary) host.syncCount?.(roster.enabled.length);
   }
 
   function applyProfile(profile) {
@@ -278,7 +283,6 @@ export function createPet(host, slot) {
     if (actor.mode === 'fly' || actor.clip === 'fly') return;
     const arrived = wanderTarget && Math.hypot(wanderTarget.x - actor.x, wanderTarget.y - actor.y) <= 28 * world.scale;
     const next = routine.advance(dt, {
-      nearCursor: Math.hypot(raw.x - actor.x, raw.y - actor.y) <= 88 * world.scale,
       arrived,
       performing: actions.playing || Boolean(inspection)
     });
@@ -327,7 +331,10 @@ export function createPet(host, slot) {
     }
     world.pointer = null;
     if (activity === 'mouse') {
-      world.pointer = followTarget(display, cursorDisplay, workPoint(cursorDisplay, raw.x, raw.y));
+      const target = clinginess(world.petPersonality) >= 0.7 ?
+        companionTarget(actor, raw, null, cursorDisplay.scale, (x,y) => workPoint(cursorDisplay, x, y)) :
+        workPoint(cursorDisplay, raw.x, raw.y);
+      world.pointer = target && followTarget(display, cursorDisplay, target);
     } else if (activity === 'wander') {
       world.pointer = wanderTarget;
       world.directMove = true;
@@ -353,10 +360,16 @@ export function createPet(host, slot) {
       raw.speed *= Math.exp(-9 * dt);
     }
     const scale = drawScale * display.scale;
-    const input = frame.typing_active ? textInput : null;
+    // Native cadence reports a live rate for 950 ms after a key. Keep the seat for 4 s total.
+    if (frame.typing_rate > 0) pauseUntil = world.simTime + 3.05;
+    const resuming = world.simTime < pauseUntil;
+    const input = frame.typing_active || resuming ? lastInput : null;
     const caret = input?.caret;
     inputZone = desktopInputZone(input, scale);
     const inputCovered = coversInput(actor, inputZone);
+    const typingTarget = caret ?? raw;
+    const typingDisplay = nearestDisplay(typingTarget.x, typingTarget.y);
+    const inRange = withinDesktopTypingRange(actor, typingTarget, typingDisplay.scale);
     const previousClip = actor.clip;
     const click = frame.mouse_click?.serial !== lastClickSerial ? frame.mouse_click : null;
     lastClickSerial = frame.mouse_click?.serial;
@@ -406,11 +419,12 @@ export function createPet(host, slot) {
     const yarnNearby = Math.hypot(toy.x - actor.x, toy.y - actor.y) <= yarnNoticeRadius(drive) * keenness * world.scale;
     const cue = primary ? yarnCue.read(world.simTime) : sharedYarn?.cue;
     const playingYarn = playJob?.free_play && playJob.slot === slot;
+    const visibleCue = !yarnHeld && !napping && !inputCovered && grabId === null && actor.lift <= 0 ?
+      visibleYarnCue(cue, actor, toy, world.scale, yarnNearby, slot) : null;
     const interest = yarnInterest.advance(dt, yarnNearby && !yarnHeld ? speed : 0, threshold, drive, {
       decay: world.petPersonality.ballDecay,
       playful: world.petPersonality.playful,
-      cue: !yarnHeld && !napping && !inputCovered && grabId === null &&
-        actor.lift <= 0 ? visibleYarnCue(cue, actor, toy, world.scale, yarnNearby, slot) : null,
+      cue: visibleCue,
       playing: Boolean(playJob?.free_play && playJob.has_struck && (playingYarn || keepsYarn)),
       seed: playingYarn && playJob.seed_interest === slot,
       approaching: playingYarn && playJob.phase === 'seek',
@@ -418,7 +432,24 @@ export function createPet(host, slot) {
         grabId === null && actor.lift <= 0 && activity !== 'mouse'
     });
     actor.ballInterest = yarnInterest.value;
-    keepsYarn = interest.engaged && !yarnHeld;
+    const ownJob = playJob?.slot === slot ? playJob : null;
+    const locked = ownJob && (ownJob.phase !== 'seek' || !ownJob.free_play);
+    if (!primary && cue?.striker === slot && cue.id !== lastContact) {
+      lastContact = cue.id;
+      brain.feedback('contact');
+    }
+    const choice = brain.decide({
+      time:world.simTime, actor, toy, scale, traits:world.petPersonality, bounds:world.bounds,
+      nearby:yarnNearby && !yarnHeld && !carrying, engaged:interest.engaged, cue:visibleCue?.id,
+      blocked:napping || grabId !== null || actor.lift > 0 || pendingDizzy || actor.mode === 'fly' ||
+        actions.playing || screenToyBusy || encounter.active,
+      committed:locked, working:frame.typing_active || resuming, nearOwner:inRange,
+      cling:clinginess(world.petPersonality)
+    });
+    const accompany = choice.intent === 'accompany' && !locked;
+    const reacting = !locked && (choice.intent === 'watch' || choice.intent === 'evade');
+    const chase = choice.intent === 'chase' || choice.intent === 'intercept';
+    keepsYarn = interest.engaged && !yarnHeld && (chase || Boolean(locked));
     wantsYarn = keepsYarn && yarnNearby;
     playAvailable = !inputCovered && !napping && !yarnHeld && !typing && grabId === null && actor.lift <= 0 &&
       actor.mode !== 'fly' && !actions.playing && !encounter.active && !pendingDizzy && !screenToyBusy &&
@@ -427,7 +458,7 @@ export function createPet(host, slot) {
       const self = {slot, x:actor.x, y:actor.y, yaw:actor.yaw, scale:world.scale, moving:actor.speed > 10 * world.scale,
         airborne:actor.lift > 0 || grabId !== null, play_available:playAvailable,
         is_duck:animal.species === '鸭', running:actor.clip === 'run' && actor.speed > 95 * world.scale,
-        aerial_clear: !crossesInput(actor, toy, inputZone),
+        aerial_clear: !crossesInput(actor, toy, inputZone), intercept: brain.state.intent === 'intercept',
         ball_drive:drive, agility:world.petPersonality.agility, ball_interest:yarnInterest.value, want_yarn:wantsYarn, keeps_yarn:keepsYarn};
       const pets = [self, ...frame.peers];
       const invited = !playJob && !yarnHeld &&
@@ -446,6 +477,7 @@ export function createPet(host, slot) {
       if (result.launched) {
         yarnThrown = true;
         const striker = result.job.struck ?? result.job.slot;
+        if (striker === slot) brain.feedback('contact');
         yarnCue.emit(world.simTime, Math.hypot(toy.vx, toy.vy) / yarnDisplay.scale, striker);
       }
     }
@@ -455,16 +487,17 @@ export function createPet(host, slot) {
     const joiningYarn = !activePlay && playAvailable && wantsYarn &&
       ((!playJob && speed > 14) || playJob?.free_play);
     const pouncing = ownPlay?.phase === 'pounce' && !crossesInput(actor, toy, inputZone);
-    world.pursuit = (ownPlay?.phase === 'seek' || joiningYarn) ? desktopYarnPursuit(yarnInterest.value) : undefined;
+    world.pursuit = (ownPlay?.phase === 'seek' || joiningYarn) ? desktopYarnPursuit(yarnInterest.value) :
+      choice.intent === 'evade' ? 1 : undefined;
     const screenPlay = screenToy.advance(dt, actor, {
-      allow: !inputCovered && !activePlay && !joiningYarn && !yarnHeld && !actor.autoPlay && !napping && !typing && !typingPrep &&
+      allow: !accompany && !reacting && !inputCovered && !activePlay && !joiningYarn && !yarnHeld && !actor.autoPlay && !napping && !typing && !typingPrep &&
         !encounter.active && grabId === null && actor.lift <= 0 && !actions.playing && actor.mode !== 'fly',
       automatic: activity === 'rest' && isDesktopIdle(actor) && raw.speed < 32,
       active: frame.visible && !frame.paused, time: world.simTime, scale: world.scale,
       duck: animal.species === '鸭', screen: display
     });
     screenToyBusy = Boolean(screenPlay.active);
-    const ballBusy = yarnHeld || wantsYarn || activePlay || joiningYarn || screenToyBusy || screenToy.interest > 0;
+    const ballBusy = activePlay || joiningYarn || screenToyBusy || reacting;
     const duckEnjoying = duckPetting.advance(dt, actor, raw, world.scale, animal.species === '鸭' &&
       !inputCovered && !napping && !typing && !ballBusy && grabId === null && actor.lift <= 0 && !encounter.active &&
       !actor.autoPlay && ['idle','sit','walk','wag','flap','dance','march','spin','quack'].includes(actor.clip));
@@ -478,18 +511,16 @@ export function createPet(host, slot) {
       wanderTarget = null;
     }
     duckWasEnjoying = duckEnjoying;
-    const typingTarget = caret ?? raw;
-    const typingRangeScale = nearestDisplay(typingTarget.x, typingTarget.y).scale;
-    const canType = () => keyboardRate > 0 && withinDesktopTypingRange(actor, typingTarget, typingRangeScale) &&
-      grabId === null && actor.lift <= 0 &&
-      !inputCovered && !napping && !ballBusy && activity === 'rest' && !actions.playing && !pendingDizzy && !encounter.active && !duckEnjoying;
+    const canType = () => (keyboardRate > 0 || (typing && resuming)) && inRange &&
+      grabId === null && actor.lift <= 0 && !inputCovered && !napping && !ballBusy &&
+      (accompany || activity === 'rest') && !actions.playing && !pendingDizzy && !encounter.active && !duckEnjoying;
     if (!canType()) typingPrep = 0;
     if (typing && !canType()) {
       typing = false;
       if (grabId === null) behavior.selectMode('follow');
     }
     const socialInterrupted = grabId !== null || actor.lift > 0 || yarnHeld || Boolean(playJob) || joiningYarn || screenToyBusy ||
-      inputCovered || actor.autoPlay || pendingDizzy || duckEnjoying || napping || typingPrep > 0;
+      inputCovered || accompany || reacting || actor.autoPlay || pendingDizzy || duckEnjoying || napping || typingPrep > 0;
     socialAvailable = !socialInterrupted && !typing && !actions.playing &&
       (activity === 'rest' || activity === 'wander') && (actor.mode === 'follow' || actor.mode === 'sit') &&
       ['idle','sit','walk','jog','run'].includes(actor.clip);
@@ -497,7 +528,7 @@ export function createPet(host, slot) {
       available: socialAvailable, interrupt: socialInterrupted, ready: isDesktopIdle(actor),
       scale: world.scale, curiosity, preferCat: animal.species === '鸭'
     });
-    const canTap = activity === 'mouse' && !inputCovered && !napping && !typing && !activePlay &&
+    const canTap = !accompany && !reacting && activity === 'mouse' && !inputCovered && !napping && !typing && !activePlay &&
       !joiningYarn && !screenToyBusy && !yarnHeld && !encounter.active && grabId === null &&
       actor.lift <= 0 && actor.mode !== 'fly' && !pendingDizzy;
     if (mouseTapUntil && (!canTap || world.simTime >= mouseTapUntil)) {
@@ -507,7 +538,7 @@ export function createPet(host, slot) {
     if (canTap && click && !mouseTapUntil && !inPetGrabArea(click.x, click.y, grabArea())) {
       const turn = wrapAngle(Math.atan2(click.x - actor.x, click.y - actor.y) - actor.yaw);
       facePoint(click, 0.12, 8);
-      const clip = animal.species === '猫' ? (turn < 0 ? 'pawRight' : 'pawLeft') : 'peck';
+      const clip = animal.species === '猫' ? (turn < 0 ? 'pawRight' : 'pawLeft') : animal.tap;
       if (behavior.playAction) behavior.playAction(clip);
       else behavior.selectMode(clip);
       mouseTapUntil = world.simTime + animal.clips[clip].duration;
@@ -521,6 +552,14 @@ export function createPet(host, slot) {
       actor.turnRate = 0;
     } else if (inputCovered) {
       world.pointer = null;
+    } else if ((accompany || reacting) && !activePlay && !duckEnjoying) {
+      if (!typing && (actor.mode !== 'follow' || actor.autoPlay || actor.returning)) behavior.selectMode('follow');
+      inspection = null;
+      const target = accompany ? companionTarget(actor, typingTarget, inputZone, typingDisplay.scale,
+        (x, y) => workPoint(typingDisplay, x, y)) : choice.target;
+      world.pointer = typing ? null : target && (accompany ? followTarget(display, typingDisplay, target) : target);
+      world.directMove = Boolean(world.pointer);
+      if (!world.pointer && !typing) facePoint(accompany ? typingTarget : toy, dt, 5.2);
     } else if (activePlay) {
       if (actor.mode !== 'follow' || actor.autoPlay || actor.returning) behavior.selectMode('follow');
       const cursor = workPoint(cursorDisplay, x, y);
@@ -550,7 +589,7 @@ export function createPet(host, slot) {
         actor.yaw = wrapAngle(actor.yaw + clamp(wrapAngle(bearing - actor.yaw), -dt * 4.5, dt * 4.5));
       }
       if (encounter.greet) {
-        const greeting = animal.species === '猫' ? 'meow' : 'quack';
+        const greeting = animal.call;
         if (behavior.playAction) behavior.playAction(greeting);
         else behavior.selectMode(greeting);
       }
@@ -577,7 +616,7 @@ export function createPet(host, slot) {
     }
     if (typing || typingPrep > 0) facePoint(typingTarget, dt, typing ? 1.65 : 3.8);
     const mouseSpeed = raw.speed;
-    world.suppressBallDodge = activePlay || joiningYarn || typing || typingPrep > 0 || napping;
+    world.suppressBallDodge = true;
     if (napping || activePlay || screenToyBusy || typing || typingPrep > 0) raw.speed = 0;
     behavior.update(dt);
     if (pouncing) moveDesktopYarnAerial(animal, ownPlay, actor, toy, scale, dt, world.bounds);
@@ -612,8 +651,9 @@ export function createPet(host, slot) {
       }
     }
     const idle = activity === 'rest' && !actions.playing && isDesktopIdle(actor);
-    if (!typing && !idle) typingPrep = 0;
-    if (!typing && idle && canType()) typingPrep += dt;
+    const ready = idle || (accompany && !world.pointer && isDesktopIdle(actor));
+    if (!typing && !ready) typingPrep = 0;
+    if (!typing && ready && canType()) typingPrep += dt;
     if (!typing && typingPrep >= 0.48) {
       if (typingBlend === 0) typingBeat = 0;
       behavior.selectMode('sit');
@@ -626,11 +666,12 @@ export function createPet(host, slot) {
     }
     if (typing) {
       typingDuration += dt;
-      typingBeat += dt * keyboardRate * smoothstep(0.04, 0.52, typingDuration);
+      if (keyboardRate > 0) typingBeat += dt * keyboardRate * smoothstep(0.04, 0.52, typingDuration);
+      else typingBeat = mix(typingBeat, Math.ceil(typingBeat), follow(16, dt));
     }
-    typingBlend = napping || grabId !== null || actor.lift > 0 || ballBusy || activity !== 'rest' || encounter.active || duckEnjoying ? 0 :
+    typingBlend = napping || grabId !== null || actor.lift > 0 || ballBusy || (!accompany && activity !== 'rest') || encounter.active || duckEnjoying ? 0 :
       clamp(typingBlend + dt * (typing ? 3.6 : -5));
-    const canObserve = idle && !typing && !encounter.active && !screenToyBusy && !duckEnjoying &&
+    const canObserve = idle && !accompany && !reacting && !typing && !encounter.active && !screenToyBusy && !duckEnjoying &&
       !activePlay && !joiningYarn;
     const gaze = observation.advance(dt, actor, canObserve ? {
       cursor: raw, peers: frame.peers, yarn: primary || sharedYarn ? {x: toy.x, y: toy.y, speed} : null,
@@ -660,7 +701,7 @@ export function createPet(host, slot) {
     if (duckEnjoying) duckPetting.apply(pose, world.simTime);
     const cat = animal.species === '猫';
     const vocal = cat ? actor.meowTime >= 0 || actor.clip === 'meow' :
-      actor.quackTime >= 0 || actor.clip === 'quack' || (pose.fx?.quack ?? 0) > 0.18;
+      actor.quackTime >= 0 || actor.clip === animal.call || (pose.fx?.quack ?? 0) > 0.18;
     const purring = cat && (actor.clip === 'pet' || actor.clip === 'purr360');
     if (vocal && !wasVocal) playVoice();
     if (purring && !wasPurring) sfx.playPurr(0.48);
@@ -755,7 +796,8 @@ export function createPet(host, slot) {
 
   function receiveForeground(next) {
     foregroundBounds = next.foreground_bounds;
-    textInput = next.text_input;
+    if (next.typing_active) lastInput = next.text_input;
+    else if (world.simTime >= pauseUntil) lastInput = undefined;
   }
 
   function petPoint() {
@@ -765,8 +807,8 @@ export function createPet(host, slot) {
       airborne: actor.lift > 0 || grabId !== null || actor.clip === 'fly',
       available: socialAvailable && !typing, greeting_to: encounter.greetingTo ?? null,
       approaching: encounter.approaching ?? null, play_available: playAvailable, yaw: actor.yaw,
-      is_duck: animal.species === '鸭', running: actor.clip === 'run' && actor.speed > 95 * world.scale,
-      aerial_clear: !crossesInput(actor, toy, inputZone),
+      is_duck: animal.species === '鸭', running: !actor.runTired && actor.clip === 'run' && actor.speed > 95 * world.scale,
+      aerial_clear: !crossesInput(actor, toy, inputZone), intercept: brain.state.intent === 'intercept',
       ball_drive: world.petPersonality.ballDrive, agility: world.petPersonality.agility, ball_interest: yarnInterest.value, want_yarn: wantsYarn, keeps_yarn: keepsYarn
     };
   }
@@ -855,6 +897,7 @@ export function createPet(host, slot) {
   return {
     slot, primary, screenToy, init, update, canRender, render, renderInterval, region, areas, petPoint, wantsForeground, receiveForeground,
     pointerDown, contextAt, releaseGrab, onStorage, playVoice, yarnMotion, yarnIsCarried, yarnHitArea, handleYarnEvent,
-    get actor() { return actor; }
+    get decision() { return brain.state; }, get typing() { return typing; },
+    nearestDisplay, get grabId() { return grabId; }, get actor() { return actor; }
   };
 }

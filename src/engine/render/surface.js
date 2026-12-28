@@ -88,14 +88,15 @@ export function clearSurface(s) {
   s.xMin = w; s.yMin = h; s.xMax = 0; s.yMax = 0;
 }
 
-function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion) {
+function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion, clip) {
   if (s.gpu) {
     const idx = s.count * 12;
     if (idx + 12 > s.prims.length) return;
     const p = s.prims;
     p[idx] = center.x; p[idx + 1] = center.y; p[idx + 2] = center.z; p[idx + 3] = r;
     p[idx + 4] = xx; p[idx + 5] = yy; p[idx + 6] = xy; p[idx + 7] = zx;
-    p[idx + 8] = zy; p[idx + 9] = zz; p[idx + 10] = part; p[idx + 11] = 0;
+    p[idx + 8] = zy; p[idx + 9] = zz; p[idx + 10] = part; p[idx + 11] = clip ? 1 : 0;
+    if (clip) s.clipPlane = clip;
     s.count++;
     const mx = center.x + MODEL_X0, my = center.y + MODEL_Y0;
     if (mx - r < s.xMin) s.xMin = mx - r;
@@ -151,6 +152,7 @@ function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion) {
         if (old !== 0 && zBase + rZ <= depth[idx]) continue;
         const z = zBase + sqrt(inside * zz);
         if (old !== 0 && z <= depth[idx]) continue;
+        if (clip && clip.x * (center.x + dx) + clip.y * (center.y + dy) + clip.z * z < clip.min) continue;
         parts[idx] = part;
         depth[idx] = z;
       }
@@ -212,7 +214,7 @@ export function addBall(s, center, r, part, fusion = null) {
   rasterSpan(s, center, r, part, 1 / k, 1 / k, 0, 0, 0, k, fusion);
 }
 
-export function addOval(s, center, axes, a, b, c, part, fusion = null) {
+export function addOval(s, center, axes, a, b, c, part, fusion = null, clip = null) {
   const ia = 1 / a, ib = 1 / b, ic = 1 / c;
   const ux = axes.side.x * ia, uy = axes.side.y * ia, uz = axes.side.z * ia;
   const vx = axes.up.x   * ib, vy = axes.up.y   * ib, vz = axes.up.z   * ib;
@@ -230,7 +232,7 @@ export function addOval(s, center, axes, a, b, c, part, fusion = null) {
     yy - yz * yz * izz,
     2 * (xy - xz * yz * izz),
     -xz * izz, -yz * izz, izz,
-    fusion
+    fusion, clip
   );
 }
 // Integral-image morphological corner rounding (rounds ear roots, cheeks & tucked paws at model scale)

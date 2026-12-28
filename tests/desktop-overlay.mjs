@@ -25,6 +25,11 @@ try {
       dispatchEvent(new StorageEvent('storage', {key}));
     };
     window.qaRoster(5);
+    if (location.pathname === '/index.html') {
+      localStorage.setItem('TerryPet.desktop.profile.v1', JSON.stringify({
+        animalId:'frog', username:'QA', petName:'团子', pointBudget:20, outfit:{head:'straw', neck:'bell', face:'glasses'}
+      }));
+    }
     const legacy = new URL(location.href).searchParams.get('renderer') === 'legacy';
     window.__TAURI__ = {event: {listen: async () => {}},
       webviewWindow: {getCurrentWebviewWindow: () => ({label: 'pet'})},
@@ -132,35 +137,171 @@ try {
     canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value > 200)),
   'The legacy pet canvas still contains the pet while its grab area is disabled');
 
+  await page.evaluate(() => localStorage.removeItem('TerryPet.desktop.profile.v1'));
   await page.setViewportSize({width: 1080, height: 740});
   await page.goto('http://terrypet.test/settings.html');
   await page.getByRole('heading', {name: '性格与能力'}).waitFor();
   const sliders = page.locator('.trait-card input[type=range]');
-  assert.equal(await sliders.count(), 7);
+  const names = ['话痨', '贪玩', '爱睡', '兴趣', '好奇', '粘人', '敏捷', '耐力'];
+  assert.deepEqual(await sliders.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), names);
   const balances = page.locator('#desktopTraitBalance');
   const initial = await sliders.evaluateAll(nodes => nodes.map(node => Number(node.value)));
+  assert.equal(initial.reduce((sum, value) => sum + value, 0), 20);
+  assert.equal(await balances.textContent(), '剩余 0 / 20 点');
   const setPoints = async (name, points) => {
     await page.getByRole('slider', {name}).evaluate((input, value) => {
       input.value = value;
       input.dispatchEvent(new Event('input', {bubbles: true}));
     }, points);
   };
-  for (const name of ['话痨程度', '活泼贪玩', '慵懒爱睡', '追球执着', '粘人度', '敏捷', '耐力']) {
+  const picker = page.getByRole('combobox', {name:'MBTI 性格预设'});
+  const label = page.locator('.type-picker span');
+  const values = () => sliders.evaluateAll(nodes => nodes.map(node => Number(node.value)));
+  assert.match(await label.textContent(), /MBTI ≈ [EI][NS][TF][JP]/);
+  const types = await picker.locator('option:not([hidden])').evaluateAll(options => options.map(option => option.value));
+  assert.equal(types.length, 16);
+  for (const type of types) {
+    await picker.selectOption(type);
+    assert.equal(await label.textContent(), 'MBTI · ' + type);
+    const template = await values();
+    assert.equal(template.reduce((sum, n) => sum + n, 0), 20);
+    assert.deepEqual(template.slice(-2), initial.slice(-2));
+  }
+  await picker.selectOption('ISFJ');
+  const companion = await values();
+  assert.ok(companion[5] >= 8);
+  await setPoints('粘人', companion[5] - 1);
+  assert.equal(await label.textContent(), 'MBTI ≈ ISFJ');
+  assert.equal(await balances.textContent(), '剩余 1 / 20 点');
+  await picker.selectOption('ISFJ');
+  assert.deepEqual(await values(), companion);
+  await picker.selectOption('ESTP');
+  const firstPet = await values();
+  const avatars = page.locator('.desktop-pet-avatar');
+  await avatars.nth(1).click();
+  await picker.selectOption('INFP');
+  await avatars.first().click();
+  assert.equal(await label.textContent(), 'MBTI · ESTP');
+  assert.deepEqual(await values(), firstPet);
+  await page.getByRole('button', {name: '恢复默认'}).click();
+  for (const name of names) {
     await setPoints(name, 10);
   }
   const capped = await sliders.evaluateAll(nodes => nodes.map(node => Number(node.value)));
-  assert.equal(capped.reduce((sum, points) => sum + points, 0), 40);
-  assert.equal(await balances.textContent(), '剩余 0 / 40 点');
+  assert.equal(capped.reduce((sum, points) => sum + points, 0), 20);
+  assert.equal(await balances.textContent(), '剩余 0 / 20 点');
   await page.getByRole('button', {name: '恢复默认'}).click();
   assert.deepEqual(await sliders.evaluateAll(nodes => nodes.map(node => Number(node.value))), initial);
-  await setPoints('话痨程度', 1);
-  await setPoints('粘人度', 7);
-  await setPoints('敏捷', 6);
-  await setPoints('耐力', 6);
+  for (const name of names) await setPoints(name, 1);
+  await setPoints('敏捷', 10);
+  await setPoints('耐力', 4);
+  assert.ok(await picker.isDisabled());
+  await setPoints('敏捷', 2);
+  await setPoints('耐力', 2);
+  assert.ok(await picker.isEnabled());
+  await setPoints('好奇', 3);
+  await setPoints('粘人', 10);
+  assert.equal((await values())[5], 9);
+  await setPoints('好奇', 2);
+  await setPoints('粘人', 10);
+  const editedType = await label.textContent();
   await page.getByRole('button', {name: '保存并返回'}).click();
   await page.waitForFunction(() => qa.saved);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')));
-  assert.deepEqual([saved.personality.clingy, saved.personality.agility, saved.personality.endurance], [0.7, 0.6, 0.6]);
+  assert.equal(saved.personality.curiosity, 0.2);
+  assert.equal(saved.pointBudget, 20);
+  await page.reload();
+  await page.getByRole('heading', {name:'性格与能力'}).waitFor();
+  assert.equal(await page.getByRole('slider', {name:'好奇'}).inputValue(), '2');
+  assert.equal(await label.textContent(), editedType);
+  await avatars.nth(1).click();
+  assert.equal(await label.textContent(), 'MBTI · INFP');
+  assert.deepEqual([saved.personality.clingy, saved.personality.agility, saved.personality.endurance], [1, 0.2, 0.2]);
+  // A pre-growth pet keeps its allocation until the user explicitly resets and saves.
+  await page.evaluate(() => {
+    const key = 'TerryPet.desktop.profile.v1';
+    const profile = JSON.parse(localStorage.getItem(key));
+    delete profile.pointBudget;
+    Object.assign(profile.personality, {talkative:0.6,playful:0.4,lazy:0.5,ballDrive:0.5,curiosity:0.5,
+      clingy:1,agility:0.4,endurance:0.6});
+    localStorage.setItem(key, JSON.stringify(profile));
+  });
+  await page.reload();
+  await page.getByRole('button', {name:'重置为20点'}).waitFor();
+  assert.deepEqual(await values(), [6,4,5,5,5,10,4,6]);
+  assert.equal(await balances.textContent(), '剩余 0 / 45 点');
+  await page.getByRole('button', {name:'重置为20点'}).click();
+  assert.deepEqual(await values(), initial);
+  await page.getByRole('button', {name:'保存并返回'}).click();
+  await page.waitForFunction(() => qa.saved);
+  await page.reload();
+  await page.getByRole('button', {name:'恢复默认'}).waitFor();
+  assert.equal(await balances.textContent(), '剩余 0 / 20 点');
+  // Random creation is a draft. Appearance edits never re-roll traits or other pets.
+  const coat = page.locator('.coat-controls');
+  const swatches = () => coat.locator('input').evaluateAll(inputs => inputs.map(input => input.value));
+  const original = await swatches();
+  await page.click('#addDesktopPet');
+  const created = await values();
+  const rolled = await swatches();
+  assert.equal(created.reduce((sum, n) => sum + n), 20);
+  await avatars.first().click();
+  assert.deepEqual(await swatches(), original);
+  await avatars.last().click();
+  assert.deepEqual(await values(), created);
+  assert.deepEqual(await swatches(), rolled);
+  await page.click('#randomizePetBtn');
+  const randomized = await values();
+  assert.equal(randomized.reduce((sum, n) => sum + n), 20);
+  await page.click('.breed-tile[data-id="frog"]');
+  await page.click('#clearOutfitBtn');
+  await page.click('[data-choice="straw"]');
+  await page.click('[data-choice="bell"]');
+  await page.click('[data-choice="glasses"]');
+  const frameColor = page.locator('[data-slot="face"] input').first();
+  await frameColor.fill('#315778');
+  assert.equal(await coat.locator('input').count(), 4);
+  assert.equal(await coat.locator('h3').textContent(), '肤色');
+  await coat.getByRole('button', {name:'随机肤色'}).click();
+  const frogColors = await swatches();
+  await avatars.first().click();
+  await avatars.last().click();
+  assert.deepEqual(await swatches(), frogColors);
+  assert.equal(await page.locator('[data-choice="straw"].active').count(), 1);
+  assert.equal(await page.locator('[data-choice="bell"].active').count(), 1);
+  assert.equal(await frameColor.inputValue(), '#315778');
+  await page.click('[data-choice="crown"]');
+  const jewel = page.locator('[data-slot="head"] input').nth(2);
+  await jewel.fill('#46accb');
+  for (const breed of ['duckling', 'ginger']) {
+    await page.click('.breed-tile[data-id="' + breed + '"]');
+    assert.equal(await page.locator('[data-choice="glasses"].active').count(), 1);
+    assert.equal(await page.locator('[data-choice="crown"].active').count(), 1);
+    assert.equal(await jewel.inputValue(), '#46accb');
+    assert.equal(await frameColor.inputValue(), '#315778');
+  }
+  await coat.locator('input').first().fill('#00ff00');
+  await coat.locator('input').nth(1).fill('#ff0000');
+  await page.click('#clearOutfitBtn');
+  assert.deepEqual((await swatches()).slice(0, 2), ['#00ff00', '#ff0000']);
+  assert.deepEqual(await values(), randomized);
+  await avatars.first().click();
+  assert.deepEqual(await swatches(), original);
+  await page.click('#submitProfileBtn');
+  await page.waitForFunction(() => qa.saved);
+  const newPet = await page.evaluate(() => {
+    const {id} = JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).pets.at(-1);
+    return JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1.' + id));
+  });
+  assert.equal(newPet.outfit.coat.id, 'ginger');
+  assert.deepEqual(newPet.outfit.coat.colors.slice(0, 2), ['#00ff00', '#ff0000']);
+  assert.equal(newPet.pointBudget, 20);
+  await page.reload();
+  await coat.getByRole('button', {name:'随机毛色'}).click();
+  assert.notDeepEqual(await swatches(), original);
+  assert.deepEqual(await values(), initial);
+  await coat.getByRole('button', {name:'还原毛色'}).click();
+  assert.deepEqual(await swatches(), original);
   assert.deepEqual(errors, []);
   console.log('Overlay smoke passed: five pets, negative coordinates at 150%, menu slot, grab, yarn, roster removal, textured screen toy, pause, quit, focused-input visibility in both modes, and trait allocation.');
 } finally {

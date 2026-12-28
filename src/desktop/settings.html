@@ -137,7 +137,10 @@
     .desktop-studio .slider-row { display: grid; gap: 1px; min-width: 0; }
     .desktop-studio .slider-meta { gap: 4px; }
     .desktop-studio .slider-row input { margin: 0; }
+    .desktop-studio .acc-slots-list { gap: 8px; }
+    .desktop-studio .acc-slot-section { gap: 4px; }
     .desktop-studio .swatches:not(:empty) { align-items: center; justify-content: space-between; flex-wrap: nowrap; }
+    .desktop-studio .coat-controls .swatches:not(:empty) { justify-content: flex-start; flex-wrap: wrap; }
     .desktop-studio .swatch-values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .desktop-studio .swatch-icon { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px;
       padding: 3px; border: 1px solid #e5c8ac; border-radius: 7px; background: #fff4e4; }
@@ -145,6 +148,18 @@
     .desktop-studio .swatch-icon img { width: 17px; height: 17px; opacity: 0.72; }
     .desktop-studio .swatch-reset.swatch-icon { margin-left: auto; }
 
+    @media (max-height: 670px) {
+      .desktop-studio .acc-option-btn { padding: 3px; gap: 1px; }
+      .desktop-studio .acc-option-btn svg, .desktop-studio .acc-option-btn canvas { height: 30px; }
+      .desktop-studio .coat-controls { padding: 3px 6px; gap: 4px 8px; }
+    }
+    @media (max-width: 950px) {
+      .desktop-studio .trait-card .card-ribbon { flex-wrap: wrap; flex-basis: auto; gap: 4px 8px; }
+      .desktop-studio .trait-card .card-ribbon h2 { font-size: 13px; }
+      .desktop-studio .trait-card .type-picker { padding: 4px 6px; font-size: 11px; }
+      .desktop-studio #desktopTraitBalance { font-size: 11px; }
+      .desktop-studio #resetTraitsBtn { padding-inline: 6px; }
+    }
     @media (max-width: 840px) {
       .desktop-studio { --studio-gutter: 12px; --studio-inset: 14px; }
       .desktop-pets { gap: 4px; }

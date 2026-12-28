@@ -1,6 +1,7 @@
+import {coatControls} from './coat-controls.js';
 import {el} from './dom.js';
 import {icon} from './accessory-icons.js';
-import {items, slots, itemId, labelFor, readOutfit} from '../accessories/catalog.js';
+import {items, slotFor, itemId, labelFor, readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 
 const key = pet => 'TerryPet.outfit.v1.' + pet.id;
@@ -21,9 +22,9 @@ export function createWardrobe(animals, current, refresh) {
     const pet = current(), canvas = el('outfitPreview');
     const c = canvas.getContext('2d');
     c.clearRect(0, 0, canvas.width, canvas.height);
-    const pose = pet.sample(pet.slots.includes('head') ? 'idle' : 'sit', 0, angle);
+    const pose = pet.sample(pet.species === '猫' ? 'sit' : 'idle', 0, angle);
     pet.draw(c, 200, 220, 2.68, pose, false, layerFor(pet));
-    el('undress').disabled = !layerFor(pet);
+    el('undress').disabled = !pet.slots.some(slot => outfits.get(pet)[slot]);
   }
 
   function sync(committed = true) {
@@ -97,14 +98,19 @@ export function createWardrobe(animals, current, refresh) {
 
   function fillPanel() {
     const pet = current(), outfit = outfits.get(pet);
-    list.replaceChildren();
+    list.replaceChildren(coatControls(pet, outfit, committed => {
+      const ears = list.querySelector('[data-slot="ears"]');
+      if (ears) drawOptions(ears, 'ears');
+      sync(committed);
+    }));
     for (const slot of pet.slots) {
-      const {label, options} = slots[slot];
+      const {label, options} = slotFor(pet, slot);
       const section = document.createElement('section');
       section.dataset.slot = slot;
       section.innerHTML = '<h3>' + label + '<button class="remove-piece">摘下</button></h3>' +
         '<div class="accessory-options"></div><div class="swatches"></div>';
       const optionsRow = section.querySelector('.accessory-options');
+      if (options.length === 4) optionsRow.classList.add('four-options');
       for (const choice of options) {
         const button = document.createElement('button');
         button.dataset.choice = choice;

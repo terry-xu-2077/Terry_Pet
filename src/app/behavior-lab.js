@@ -1,3 +1,4 @@
+import {createTypePicker} from './type-picker.js';
 import {animals} from '../animals/catalog.js';
 import {clamp, DEG, mix} from '../engine/math.js';
 import {createPlayground} from '../playground/scene.js';
@@ -17,15 +18,20 @@ const labels = {
   idle: '观察', follow: '跟随', walk: '走路', run: '奔跑', jog: '小跑',
   sit: '坐下', lieDown: '趴下', sleep: '睡觉', wake: '起床', fly: '飞行',
   paw: '拍爪', pawLeft: '左爪', pawRight: '右爪', pawBoth: '双爪',
-  pounce: '扑跃', roll: '翻滚', peck: '啄', meow: '喵叫', quack: '嘎嘎叫',
+  pounce: '扑跃', roll: '翻滚', tap: '拍地', tilt: '歪头', croak: '鼓腮', peck: '啄', meow: '喵叫', quack: '嘎嘎叫',
   loading: '活动', dance: '摇摆', stretch: '伸懒腰', wash: '洗脸', knead: '踩奶',
   flap: '拍翅', wag: '摆尾', march: '踏步', pet: '被抚摸'
 };
 
+const intents = {idle:'自由活动', watch:'看球', chase:'追球', intercept:'迎击', evade:'让开'};
+const reasons = {idle:'等待机会', watch:'观察球路', chase:'有兴趣继续玩', intercept:'来球在可及范围内',
+  evade:'避开来球路径', blocked:'当前动作优先', committed:'动作进行中', reacting:'察觉来球'};
+const phases = {pounce:'扑球', swat:'准备击球', recover:'收势', lift:'叼起', carry:'带回', drop:'放下', offer:'等待'};
+
 const budgetGroups = [
   {label: '性格', limit: 42, fields: [
-    ['talkative', '话痨'], ['playful', '贪玩'], ['lazy', '慵懒'], ['ballDrive', '追球执着'],
-    ['clingy', '粘人'], ['curiosity', '好奇心'], ['shyness', '胆小程度']
+    ['talkative', '话痨'], ['playful', '贪玩'], ['lazy', '爱睡'], ['ballDrive', '兴趣'],
+    ['clingy', '粘人'], ['curiosity', '好奇'], ['shyness', '胆小']
   ]},
   {label: '能力', limit: 14, fields: [['agility', '敏捷'], ['endurance', '耐力']]}
 ];
@@ -67,7 +73,6 @@ function setAttributes(scene, points) {
     idleMin: mix(2.2, 6.2, lazy),
     idleMax: mix(4.8, 10.5, lazy)
   };
-  scene.world.petPersonality = personality;
   scene.setPersonality(personality);
 }
 
@@ -93,10 +98,15 @@ function companionPose(scene, role, animal) {
 function launchBall(scene, route, speed) {
   const {world, actor} = scene;
   const {width, topY, bottomY, scale, toy} = world;
-  const ahead = Math.min(115 * scale, (bottomY - topY) * 0.30);
+  const direct = route === 'direct';
+  // Give the same reaction window on short and tall stages when space permits.
+  const ahead = Math.min(115 * scale, (bottomY - topY) * (direct ? 0.8 : 0.30));
+  if (direct && actor.y + ahead > bottomY) {
+    actor.y = bottomY - ahead;
+    scene.resize(width, world.height, scale, topY, bottomY);
+  }
   const behind = Math.min(110 * scale, (bottomY - topY) * 0.32);
   const sideways = Math.min(164 * scale, width * 0.28);
-  const direct = route === 'direct';
   const still = route === 'still';
   Object.assign(toy, {
     x: actor.x - (direct ? 0 : sideways),
@@ -105,10 +115,11 @@ function launchBall(scene, route, speed) {
     vy: direct ? -speed * scale : 0,
     spin: 0
   });
+  if (!still) scene.noticeBall();
 }
 
 export function createBehaviorLab() {
-  let scene = createPlayground({random: seededRandom()});
+  let scene = createPlayground({random: seededRandom(), autonomous:true});
   let scenario = 'free';
   let role = null;
   let companion = null;
@@ -123,6 +134,14 @@ export function createBehaviorLab() {
   const motion = el('companionRoute');
   const companionAnimal = el('companionAnimal');
   const panels = [];
+  const personality = budgetGroups[0];
+  const picker = createTypePicker(personality.fields.map(([key]) => key), allocation => {
+    const points = pointsFor(scene.animal);
+    Object.assign(points, allocation);
+    setAttributes(scene, points);
+    syncInputs();
+  });
+  el('labTraitInputs').append(picker.badge);
 
   function pointsFor(animal) {
     if (!attributes.has(animal.id)) attributes.set(animal.id, initialAttributes(animal));
@@ -153,6 +172,7 @@ export function createBehaviorLab() {
   function syncInputs() {
     const preset = presets[scenario];
     const points = pointsFor(scene.animal);
+    picker.sync(points, personality.limit);
     route.disabled = !preset.ball;
     speed.disabled = !preset.ball || route.value === 'still';
     motion.disabled = companionAnimal.disabled = !preset.peer;
@@ -185,9 +205,6 @@ export function createBehaviorLab() {
       input.min = 1;
       input.max = 10;
       input.setAttribute('aria-label', label);
-      if (key === 'curiosity' || key === 'shyness') {
-        input.setAttribute('aria-description', '场景参数，待接入行为系统');
-      }
       input.oninput = () => {
         const points = pointsFor(scene.animal);
         const spent = group.fields.reduce((sum, [other]) => sum + (other === key ? 0 : points[other]), 0);
@@ -204,24 +221,37 @@ export function createBehaviorLab() {
   }
   const hint = document.createElement('p');
   hint.className = 'lab-note';
-  hint.textContent = '好奇心和胆小程度随快照保存，待接入行为系统。';
+  hint.textContent = '选择类型可套用性格配点，敏捷和耐力保持不变。';
   el('labTraitInputs').append(hint);
 
   function updateReadout(force = false) {
     const {world, actor, encounter} = scene;
     const ballSpeed = Math.hypot(world.toy.vx, world.toy.vy) / world.scale;
-    const action = labels[actor.clip] ?? actor.clip;
+    const {intent, scores, reason, eta} = scene.decision;
+    const action = scene.play?.phase === 'pounce' && scene.animal.species === '鸭' ? '飞扑' :
+      phases[scene.play?.phase] ?? labels[actor.clip] ?? actor.clip;
+    if (intent !== last.intent || scene.play?.phase !== last.phase) {
+      force = true;
+      record((phases[scene.play?.phase] ?? intents[intent]) + ' · ' + reasons[reason]);
+    }
     const greeting = Boolean(encounter?.greet);
-    if (last.clip !== actor.clip) record('宠物 · ' + action);
+    if (last.clip !== actor.clip && !phases[scene.play?.phase]) record('宠物 · ' + action);
     if (greeting && !last.greeting) record('宠物朝同伴打招呼');
     if (scene.playedBall && !last.played) record('球被拍动');
     if (last.rolling && ballSpeed < 4) record('球停下');
     if (last.moving && !companion?.actor.moving) record('同伴停下');
-    last = {clip:actor.clip, greeting, played:scene.playedBall, rolling:ballSpeed >= 4, moving:companion?.actor.moving};
+    last = {intent, phase:scene.play?.phase, clip:actor.clip, greeting, played:scene.playedBall, rolling:ballSpeed >= 4, moving:companion?.actor.moving};
     if (!force && world.simTime < sampleAt) return;
     sampleAt = world.simTime + 0.12;
     el('playgroundClock').value = world.simTime.toFixed(1) + ' 秒';
     el('observedAction').textContent = action;
+    el('intent').textContent = intents[intent];
+    el('interest').textContent = Math.round(actor.ballInterest * 100) + '%';
+    el('energy').textContent = Math.round((1 - actor.runFatigue) * 100) + '%';
+    el('decisionReason').textContent = reasons[reason] + (eta == null ? '' : ' · 预计 ' + eta.toFixed(2) + ' 秒后经过');
+    const candidates = Object.entries(scores).filter(([,score]) => score > 0)
+      .map(([name, score]) => intents[name] + ' ' + Math.round(score * 100)).join('　');
+    el('decisionScores').textContent = candidates ? '评分　' + candidates : '';
     el('observedBall').textContent = Math.round(ballSpeed) + ' px/s';
     el('observedPeer').textContent = companion ? (companion.actor.moving ? '移动中' : '静止') : '未放置';
   }
@@ -230,7 +260,7 @@ export function createBehaviorLab() {
     const {animal, world} = scene;
     const view = {width: world.width, height: world.height, scale: world.scale,
       topY: world.topY, bottomY: world.bottomY, speedFactor: world.speedFactor};
-    scene = createPlayground({random: seededRandom()});
+    scene = createPlayground({random: seededRandom(), autonomous:true});
     scene.switchAnimal(animal);
     scene.resize(view.width, view.height, view.scale, view.topY, view.bottomY);
     scene.world.speedFactor = view.speedFactor;
@@ -273,7 +303,7 @@ export function createBehaviorLab() {
     reset();
   }
 
-  function advance(dt) {
+  function advance(dt, stepping = false) {
     if (role) companion = companionPose(scene, role, companion.animal);
     const {width, scale, topY, bottomY} = scene.world;
     scene.advance(dt, {companions: companion ? [companion.actor] : [], socializing: Boolean(companion),
@@ -282,7 +312,7 @@ export function createBehaviorLab() {
         {x:width * 0.78,y:bottomY - 28 * scale,kind:'edge',interest:0.58},
         {x:width * 0.55,y:topY + 32 * scale,kind:'edge',interest:0.52}
       ]});
-    updateReadout();
+    updateReadout(stepping);
   }
 
   function snapshot() {
@@ -291,6 +321,8 @@ export function createBehaviorLab() {
     return {
       scenario,
       inputs: {...applied},
+      decision: {...scene.decision, scores:{...scene.decision.scores}, phase:scene.play?.phase ?? null,
+        interest:actor.ballInterest, energy:1 - actor.runFatigue, tired:actor.runTired},
       time: world.simTime,
       room: {width:world.width, height:world.height, scale:world.scale, topY:world.topY, bottomY:world.bottomY, speedFactor:world.speedFactor},
       pet: {id:animal.id, x:actor.x, y:actor.y, yaw:actor.yaw, speed:actor.speed, clip:actor.clip, mode:actor.mode,

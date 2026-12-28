@@ -17,6 +17,16 @@ export const typingTailSide = yaw => Math.sin(2 * yaw) > 0.12 ? 1 : -1;
 
 export function desktopTypingPose(animal, yaw, beat, time = 0, tailSide = typingTailSide(yaw)) {
   const phase = beat % 1;
+  if (animal.species === '青蛙') {
+    const pose = animal.sample('idle', (time % 3.1) / 3.1, yaw);
+    const press = smoothstep(0.12, 0.42, phase) * (1 - smoothstep(0.52, 0.85, phase));
+    const left = Math.floor(beat) % 2 === 0;
+    pose.leftHand = {x:keyX(leftKey), y:5.5 - (left ? press * 3.5 : 0), z:32};
+    pose.rightHand = {x:keyX(rightKey), y:5.5 - (left ? 0 : press * 3.5), z:32};
+    pose.head.pitch += 0.18 + press * 0.08;
+    pose.body.roll += Math.sin(beat * Math.PI) * 0.055;
+    return pose;
+  }
   if (animal.species === '鸭') {
     const pose = animal.sample('sit', (time % 7) / 7, yaw);
     const peck = animal.sample('peck', phase);
@@ -62,6 +72,7 @@ export function desktopTypingPose(animal, yaw, beat, time = 0, tailSide = typing
 }
 
 export function wagDesktopTail(animal, pose, time, amount, rate, side = typingTailSide(pose.root.yaw)) {
+  if (!pose.tail) return;
   const phase = time * TAU * rate;
   if (animal.species === '鸭') {
     pose.tail.yaw = mix(pose.tail.yaw, 0.43 * Math.sin(phase), amount);
@@ -156,7 +167,7 @@ export function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species, opacit
   prism(-22, -11.5, 44, 23, -1.5, 1.8, '#dededb', '#9b9b96', 1.9);
   const phase = beat % 1;
   const press = smoothstep(0.35, 0.40, phase) * (1 - smoothstep(0.52, 0.68, phase));
-  const pressed = cat ? (Math.floor(beat) % 2 === 0 ? leftKey : rightKey) : 5;
+  const pressed = species !== '鸭' ? (Math.floor(beat) % 2 === 0 ? leftKey : rightKey) : 5;
   const keys = [];
   for (let row = 0; row < 3; row++) {
     for (let key = 0; key < 12; key++) {
