@@ -6,25 +6,28 @@ export function createDuckPetting() {
   let lean = 0;
   let reaction = -1;
   let elapsed = 0;
+  let blend = 0;
 
   function advance(dt, actor, cursor, scale, allowed) {
     const area = petGrabArea(actor, scale, '鸭');
     const overHead = inPetGrabArea(cursor.x, cursor.y, area);
     const stroking = allowed && overHead && cursor.speed >= 15 && cursor.speed <= 505;
-    const previous = charge;
     charge = allowed ? clamp(charge + dt * (stroking ? 3.7 : overHead ? -0.85 : -2.5)) : 0;
-    if (charge > 0.34 && previous <= 0.34) {
+    const enjoying = charge > 0.34;
+    if (enjoying && blend === 0) {
       reaction = (reaction + 1) % 3;
       elapsed = 0;
-    } else if (charge > 0.34) {
+    } else if (blend > 0) {
       elapsed += dt;
     }
+    blend = clamp(blend + dt / 0.30 * (enjoying ? 1 : -1));
     lean = mix(lean, stroking ? clamp((cursor.x - area.x) / area.rx, -1, 1) : 0, follow(7, dt));
-    return charge > 0.34;
+    return enjoying;
   }
 
   function apply(pose, time) {
-    const ease = smoothstep(0.23, 0.85, charge);
+    if (blend === 0) return;
+    const ease = smoothstep(0, 1, blend);
     const wag = Math.sin(time * TAU * 2.2);
     pose.head.roll += (lean * 0.23 + (reaction === 0 ? 0.08 : 0)) * ease;
     pose.head.pitch -= (0.20 + 0.035 * wag) * ease;

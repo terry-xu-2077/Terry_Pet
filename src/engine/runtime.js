@@ -39,6 +39,7 @@ export function createPlayer(animal, {sampleLive, onEnd} = {}) {
   const state = {
     clip: initial, clipTime: 0, prevClip: initial, prevTime: 0, blend: 1, blendDur: 0
   };
+  let outgoingPose;
 
   function play(name, duration = 0.18) {
     if (!Object.hasOwn(clips, name)) throw Error('Unknown clip: ' + name);
@@ -49,6 +50,7 @@ export function createPlayer(animal, {sampleLive, onEnd} = {}) {
       state.clip = name;
       return;
     }
+    outgoingPose = duration > 0 && state.blend < 1 ? current() : undefined;
     state.prevClip = state.clip;
     state.prevTime = state.clipTime;
     state.clip = name;
@@ -61,7 +63,11 @@ export function createPlayer(animal, {sampleLive, onEnd} = {}) {
   function advance(dt) {
     if (!Number.isFinite(dt) || dt < 0) throw RangeError('Expected non-negative elapsed seconds');
     const clip = clips[state.clip];
-    if (state.blend < 1) state.blend = min(1, state.blend + dt / state.blendDur);
+    if (state.blend < 1) {
+      state.prevTime += dt;
+      state.blend = min(1, state.blend + dt / state.blendDur);
+      if (state.blend === 1) outgoingPose = undefined;
+    }
     state.clipTime += dt;
     if (!clip.loop && state.clipTime >= clip.duration) {
       const finished = state.clip;
@@ -79,7 +85,7 @@ export function createPlayer(animal, {sampleLive, onEnd} = {}) {
   function current() {
     const p = evaluate(state.clip, state.clipTime);
     if (state.blend >= 1) return p;
-    return animal.pose.lerp(evaluate(state.prevClip, state.prevTime), p, smoothstep(0, 1, state.blend));
+    return animal.pose.lerp(outgoingPose ?? evaluate(state.prevClip, state.prevTime), p, smoothstep(0, 1, state.blend));
   }
 
   return {state, feet, play, advance, current};

@@ -21,6 +21,7 @@ import {animals} from '../src/animals/catalog.js';
 import {DEG, dot3, follow, smoothstep, sub3} from '../src/engine/math.js';
 import {coversInput, crossesInput, desktopInputZone, routeAroundInput} from '../src/desktop/input-avoidance.js';
 import {steer} from '../src/engine/motion.js';
+import {createPlayer} from '../src/engine/runtime.js';
 import {createPlayground} from '../src/playground/scene.js';
 import {createBall, dragBall, throwBall, updateBall} from '../src/toys/ball.js';
 
@@ -497,6 +498,19 @@ test('A curious pet approaches a moving peer, greets first and receives one repl
   assert.deepEqual(petSpacing(actor, 0, [peer], 1, 0.02), {x:0,y:0});
 });
 
+test('Petting starts from the blended pose even if the previous transition is still running', () => {
+  for (const [species, action, reaction] of [['猫', 'wash', 'pet'], ['鸭', 'dance', 'sit']]) {
+    const player = createPlayer(animals.find(entry => entry.species === species));
+    player.play(action, 0.25);
+    player.advance(0.1);
+    const before = player.current();
+    player.play(reaction, 0.3);
+    assert.deepEqual(player.current(), before);
+    player.advance(0.1);
+    assert.notDeepEqual(player.current(), before);
+  }
+});
+
 test('A duck responds to gentle stroking over its head and ignores a passing pointer', () => {
   const petting = createDuckPetting();
   const duck = animals.find(entry => entry.species === '鸭');
@@ -507,7 +521,14 @@ test('A duck responds to gentle stroking over its head and ignores a passing poi
   const restingPitch = pose.head.pitch;
   petting.apply(pose, 0.24);
   assert.ok(pose.face.blink > 0.8 && pose.head.pitch < restingPitch - 0.15);
-  assert.equal(petting.advance(0.5, actor, {x:100,y:-32,speed:100}, 1, true), false);
+  assert.equal(petting.advance(1 / 60, actor, {x:100,y:-32,speed:100}, 1, false), false);
+  const fading = duck.sample('idle', 0);
+  petting.apply(fading, 0.24);
+  assert.ok(fading.head.pitch > pose.head.pitch && fading.head.pitch < restingPitch);
+  petting.advance(0.3, actor, {x:100,y:-32,speed:100}, 1, true);
+  const released = duck.sample('idle', 0);
+  petting.apply(released, 0.24);
+  assert.equal(released.head.pitch, restingPitch);
 });
 
 test('Duck petting alternates between a nuzzle, wing flutter and quack without turning away', () => {

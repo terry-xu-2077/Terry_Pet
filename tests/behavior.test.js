@@ -167,6 +167,17 @@ for (const id of species) {
   });
 }
 
+test('A nearby idle pet reacts on the first frame with confirmed typing', () => {
+  const {pet, frame, run} = desktop('siamese', 0.1);
+  frame.text_input = null;
+  frame.cursor_x = pet.actor.x + 80;
+  frame.cursor_y = pet.actor.y;
+  run(0.5, 0);
+  assert.equal(pet.typing, false);
+  run(dt, 4);
+  assert.equal(pet.typing, true);
+});
+
 test('Missing caret falls back to the mouse, picking up immediately stops typing', () => {
   const {pet, frame, run} = desktop('siamese', 1);
   frame.text_input = null;

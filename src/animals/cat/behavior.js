@@ -260,7 +260,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     const inPetZone = (hoverX * hoverX) / (44 * 44) + (hoverY * hoverY) / (38 * 38) <= 1;
     const inPetExit = (hoverX * hoverX) / (58 * 58) + (hoverY * hoverY) / (50 * 50) <= 1;
     const canPet = (cat.mode === 'follow' || cat.mode === 'sit') && dragId === null
-      && cat.clip !== 'pounce' && cat.clip !== 'wake' && cat.clip !== 'roll';
+      && !cat.autoPlay;
     const stroking = canPet && (cat.clip === 'pet' ? inPetExit : inPetZone) && rawCursor.speed >= 15 && rawCursor.speed <= 520;
     rawCursor.speed *= Math.exp(-8 * dt);
 
@@ -270,13 +270,12 @@ export function createCatBehavior(animal, world, random = Math.random) {
     } else {
       cat.petCharge = max(0, cat.petCharge - dt * (cat.clip === 'pet' && inPetExit ? 0.8 : 2.6));
     }
-    if (cat.clip !== 'pet' && cat.petCharge >= 0.62 && canPet) {
-      cat.petWasSitting = cat.clip === 'sit' || cat.clip === 'sleep' || cat.clip === 'lieDown';
+    if (cat.clip !== 'pet' && cat.petCharge >= 0.62 && canPet && curDef.loop && !cat.autoStretch) {
+      cat.petWasSitting = cat.clip === 'sit' || cat.clip === 'sleep';
       cat.following = false;
-      cat.speed = 0;
-      transitionTo('pet', 0.20);
+      transitionTo('pet', 0.34);
     } else if (cat.clip === 'pet' && cat.mode !== 'perform' && (cat.petCharge <= 0.08 || !canPet)) {
-      transitionTo(cat.petWasSitting ? 'sit' : 'idle', 0.24);
+      transitionTo(cat.petWasSitting ? 'sit' : 'idle', 0.30);
     }
     const isPetting = cat.clip === 'pet';
     if (cat.autoStretch) {

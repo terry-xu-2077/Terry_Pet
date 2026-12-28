@@ -213,7 +213,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       brain.state.intent === 'evade' ? 1 : undefined;
     const duckEnjoying = duckPetting.advance(dt, actor, rawCursor, scale, animal.species === '鸭' &&
       !napping && !activePlay && !held && !actor.autoPlay && world.dragId === null &&
-      ['idle','sit','walk','wag','flap','dance','march','spin','quack'].includes(actor.clip));
+      ['idle','sit','walk','wag','flap','dance','march','spin'].includes(actor.clip));
     if (duckEnjoying && !duckWasEnjoying) {
       behavior.selectMode('sit');
       investigation = null;
@@ -308,7 +308,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     if (actor.clip === 'pet' || napUpdate.wake || (!napping && !activePlay && !encounter.active && !investigation &&
         !held && actor.speed < 5 * scale && ['idle','sit'].includes(actor.clip))) faceUser(2.5);
     pose = behavior.evaluate(dt);
-    if (duckEnjoying) duckPetting.apply(pose, world.simTime);
+    if (animal.species === '鸭') duckPetting.apply(pose, world.simTime);
     if (activePlay) {
       pose = (managed ? ballPlayPose : yarnPlayPose)(animal, pose, ownPlay, strike);
       aimTongue(pose, actor, play?.contact ?? toy, scale);

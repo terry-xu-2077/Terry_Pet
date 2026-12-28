@@ -10,24 +10,22 @@ const TYPING_GAP: Duration = Duration::from_millis(950);
 
 // Keep an established session through a short thinking pause, without inventing keystrokes.
 const RESUME_GAP: Duration = Duration::from_secs(4);
-const WARMUP: Duration = Duration::from_secs(3);
+const WARMUP: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct Cadence {
     started: Option<Instant>,
     recent: VecDeque<Instant>,
+    confirmed: bool,
 }
 
 impl Cadence {
     fn tap(&mut self, time: Instant) {
-        if self.recent.back().is_none_or(|last| {
-            let confirmed = self
-                .started
-                .is_some_and(|start| last.duration_since(start) >= WARMUP);
-            time.duration_since(*last) > if confirmed { RESUME_GAP } else { TYPING_GAP }
-        }) {
+        let gap = if self.confirmed { RESUME_GAP } else { WARMUP };
+        if self.recent.back().is_none_or(|last| time.duration_since(*last) > gap) {
             self.started = Some(time);
             self.recent.clear();
+            self.confirmed = false;
         }
         self.recent.push_back(time);
         while self
@@ -39,15 +37,17 @@ impl Cadence {
         }
     }
 
-    fn rate(&self, now: Instant) -> f32 {
-        if self
-            .started
-            .is_none_or(|start| now.duration_since(start) < WARMUP)
-            || self
-                .recent
-                .back()
-                .is_none_or(|last| now.duration_since(*last) > TYPING_GAP)
-        {
+    fn rate(&mut self, now: Instant) -> f32 {
+        let Some(last) = self.recent.back() else {
+            return 0.0;
+        };
+        let silence = now.duration_since(*last);
+        if !self.confirmed {
+            self.confirmed = self.recent.len() >= 2
+                && silence < WARMUP
+                && self.started.is_some_and(|start| now.duration_since(start) >= WARMUP);
+        }
+        if !self.confirmed || silence > TYPING_GAP {
             return 0.0;
         }
         self.recent
@@ -60,10 +60,11 @@ impl Cadence {
 static CADENCE: Mutex<Cadence> = Mutex::new(Cadence {
     started: None,
     recent: VecDeque::new(),
+    confirmed: false,
 });
 
 pub fn rate() -> f32 {
-    CADENCE.lock().map_or(0.0, |data| data.rate(Instant::now()))
+    CADENCE.lock().map_or(0.0, |mut data| data.rate(Instant::now()))
 }
 
 pub fn active() -> bool {
@@ -314,19 +315,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn typing_requires_a_continuous_three_second_streak_and_tracks_the_rate() {
+    fn typing_triggers_at_half_a_second_of_continuous_input() {
         let mut data = Cadence::default();
         let start = Instant::now();
-        for i in 0..16 {
-            data.tap(start + Duration::from_millis(i * 200));
+        let at = |ms| start + Duration::from_millis(ms);
+        data.tap(at(0));
+        assert_eq!(data.rate(at(500)), 0.0);
+        for ms in [600, 750, 900, 1050] {
+            data.tap(at(ms));
         }
-        assert_eq!(data.rate(start + Duration::from_secs(3)), 6.0);
-        assert_eq!(data.rate(start + Duration::from_secs(4)), 0.0);
-        data.tap(start + Duration::from_millis(4200));
-        assert_eq!(data.rate(start + Duration::from_millis(4300)), 1.0);
-        data.tap(start + Duration::from_secs(9));
-        assert_eq!(data.rate(start + Duration::from_secs(9)), 0.0);
-        data.tap(start + Duration::from_secs(12));
-        assert_eq!(data.rate(start + Duration::from_secs(12)), 0.0);
+        assert_eq!(data.rate(at(1099)), 0.0);
+        assert_eq!(data.rate(at(1100)), 4.0);
+        assert_eq!(data.rate(at(2001)), 0.0);
+        data.tap(at(4000));
+        assert_eq!(data.rate(at(4100)), 1.0);
+        data.tap(at(8001));
+        assert_eq!(data.rate(at(8501)), 0.0);
     }
 }
