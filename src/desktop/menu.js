@@ -226,16 +226,22 @@ export function createBoxMenu({dropFood, spawnBall, getBall, hideBox}) {
 
   const div2 = document.createElement('div');
   div2.className = 'menu-divider';
-  const hideBtn = document.createElement('button');
-  hideBtn.type = 'button';
-  hideBtn.className = 'prop-hide-btn';
-  hideBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">—</span>收起纸箱';
-  hideBtn.onclick = () => {
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'prop-hide-btn';
+  closeBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>关闭菜单';
+  closeBtn.onclick = () => { close(); };
+
+  const dockBtn = document.createElement('button');
+  dockBtn.type = 'button';
+  dockBtn.className = 'prop-hide-btn';
+  dockBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">⇥</span>贴边收起纸箱';
+  dockBtn.onclick = () => {
     close();
     hideBox?.();
   };
 
-  menu.replaceChildren(foodBtn, div1, ballTitle, ballGrid, div2, hideBtn);
+  menu.replaceChildren(foodBtn, div1, ballTitle, ballGrid, div2, dockBtn, closeBtn);
 
   document.addEventListener('pointerdown', event => {
     if (!menu.contains(event.target)) close();

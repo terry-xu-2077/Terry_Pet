@@ -1,15 +1,27 @@
 import {clamp, TAU} from '../engine/math.js';
 
-export const propBoxKey = 'TerryPet.desktop.propbox.v1';
+export const propBoxKey = 'TerryPet.desktop.propbox.v2';
+const LEGACY_PROP_BOX_KEY = 'TerryPet.desktop.propbox.v1';
 
 export function readPropBoxState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(propBoxKey));
-    const visible = saved?.visible !== false;
-    const docked = Boolean(saved?.docked);
-    const x = Number.isFinite(saved?.x) ? saved.x : null;
-    const y = Number.isFinite(saved?.y) ? saved.y : null;
-    return {x, y, visible, docked};
+    const raw = localStorage.getItem(propBoxKey);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      return {
+        x: Number.isFinite(saved?.x) ? saved.x : null,
+        y: Number.isFinite(saved?.y) ? saved.y : null,
+        visible: saved?.visible !== false,
+        docked: Boolean(saved?.docked)
+      };
+    }
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_PROP_BOX_KEY));
+    return {
+      x: Number.isFinite(legacy?.x) ? legacy.x : null,
+      y: Number.isFinite(legacy?.y) ? legacy.y : null,
+      visible: true,
+      docked: false
+    };
   } catch {
     return {x: null, y: null, visible: true, docked: false};
   }
