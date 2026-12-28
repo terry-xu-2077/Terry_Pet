@@ -17,7 +17,7 @@ export function createDecoration(pet, outfit) {
   const palette = [];
   const layers = pet.slots.filter(slot => outfit[slot]).map(slot => {
     const choice = outfit[slot];
-    const start = FIRST + (slot === 'face' ? WIRE : 0);
+    const start = FIRST + (slot === 'face' && choice === 'glasses' ? WIRE : 0);
     const ids = outfit.colors[itemId(slot, choice)].map(hex => start + palette.push(packedColor(hex)) - 1);
     if (choice === 'crown') {
       const gold = palette[ids[0] - start];
@@ -52,7 +52,7 @@ export function createDecoration(pet, outfit) {
       }
     };
   };
-  decorate.glasses = outfit.face === 'glasses';
+  decorate.glasses = Boolean(outfit.face);
   decorate.skin = customSkin;
   decorate.palette = palette;
   return decorate;

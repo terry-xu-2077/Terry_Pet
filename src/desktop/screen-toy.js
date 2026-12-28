@@ -18,6 +18,8 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   let pendingFrame;
   let painting = false;
   let shown = false;
+  let dragOffset = null;
+  let dragTrail = [];
   const interestThreshold = 0.35;
   let interestValue = 0;
   let interested = false;
@@ -60,11 +62,90 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
   function clear() {
     if (scanning) scanGeneration++;
     prop = null;
+    dragOffset = null;
+    dragTrail = [];
     interestValue = 0;
     interested = false;
     if (shown) updateWindow(null);
     shown = false;
     lastVisual = undefined;
+  }
+
+  function clampToScreen(x, y) {
+    const scale = prop.screen?.scale ?? 1;
+    const {leftX, width, topY, bottomY, ballMargin} = desktopYarnBounds(prop.screen, scale);
+    const margin = Math.min(width / 2, Math.max(prop.radius, ballMargin));
+    const minX = leftX + margin, maxX = leftX + width - margin;
+    const minY = Math.max(topY, (prop.screen.workTop ?? prop.screen.top) + prop.radius);
+    const maxY = Math.max(minY, Math.min(bottomY, (prop.screen.workBottom ?? prop.screen.bottom) - prop.radius));
+    return {x: clamp(x, minX, maxX), y: clamp(y, minY, maxY)};
+  }
+
+  function hitArea() {
+    if (!prop || !shown || prop.phase === 'broken') return null;
+    const r = Math.max(18, prop.radius * 1.2);
+    return {x: prop.x, y: prop.y - (prop.height || 0), rx: r, ry: r};
+  }
+
+  function handlePointer({phase, x, y, now = performance.now(), time = lastUpdate ?? 0}) {
+    if (!prop || prop.phase === 'broken') return false;
+    if (phase === 'start') {
+      if (!shown) return false;
+      dragOffset = {x: prop.x - x, y: prop.y - y};
+      dragTrail = [{x: prop.x, y: prop.y, t: now}];
+      prop.phase = 'held';
+      prop.vx = 0;
+      prop.vy = 0;
+      prop.liftSpeed = 0;
+      prop.height = Math.max(prop.height || 0, 8);
+      prop.struck = false;
+      prop.expires = Math.max(prop.expires, time + 18);
+      paint(time);
+      return true;
+    }
+    if (prop.phase !== 'held') return false;
+    const target = clampToScreen(x + (dragOffset?.x ?? 0), y + (dragOffset?.y ?? 0));
+    if (phase === 'move') {
+      const dx = target.x - prop.x;
+      prop.angle += dx / Math.max(10, prop.radius);
+      prop.x = target.x;
+      prop.y = target.y;
+      dragTrail.push({x: prop.x, y: prop.y, t: now});
+      while (dragTrail.length > 2 && now - dragTrail[0].t > 120) dragTrail.shift();
+      paint(time);
+      return true;
+    }
+    // Release or cancel: launch with velocity from recent pointer trail.
+    prop.x = target.x;
+    prop.y = target.y;
+    let vx = 0, vy = 0;
+    if (phase === 'release' && dragTrail.length >= 2) {
+      const first = dragTrail[0];
+      const last = dragTrail[dragTrail.length - 1];
+      const span = Math.max(0.016, (last.t - first.t) / 1000);
+      const scale = prop.screen?.scale ?? 1;
+      vx = (last.x - first.x) / span;
+      vy = (last.y - first.y) / span;
+      const spd = Math.hypot(vx, vy);
+      const maxSpd = 920 * scale;
+      if (spd > maxSpd) {
+        vx *= maxSpd / spd;
+        vy *= maxSpd / spd;
+      }
+    }
+    dragOffset = null;
+    dragTrail = [];
+    prop.phase = 'rolling';
+    prop.elapsed = 0.45;
+    prop.vx = vx;
+    prop.vy = vy;
+    prop.liftSpeed = Math.min(160 * (prop.screen?.scale ?? 1), Math.hypot(vx, vy) * 0.24);
+    if (Math.hypot(vx, vy) > 40) {
+      interestValue = Math.max(interestValue, 0.85);
+      interested = true;
+    }
+    paint(time);
+    return true;
   }
 
   function request() {
@@ -108,6 +189,10 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     }
     if (!prop && !scanning && allow && (queued || automatic && time >= nextScan)) scan(actor, time, duck, scale, screen);
     if (!prop) return {};
+    if (prop.phase === 'held') {
+      if (time - (lastUpdate ?? -1) >= 1 / 30 - 1e-5) paint(time);
+      return {};
+    }
     if (prop.phase !== 'broken' && time >= prop.expires) {
       if (!shown) {
         clear();
@@ -234,5 +319,9 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     }
   }
 
-  return {advance, request, setEnabled, clear, get interest() { return prop?.phase === 'rolling' && interested ? interestValue : 0; }};
+  return {
+    advance, request, setEnabled, clear, hitArea, handlePointer,
+    get held() { return prop?.phase === 'held'; },
+    get interest() { return prop?.phase === 'rolling' && interested ? interestValue : 0; }
+  };
 }

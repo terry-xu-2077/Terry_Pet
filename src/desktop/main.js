@@ -31,7 +31,10 @@ const pet = createPet({
   }
 }, slot);
 const petMenu = createPetMenu({
-  quit: () => invoke('quit_desktop').catch(console.error),
+  quit: () => {
+    pet.saveSessionState?.();
+    invoke('quit_desktop').catch(console.error);
+  },
   configure: () => invoke('open_settings').catch(console.error),
   feed: () => pet.feed(),
   scan: enabled => pet.screenToy.setEnabled(enabled),
@@ -169,4 +172,6 @@ window.addEventListener('storage', event => {
   if (frame?.visible) render();
 });
 
+window.addEventListener('beforeunload', () => pet.saveSessionState?.());
+window.addEventListener('pagehide', () => pet.saveSessionState?.());
 start().catch(console.error);

@@ -12,6 +12,49 @@ export const profileKey = id => id === 'main' ? desktopProfileKey : `${desktopPr
 export const behaviorKey = 'TerryPet.desktop.behavior.v1';
 export const ballTypeKey = 'TerryPet.desktop.ball.v1';
 export const playZoneKey = 'TerryPet.desktop.zone.v1';
+export const sessionStateKey = id => `TerryPet.desktop.state.v1:${String(id || 'main')}`;
+
+const RESTORABLE_ACTIVITIES = new Set(['rest', 'wander', 'mouse']);
+const RESTORABLE_MODES = new Set(['follow', 'sit', 'sleep', 'beg']);
+
+export function readPetSessionState(id = 'main') {
+  try {
+    const saved = JSON.parse(localStorage.getItem(sessionStateKey(id)));
+    if (!saved || !Number.isFinite(saved.x) || !Number.isFinite(saved.y)) return null;
+    return {
+      x: saved.x,
+      y: saved.y,
+      yaw: Number.isFinite(saved.yaw) ? saved.yaw : null,
+      activity: RESTORABLE_ACTIVITIES.has(saved.activity) ? saved.activity : 'rest',
+      mode: RESTORABLE_MODES.has(saved.mode) ? saved.mode : 'follow',
+      napping: Boolean(saved.napping),
+      ballX: Number.isFinite(saved.ballX) ? saved.ballX : null,
+      ballY: Number.isFinite(saved.ballY) ? saved.ballY : null,
+      savedAt: Number.isFinite(saved.savedAt) ? saved.savedAt : 0
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writePetSessionState(id = 'main', state = {}) {
+  if (!Number.isFinite(state?.x) || !Number.isFinite(state?.y)) return null;
+  const next = {
+    x: Math.round(state.x),
+    y: Math.round(state.y),
+    yaw: Number.isFinite(state.yaw) ? Number(state.yaw.toFixed(4)) : 0,
+    activity: RESTORABLE_ACTIVITIES.has(state.activity) ? state.activity : 'rest',
+    mode: RESTORABLE_MODES.has(state.mode) ? state.mode : 'follow',
+    napping: Boolean(state.napping),
+    ...(Number.isFinite(state.ballX) && Number.isFinite(state.ballY)
+      ? {ballX: Math.round(state.ballX), ballY: Math.round(state.ballY)} : {}),
+    savedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(sessionStateKey(id), JSON.stringify(next));
+  } catch {}
+  return next;
+}
 
 const validPoints = list => Array.isArray(list) && list.length >= 3 &&
   list.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -74,16 +117,18 @@ export function readDesktopBall() {
     const saved = JSON.parse(localStorage.getItem(ballTypeKey));
     const ballType = BALL_TYPES[saved?.ballType] ? saved.ballType : 'yarn';
     const colorIdx = Number.isInteger(saved?.colorIdx) ? saved.colorIdx : 0;
-    return {ballType, colorIdx};
+    const visible = saved?.visible !== false;
+    return {ballType, colorIdx, visible};
   } catch {
-    return {ballType: 'yarn', colorIdx: 0};
+    return {ballType: 'yarn', colorIdx: 0, visible: true};
   }
 }
 
 export function writeDesktopBall(spec = {}) {
   const ballType = BALL_TYPES[spec?.ballType] ? spec.ballType : 'yarn';
   const colorIdx = Number.isInteger(spec?.colorIdx) ? ((spec.colorIdx % 5) + 5) % 5 : 0;
-  const next = {ballType, colorIdx};
+  const visible = spec?.visible !== false;
+  const next = {ballType, colorIdx, visible};
   try {
     localStorage.setItem(ballTypeKey, JSON.stringify(next));
   } catch {}

@@ -17,7 +17,7 @@ import {drawDesktopMusicNotes, swayToDesktopMusic} from './music.js';
 import {createPetNap, yarnTouchesPet} from '../playground/nap.js';
 import {createDesktopIdleFacing, createDesktopObservation, isDesktopIdle} from './observation.js';
 import {createDesktopRoutine} from './routine.js';
-import {ballTypeKey, behaviorKey, defaultDesktopAnimal, playZoneKey, profileKey, readDesktopBall, readDesktopProfile, readPetBehavior, readPlayZone, readRoster, rosterKey, writePetBehavior} from './profile.js';
+import {ballTypeKey, behaviorKey, defaultDesktopAnimal, playZoneKey, profileKey, readDesktopBall, readDesktopProfile, readPetBehavior, readPetSessionState, readPlayZone, readRoster, rosterKey, writePetBehavior, writePetSessionState} from './profile.js';
 import {bounceBallInPlayZone, clampToPlayZone, distanceToPolygonEdge, playZoneCenter, pointInPolygon, randomPointInPlayZone} from './play-zone.js';
 import {createPetSocial, petSpacing, socialCuriosity} from '../playground/social.js';
 import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnOpenEdges, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from './yarn-play.js';
@@ -33,6 +33,9 @@ export function createPet(host, slot) {
   let care = createCareStore('default');
   let brain = createBrain(care);
   let feedingUntil = 0;
+  let eatingTreat = false;
+  let wasEatingTreat = false;
+  let sessionSaveTimer = 0;
   let pauseUntil = 0, lastInput;
   const primary = slot === 0;
   const screenToy = createScreenToy((command, args) => command === 'paint_screen_prop' ?
@@ -584,51 +587,68 @@ export function createPet(host, slot) {
       lastContact = cue.id;
       brain.feedback('contact');
     }
-    const yarnInZone = !playZone || pointInPolygon(toy.x, toy.y, playZone);
+    const ballPresent = ballSpec.visible !== false && sharedYarn?.removed !== true;
+    const yarnInZone = ballPresent && (!playZone || pointInPolygon(toy.x, toy.y, playZone));
+    const treat = frame.treat && frame.treat.remaining > 0 ? frame.treat : null;
+    const treatInZone = Boolean(treat && (!playZone || pointInPolygon(treat.x, treat.y, playZone)));
+    const seekingTreat = Boolean(treatInZone && !stay && !outsideZone && !typing && !inputCovered &&
+      grabId === null && actor.lift <= 0 && !pendingDizzy && actor.mode !== 'fly' &&
+      !actions.playing && !screenToyBusy && (!napping || care.hungry));
+    if (seekingTreat && napping) {
+      napping = false;
+      nap.reset();
+    }
+    const treatDist = seekingTreat ? Math.hypot(treat.x - actor.x, treat.y - actor.y) : Infinity;
+    eatingTreat = seekingTreat && treatDist <= 50 * world.scale;
+    if (wasEatingTreat && !eatingTreat) {
+      if (grabId === null && !napping && actor.mode === 'eat') behavior.selectMode('follow');
+      if (!treat) brain.feedback('fed');
+    }
+    wasEatingTreat = eatingTreat;
     const restFacts = {
       active: napping,
       enter: Boolean(napUpdate.enter),
       wake: Boolean(napUpdate.wake),
-      canRest: !outsideZone && !stay && !typing && !inputCovered && grabId === null && actor.lift <= 0 &&
+      canRest: !outsideZone && !stay && !typing && !inputCovered && !seekingTreat && grabId === null && actor.lift <= 0 &&
         !pendingDizzy && actor.mode !== 'fly' && !actions.playing && !screenToyBusy && !duckWasEnjoying
     };
     const socialPeek = frame.peers.length
       ? social.peek(actor, frame.peers, {scale: world.scale, curiosity, preferCat: animal.species === '鸭'})
       : null;
-    const socialCanRun = !stay && !outsideZone && grabId === null && actor.lift <= 0 && !yarnHeld && !playJob &&
+    const socialCanRun = !stay && !outsideZone && !seekingTreat && grabId === null && actor.lift <= 0 && !yarnHeld && !playJob &&
       !screenToyBusy && !inputCovered && !actor.autoPlay && !pendingDizzy && !duckWasEnjoying && !napping &&
       !typing && !actions.playing && (activity === 'rest' || activity === 'wander') &&
       (actor.mode === 'follow' || actor.mode === 'sit') && onFeet;
     const socialFacts = socialPeek ? {available: socialCanRun, ...socialPeek} : null;
-    const exploreAvailable = !stay && !outsideZone && !napping && !typing && !inputCovered &&
+    const exploreAvailable = !stay && !outsideZone && !seekingTreat && !napping && !typing && !inputCovered &&
       grabId === null && actor.lift <= 0 && !pendingDizzy && actor.mode !== 'fly' &&
       !actions.playing && !screenToyBusy && !duckWasEnjoying;
     const exploreFacts = exploreAvailable ? {
       available: true, active: activity === 'wander' || Boolean(inspection),
       ready: activity === 'wander', interest: 0.55
     } : null;
-    const feeding = feedingUntil > world.simTime;
-    if (feedingUntil && !feeding) {
+    const feeding = feedingUntil > world.simTime || eatingTreat;
+    if (feedingUntil && feedingUntil <= world.simTime) {
       feedingUntil = 0;
-      if (grabId === null && !napping) behavior.selectMode('follow');
+      if (grabId === null && !napping && !eatingTreat) behavior.selectMode('follow');
     }
     const careFacts = {
       hunger: care.hunger,
       energy: care.energy,
       affinity: care.affinity,
-      canBeg: !stay && !outsideZone && !napping && !typing && !inputCovered && !feeding &&
+      canBeg: !stay && !outsideZone && !napping && !typing && !inputCovered && !feeding && !seekingTreat &&
         grabId === null && actor.lift <= 0 && !pendingDizzy && actor.mode !== 'fly' &&
         !actions.playing && !screenToyBusy && !duckWasEnjoying && onFeet
     };
     const choice = brain.decide({
       time:world.simTime, actor, toy, scale, traits:world.petPersonality, bounds:world.bounds,
-      nearby:!napping && !stay && !outsideZone && !feeding && yarnInZone && yarnNearby && !yarnHeld && !carrying,
-      engaged:!napping && !stay && !outsideZone && !feeding && yarnInZone && interest.engaged,
-      cue:napping || stay || outsideZone || feeding || !yarnInZone ? null : visibleCue?.id,
-      blocked:outsideZone || feeding || grabId !== null || actor.lift > 0 || pendingDizzy || actor.mode === 'fly' ||
+      nearby:!napping && !stay && !outsideZone && !feeding && !seekingTreat && yarnInZone && yarnNearby && !yarnHeld && !carrying,
+      engaged:!napping && !stay && !outsideZone && !feeding && !seekingTreat && yarnInZone && interest.engaged,
+      cue:napping || stay || outsideZone || feeding || seekingTreat || !yarnInZone ? null : visibleCue?.id,
+      blocked:outsideZone || feeding || seekingTreat || grabId !== null || actor.lift > 0 || pendingDizzy || actor.mode === 'fly' ||
         actions.playing || screenToyBusy,
-      committed:!napping && !stay && !outsideZone && !feeding && locked,
-      working:napping || feeding ? false : (stay || outsideZone ? (inRange && !outsideZone && (frame.typing_active || resuming)) : (frame.typing_active || resuming)),
+      committed:!napping && !stay && !outsideZone && !feeding && !seekingTreat && locked,
+      working:napping || feeding || seekingTreat ? false : (stay || outsideZone ? (inRange && !outsideZone && (frame.typing_active || resuming)) : (frame.typing_active || resuming)),
       nearOwner:inRange,
       cling:clinginess(world.petPersonality),
       rest: restFacts, social: socialFacts, explore: exploreFacts, care: careFacts
@@ -756,6 +776,21 @@ export function createPet(host, slot) {
       actor.turnRate = 0;
     } else if (inputCovered) {
       world.pointer = null;
+    } else if (seekingTreat) {
+      inspection = null;
+      wanderTarget = null;
+      if (eatingTreat) {
+        world.pointer = null;
+        world.directMove = false;
+        if (actor.mode !== 'eat') behavior.selectMode('eat');
+        facePoint(treat, dt, 4.2);
+        care.feed(dt * 0.14);
+      } else {
+        if (actor.mode !== 'follow' || actor.autoPlay || actor.returning) behavior.selectMode('follow');
+        const treatDisplay = nearestDisplay(treat.x, treat.y);
+        world.pointer = followTarget(display, treatDisplay, treat);
+        world.directMove = true;
+      }
     } else if ((accompany || reacting) && !activePlay && !duckEnjoying) {
       if (!typing && (actor.mode !== 'follow' || actor.autoPlay || actor.returning)) behavior.selectMode('follow');
       inspection = null;
@@ -863,6 +898,11 @@ export function createPet(host, slot) {
     if (actor.clip === 'pet' || duckEnjoying) {
       care.pet(dt, {accompanying: accompany});
     }
+    sessionSaveTimer += dt;
+    if (sessionSaveTimer >= 5) {
+      sessionSaveTimer = 0;
+      saveSessionState();
+    }
     if (grabId !== null) {
       const turned = wrapAngle(actor.yaw - yawBefore);
       grabSpin = grabSpin * Math.exp(-dt * 0.3) + turned;
@@ -935,14 +975,16 @@ export function createPet(host, slot) {
   }
 
   function yarnMotion() {
+    const removed = ballSpec.visible === false;
     return {
       x: Math.round(toy.x), y: Math.round(toy.y), spin: toy.spin, vx: toy.vx, vy: toy.vy,
-      held: world.dragId !== null, hidden: yarnIsCarried(), play: playJob, cue: yarnCue.read(world.simTime)
+      held: world.dragId !== null, hidden: removed || yarnIsCarried(), removed,
+      play: removed ? null : playJob, cue: removed ? null : yarnCue.read(world.simTime)
     };
   }
 
   function yarnIsCarried() {
-    return yarnCarryWeight(playJob) !== null;
+    return ballSpec.visible === false || yarnCarryWeight(playJob) !== null;
   }
 
   function yarnHitArea() {
@@ -1095,20 +1137,57 @@ export function createPet(host, slot) {
     }
   }
 
+  function saveSessionState() {
+    if (!profileId || !Number.isFinite(actor.x) || !Number.isFinite(actor.y)) return null;
+    care.save();
+    const mode = napping || actor.clip === 'sleep' ? 'sleep'
+      : (actor.mode === 'sit' || actor.mode === 'beg' ? actor.mode : 'follow');
+    return writePetSessionState(profileId, {
+      x: actor.x,
+      y: actor.y,
+      yaw: actor.yaw,
+      activity,
+      mode,
+      napping: Boolean(napping || actor.clip === 'sleep'),
+      ...(primary ? {ballX: toy.x, ballY: toy.y} : {})
+    });
+  }
+
   function init(first) {
     frame = first;
     active = frame.visible && !frame.paused;
     loadSlot();
     const {cursor_x: x, cursor_y: y} = frame;
-    const display = nearestDisplay(x, y);
+    const saved = readPetSessionState(profileId || 'main');
+    const display = saved ? nearestDisplay(saved.x, saved.y) : nearestDisplay(x, y);
     const width = display.workRight - display.workLeft;
     const height = display.workBottom - display.workTop;
-    Object.assign(actor, workPoint(display, display.workLeft + (0.61 - slot * 0.07) * width, display.workTop + (0.67 - slot * 0.025) * height));
+    if (saved) {
+      let pos = workPoint(display, saved.x, saved.y);
+      if (playZone && !pointInPolygon(pos.x, pos.y, playZone)) {
+        pos = clampToPlayZone(pos.x, pos.y, playZone, 14 * display.scale);
+      }
+      Object.assign(actor, pos);
+      activity = saved.activity || 'rest';
+      if (saved.napping || saved.mode === 'sleep') {
+        napping = true;
+        behavior.selectMode('sleep');
+      } else if (saved.mode === 'sit' || saved.mode === 'beg') {
+        behavior.selectMode(saved.mode);
+      }
+    } else {
+      Object.assign(actor, workPoint(display, display.workLeft + (0.61 - slot * 0.07) * width, display.workTop + (0.67 - slot * 0.025) * height));
+    }
     inPlayZone = Boolean(playZone && pointInPolygon(actor.x, actor.y, playZone));
     zoneEntryTarget = null;
-    Object.assign(toy, workPoint(display, actor.x + 146 * display.scale, actor.y + 34 * display.scale));
+    if (primary && saved && Number.isFinite(saved.ballX) && Number.isFinite(saved.ballY)) {
+      const ballDisplay = nearestDisplay(saved.ballX, saved.ballY);
+      Object.assign(toy, workPoint(ballDisplay, saved.ballX, saved.ballY));
+    } else {
+      Object.assign(toy, workPoint(display, actor.x + 146 * display.scale, actor.y + 34 * display.scale));
+    }
     if (playZone && !pointInPolygon(toy.x, toy.y, playZone)) Object.assign(toy, playZoneCenter(playZone));
-    actor.yaw = Math.atan2(toy.x - actor.x, toy.y - actor.y);
+    actor.yaw = saved?.yaw ?? Math.atan2(toy.x - actor.x, toy.y - actor.y);
     Object.assign(world.rawCursor, {x, y});
     pose = behavior.evaluate(0);
   }
@@ -1171,11 +1250,47 @@ export function createPet(host, slot) {
     return true;
   }
 
+  function spawnBall(spec, fromPoint = null) {
+    ballSpec = {...ballSpec, ...spec, visible: true};
+    if (primary && fromPoint) {
+      const targetDisplay = nearestDisplay(fromPoint.x, fromPoint.y);
+      const area = desktopYarnBounds(targetDisplay);
+      const dirX = fromPoint.x > (targetDisplay.workLeft + targetDisplay.workRight) * 0.5 ? -1 : 1;
+      const start = {
+        x: clamp(fromPoint.x + dirX * 36 * targetDisplay.scale, area.leftX + area.ballMargin, area.leftX + area.width - area.ballMargin),
+        y: clamp(fromPoint.y - 6 * targetDisplay.scale, area.topY, area.bottomY)
+      };
+      const landed = playZone ? clampToPlayZone(start.x, start.y, playZone, 18 * targetDisplay.scale) : start;
+      Object.assign(toy, {
+        x: landed.x, y: landed.y,
+        vx: dirX * (210 + Math.random() * 80) * targetDisplay.scale,
+        vy: (-45 - Math.random() * 55) * targetDisplay.scale,
+        spin: 0
+      });
+      yarnThrown = true;
+      yarnCue.emit(world.simTime, Math.hypot(toy.vx, toy.vy) / targetDisplay.scale);
+    }
+  }
+
+  function removeBall() {
+    ballSpec = {...ballSpec, visible: false};
+    if (primary) {
+      playJob = null;
+      yarnPlay.finish?.(0);
+      world.dragId = null;
+      yarnOffset = null;
+      toy.vx = 0;
+      toy.vy = 0;
+      yarnThrown = false;
+    }
+  }
+
   return {
     slot, primary, screenToy, init, update, canRender, render, renderInterval, region, areas, petPoint, wantsForeground, receiveForeground,
     pointerDown, contextAt, releaseGrab, onStorage, playVoice, yarnMotion, yarnIsCarried, yarnHitArea, handleYarnEvent,
-    getBehaviorMode, setBehaviorMode, setBallSpec, setPlayZone, feed,
+    getBehaviorMode, setBehaviorMode, setBallSpec, setPlayZone, feed, spawnBall, removeBall, saveSessionState,
     get decision() { return brain.state; }, get typing() { return typing; }, get care() { return care; },
+    get eatingTreat() { return eatingTreat; },
     nearestDisplay, get grabId() { return grabId; }, get actor() { return actor; }
   };
 }

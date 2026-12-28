@@ -22,10 +22,48 @@ function rod(s, a, b, up, size, part) {
     size, size, len3(delta) * 0.59 + 1.1, part);
 }
 
-export function buildGlasses(s, rig, choice, [rim, hinge], pet) {
+// Oversized Wayfarer-style dark sunglasses matching reference proportions.
+function sunglasses(s, base, {y, z, width}, [frameCol, shine], species) {
+  const wide = species === '鸭' ? 23.2 : species === '青蛙' ? 26.8 : 25.8;
+  const lensX = wide * 0.48;
+  const lensW = wide * 0.45;
+  const lensH = species === '青蛙' ? 8.4 : 8.0;
+  const browY = y + lensH * 0.72;
+  const frontZ = z + 0.8;
+
+  // Flat straight thick brow bar spanning the full width (with crisp outer Wing corners)
+  const leftEnd = base.at(-wide, browY, frontZ);
+  const rightEnd = base.at(wide, browY, frontZ);
+  rod(s, leftEnd, rightEnd, base.axes.up, 2.35, frameCol);
+  for (const d of [-1, 1]) {
+    // Wing corners extending slightly past the temples
+    addBall(s, base.at(d * wide, browY, frontZ), 2.3, frameCol);
+    // Bold rounded-trapezoid dark lens (slightly wider at top, gently tapered at bottom)
+    addOval(s, base.at(d * lensX, y + 1.4, frontZ), base.axes, lensW, lensH * 0.76, 2.0, frameCol);
+    addOval(s, base.at(d * (lensX * 0.96), y - 2.6, frontZ), base.axes, lensW * 0.82, lensH * 0.62, 1.9, frameCol);
+    // Diagonal white reflection streak on the front of each lens
+    const glintTop = base.at(d * lensX + 1.8, y + 4.4, frontZ + 1.35);
+    const glintBot = base.at(d * lensX - 2.2, y - 4.0, frontZ + 1.35);
+    rod(s, glintTop, glintBot, base.axes.nose, 1.25, shine);
+    // Thick temples reaching back along the sides of the head
+    const outer = base.at(d * (wide - 1.2), browY - 0.6, frontZ - 0.5);
+    const corner = base.at(d * (width - 0.4), y + 5.6, 8.5);
+    const end = base.at(d * width, y - 0.5, -3.5);
+    rod(s, outer, corner, base.axes.up, 1.85, frameCol);
+    rod(s, corner, end, base.axes.up, 1.65, frameCol);
+  }
+}
+
+export function buildGlasses(s, rig, choice, colors, pet) {
   rig.glasses = true;
-  const {y, z, width} = fits[pet.species];
+  const fit = fits[pet.species];
   const base = frame(rig.joints.head, rig.faceAxes ?? rig.axes.head);
+  if (choice === 'sunglasses') {
+    sunglasses(s, base, fit, colors, pet.species);
+    return;
+  }
+  const [rim, hinge] = colors;
+  const {y, z, width} = fit;
   const bridge = base.at(0, y + 1.45, z);
   for (const d of [-1, 1]) {
     const points = ring.map(p => base.at(d * p.x, y + p.y, z));

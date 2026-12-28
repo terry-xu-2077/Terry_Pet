@@ -4,8 +4,9 @@ import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/
 import {closestPreset, personalityPresets} from '../src/behavior/presets.js';
 import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
-import {readDesktopBall, readPetBehavior, readPlayZone, readPlayZoneState, readRoster, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from '../src/desktop/profile.js';
+import {readDesktopBall, readPetBehavior, readPetSessionState, readPlayZone, readPlayZoneState, readRoster, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from '../src/desktop/profile.js';
 import {bounceBallInPlayZone, buildControlPoints, buildPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, playZoneCenter, pointInPolygon, removeControlPoint, zoneFromControls} from '../src/desktop/play-zone.js';
+import {clampPropBoxPosition, defaultPropBoxPosition, hitsPropBox, readPropBoxState, writePropBoxState} from '../src/desktop/prop-box.js';
 import {createPet} from '../src/desktop/pet-instance.js';
 import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnOpenEdges, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from '../src/desktop/yarn-play.js';
 import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/yarn-interest.js';
@@ -1097,13 +1098,13 @@ test('Desktop toy ball persists all match ball types and falls back safely', () 
     setItem: (key, value) => map.set(key, String(value))
   }});
   try {
-    assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:0});
+    assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:0, visible:true});
     for (const ballType of ['yarn', 'soccer', 'tennis', 'baseball', 'bouncy']) {
       writeDesktopBall({ballType, colorIdx:3});
-      assert.deepEqual(readDesktopBall(), {ballType, colorIdx:3});
+      assert.deepEqual(readDesktopBall(), {ballType, colorIdx:3, visible:true});
     }
     writeDesktopBall({ballType:'unknown', colorIdx:7});
-    assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:2});
+    assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:2, visible:true});
   } finally {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;
@@ -1180,6 +1181,152 @@ test('Lasso play zone auto-closes, simplifies, smooths and keeps pets inside onc
       pet.update(frame, 1 / 60, false);
       assert.equal(pointInPolygon(pet.actor.x, pet.actor.y, zone), true);
     }
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('Cardboard prop box persists corner position, removes/spawns balls, and lets pets walk to ground food', () => {
+  const bag = new Map();
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: k => bag.get(k) ?? null,
+      setItem: (k, v) => bag.set(k, String(v)),
+      removeItem: k => bag.delete(k)
+    }
+  });
+  try {
+    const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
+    const defPos = defaultPropBoxPosition(display, 1);
+    assert.ok(defPos.x > 1100 && defPos.y > 580);
+    assert.equal(hitsPropBox(defPos.x, defPos.y, defPos, 1), true);
+    assert.equal(hitsPropBox(100, 100, defPos, 1), false);
+    const clamped = clampPropBoxPosition(2000, -50, display, 1);
+    assert.ok(clamped.x <= display.workRight && clamped.y >= display.workTop);
+    writePropBoxState({x: 200, y: 600, visible: false});
+    assert.deepEqual(readPropBoxState(), {x: 200, y: 600, visible: false});
+
+    // Ball visibility persists and removeBall / spawnBall toggle desktop yarn cleanly.
+    writeDesktopBall({ballType: 'soccer', colorIdx: 0, visible: false});
+    assert.equal(readDesktopBall().visible, false);
+
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const pet = createPet(host, 0);
+    const frame = {
+      ready:true, visible:true, paused:false, displays:[display], cursor_x:400, cursor_y:300,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[], treat: null
+    };
+    pet.init(frame);
+    assert.equal(pet.yarnMotion().hidden, true);
+    assert.equal(pet.yarnMotion().removed, true);
+
+    // Spawning a ball from the cardboard box makes it visible and rolling.
+    pet.spawnBall({ballType: 'tennis', colorIdx: 0, visible: true}, defPos);
+    const launched = pet.yarnMotion();
+    assert.equal(launched.hidden, false);
+    assert.equal(launched.removed, false);
+    assert.ok(Math.hypot(launched.vx, launched.vy) > 100);
+
+    // Removing the ball hides it again.
+    pet.removeBall();
+    assert.equal(pet.yarnMotion().hidden, true);
+
+    // Dropping ground food makes the pet walk over, eat it, and gain affinity.
+    const beforeAffinity = pet.care.affinity;
+    frame.treat = {x: pet.actor.x + 110, y: pet.actor.y, remaining: 1};
+    let ate = false;
+    for (let i = 0; i < 240; i++) {
+      pet.update(frame, 1 / 60, false);
+      if (pet.eatingTreat) {
+        ate = true;
+        assert.equal(pet.actor.mode, 'eat');
+      }
+    }
+    assert.equal(ate, true);
+    assert.ok(pet.care.affinity > beforeAffinity);
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('Screen-scanned circle toy can be grabbed and thrown by the user and re-engages pet interest', async () => {
+  const frames = [];
+  const screen = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
+  const invoke = async (cmd) => {
+    if (cmd === 'find_screen_circle') return {x: 180, y: 200, radius: 15, texture_size: 16, texture: 'abc'};
+    if (cmd === 'paint_screen_prop') return true;
+    return null;
+  };
+  const toy = createScreenToy(async (cmd, args) => {
+    if (cmd === 'paint_screen_prop') frames.push(args.visual);
+    return invoke(cmd, args);
+  }, () => {}, () => 0.5);
+  toy.setEnabled(true, true);
+  const actor = {x: 150, y: 200, yaw: Math.PI / 2, speed: 0};
+  // Scan & swat so the prop becomes visible on screen.
+  toy.advance(0.05, actor, {allow: true, automatic: false, active: true, time: 0.05, scale: 1, duck: false, screen});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  for (let i = 1; i <= 25; i++) {
+    toy.advance(0.02, actor, {allow: true, automatic: false, active: true, time: 0.05 + i * 0.02, scale: 1, duck: false, screen});
+  }
+  const area = toy.hitArea();
+  assert.ok(area && area.rx >= 18);
+
+  // User grabs, drags to the right, and throws the scanned circle toy.
+  assert.equal(toy.handlePointer({phase: 'start', x: area.x, y: area.y, now: 1000, time: 1}), true);
+  assert.equal(toy.held, true);
+  toy.handlePointer({phase: 'move', x: area.x + 20, y: area.y - 4, now: 1030, time: 1.03});
+  toy.handlePointer({phase: 'move', x: area.x + 60, y: area.y - 10, now: 1060, time: 1.06});
+  const beforeReleaseX = toy.hitArea().x;
+  toy.handlePointer({phase: 'release', x: area.x + 60, y: area.y - 10, now: 1060, time: 1.06});
+  assert.equal(toy.held, false);
+  // Rolling forward after throw moves it further right and wakes pet interest.
+  toy.advance(0.1, actor, {allow: true, automatic: false, active: true, time: 1.16, scale: 1, duck: false, screen});
+  assert.ok(toy.hitArea().x > beforeReleaseX + 20);
+  assert.ok(toy.interest > 0.5);
+});
+
+test('Desktop pet remembers its last position, ball position, and resting behavior across restarts', () => {
+  const bag = new Map();
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: k => bag.get(k) ?? null,
+      setItem: (k, v) => bag.set(k, String(v)),
+      removeItem: k => bag.delete(k)
+    }
+  });
+  try {
+    const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const frame = {
+      ready:true, visible:true, paused:false, displays:[display], cursor_x:400, cursor_y:300,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[]
+    };
+    const pet1 = createPet(host, 0);
+    pet1.init(frame);
+    pet1.actor.x = 312;
+    pet1.actor.y = 524;
+    pet1.actor.yaw = 0.75;
+    pet1.actor.mode = 'sit';
+    const saved = pet1.saveSessionState();
+    assert.equal(saved.x, 312);
+    assert.equal(saved.y, 524);
+    assert.equal(saved.mode, 'sit');
+    assert.equal(readPetSessionState('main').x, 312);
+
+    // Relaunching a new pet instance restores the exact saved position, yaw, and sitting mode.
+    const pet2 = createPet(host, 0);
+    pet2.init(frame);
+    assert.equal(Math.round(pet2.actor.x), 312);
+    assert.equal(Math.round(pet2.actor.y), 524);
+    assert.ok(Math.abs(pet2.actor.yaw - 0.75) < 0.01);
+    assert.equal(pet2.actor.mode, 'sit');
   } finally {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;

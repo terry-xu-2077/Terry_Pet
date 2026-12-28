@@ -19,13 +19,14 @@ function menuScreenBounds(menu, origin, dpr) {
     right: Math.ceil(origin.x + rect.right * dpr), bottom: Math.ceil(origin.y + rect.bottom * dpr)};
 }
 
-export function createPetMenu({configure, feed, scan, onUnmute, quit, getBehavior, setBehavior, openZone}) {
+export function createPetMenu({configure, feed, scan, onUnmute, quit, getBehavior, setBehavior, openZone, getPropBoxVisible, setPropBoxVisible}) {
   const menu = document.getElementById('petMenu');
   const feedBtn = document.getElementById('menuFeed');
   const mute = document.getElementById('menuMute');
   const stay = document.getElementById('menuStay');
   const follow = document.getElementById('menuFollow');
   const zoneBtn = document.getElementById('menuZone');
+  const propBoxBtn = document.getElementById('menuPropBox');
 
   function position(x, y, bounds) {
     positionMenu(menu, x, y, bounds, 214);
@@ -40,12 +41,23 @@ export function createPetMenu({configure, feed, scan, onUnmute, quit, getBehavio
   }
   function syncZone() {
     if (zoneBtn) zoneBtn.hidden = !openZone;
+    if (propBoxBtn) {
+      propBoxBtn.hidden = !setPropBoxVisible;
+      propBoxBtn.setAttribute('aria-checked', String(getPropBoxVisible?.() !== false));
+    }
   }
 
   if (feedBtn) feedBtn.onclick = () => { close(); feed?.(); };
   document.getElementById('menuSettings').onclick = () => { close(); configure(); };
   document.getElementById('menuQuit').onclick = () => { close(); quit(); };
   if (zoneBtn) zoneBtn.onclick = () => { close(); openZone?.(); };
+  if (propBoxBtn) {
+    propBoxBtn.onclick = () => {
+      const next = getPropBoxVisible?.() === false;
+      setPropBoxVisible?.(next);
+      syncZone();
+    };
+  }
   if (stay) {
     stay.onclick = () => {
       const mode = getBehavior?.() ?? {stayInPlace: false, followMouse: true};
@@ -108,7 +120,7 @@ const DESKTOP_BALL_OPTIONS = [
   {id: 'bouncy', swatch: '#5ec4f2'}
 ];
 
-export function createBallMenu({getBall, setBall}) {
+export function createBallMenu({getBall, setBall, removeBall}) {
   const menu = document.getElementById('ballMenu');
   const buttons = new Map();
 
@@ -128,16 +140,29 @@ export function createBallMenu({getBall, setBall}) {
     button.setAttribute('aria-checked', 'false');
     button.innerHTML = `<span class="ball-dot" style="background:${swatch}" aria-hidden="true"></span>${spec.label}<span class="menu-check" aria-hidden="true">✓</span>`;
     button.onclick = () => {
-      const prev = getBall?.() ?? {ballType: 'yarn', colorIdx: 0};
+      const prev = getBall?.() ?? {ballType: 'yarn', colorIdx: 0, visible: true};
       const colorIdx = id === 'bouncy'
         ? (prev.ballType === 'bouncy' ? (prev.colorIdx + 1) % 5 : prev.colorIdx)
         : prev.colorIdx;
-      setBall?.({ballType: id, colorIdx});
+      setBall?.({ballType: id, colorIdx, visible: true});
       sync();
       close();
     };
     menu.appendChild(button);
     buttons.set(id, button);
+  }
+  if (removeBall) {
+    const divider = document.createElement('div');
+    divider.className = 'menu-divider';
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'menu-quit';
+    removeBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>移除玩具球';
+    removeBtn.onclick = () => {
+      close();
+      removeBall();
+    };
+    menu.append(divider, removeBtn);
   }
 
   document.addEventListener('pointerdown', event => {
@@ -150,6 +175,86 @@ export function createBallMenu({getBall, setBall}) {
       sync();
       menu.hidden = false;
       positionMenu(menu, x, y, bounds, 168);
+    },
+    close,
+    get visible() { return !menu.hidden; },
+    screenBounds(origin, dpr) {
+      return menuScreenBounds(menu, origin, dpr);
+    }
+  };
+}
+
+export function createBoxMenu({dropFood, spawnBall, getBall, hideBox}) {
+  const menu = document.getElementById('boxMenu');
+  if (!menu) {
+    return {open() {}, close() {}, get visible() { return false; }, screenBounds() { return null; }};
+  }
+
+  function close() { menu.hidden = true; }
+
+  const foodBtn = document.createElement('button');
+  foodBtn.type = 'button';
+  foodBtn.className = 'prop-food-btn';
+  foodBtn.innerHTML = `<svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11.5h13l-1.4 4.5H4.9z"/><path d="M6.5 9.5c.4-1.6 1.8-2.5 3.5-2.5s3.1.9 3.5 2.5"/></svg>投放美食`;
+  foodBtn.onclick = () => {
+    close();
+    dropFood?.();
+  };
+
+  const div1 = document.createElement('div');
+  div1.className = 'menu-divider';
+  const ballTitle = document.createElement('div');
+  ballTitle.className = 'prop-drawer-title';
+  ballTitle.textContent = '取出玩具球';
+
+  const ballGrid = document.createElement('div');
+  ballGrid.className = 'prop-ball-grid';
+  for (const {id, swatch} of DESKTOP_BALL_OPTIONS) {
+    const spec = BALL_TYPES[id];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'prop-ball-chip';
+    btn.innerHTML = `<span class="ball-dot" style="background:${swatch}" aria-hidden="true"></span>${spec.label}`;
+    btn.onclick = () => {
+      const prev = getBall?.() ?? {ballType: 'yarn', colorIdx: 0};
+      const colorIdx = id === 'bouncy' ? (prev.colorIdx + 1) % 5 : prev.colorIdx;
+      close();
+      spawnBall?.({ballType: id, colorIdx, visible: true});
+    };
+    ballGrid.appendChild(btn);
+  }
+
+  const div2 = document.createElement('div');
+  div2.className = 'menu-divider';
+  const hideBtn = document.createElement('button');
+  hideBtn.type = 'button';
+  hideBtn.className = 'prop-hide-btn';
+  hideBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">—</span>收起纸箱';
+  hideBtn.onclick = () => {
+    close();
+    hideBox?.();
+  };
+
+  menu.replaceChildren(foodBtn, div1, ballTitle, ballGrid, div2, hideBtn);
+
+  document.addEventListener('pointerdown', event => {
+    if (!menu.contains(event.target)) close();
+  });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+
+  return {
+    open(anchorX, anchorY, bounds) {
+      menu.hidden = false;
+      menu.style.width = Math.min(204, bounds.right - bounds.left - 16) + 'px';
+      const width = menu.offsetWidth;
+      const height = menu.offsetHeight;
+      const left = clamp(anchorX - width * 0.5, bounds.left + 8, Math.max(bounds.left + 8, bounds.right - width - 8));
+      const above = anchorY - height - 34;
+      const top = above >= bounds.top + 8
+        ? above
+        : clamp(anchorY + 34, bounds.top + 8, Math.max(bounds.top + 8, bounds.bottom - height - 8));
+      menu.style.left = left + 'px';
+      menu.style.top = top + 'px';
     },
     close,
     get visible() { return !menu.hidden; },

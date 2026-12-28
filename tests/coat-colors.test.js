@@ -181,7 +181,7 @@ test('Frog glasses leave a visible gap above the smile', () => {
 test('Frog hats leave the eyes visible during head motion', () => {
   const pet = animals.find(a => a.id === 'frog');
   const skin = pet.createSkin(), surface = accessorySurface();
-  for (const head of ['cap', 'straw', 'crown']) {
+  for (const head of ['cap', 'straw', 'topHat', 'cowboyHat', 'crown']) {
     const layer = createDecoration(pet, readOutfit(pet, {head}));
     for (const [clip, q] of [['idle', 0], ['tilt', 0.46], ['swim', 0.75], ['croak', 0.31], ['drink', 0.5]]) {
       for (const yaw of [-90, -45, 0, 45, 90]) {
@@ -255,4 +255,30 @@ test('Frog keeps legacy colors and the collar stays clear of both forelimbs', ()
     for (let i = 0; i < clip.frames; i++) check(frog.sample(name, frameProgress(clip, i)), name);
   }
   for (let i = 0; i < 180; i++) check(desktopTypingPose(frog, 0, i / 18, i / 30), 'typing');
+});
+
+test('Top hat, cowboy hat, sunglasses, and continuous crown base fit within primitive limits across all pets', () => {
+  const rec = {gpu: true, prims: new Float32Array(MAX_PRIMS * 12)};
+  for (const pet of animals) {
+    const skin = pet.createSkin();
+    for (const outfitSpec of [
+      {head: 'topHat', face: 'sunglasses', neck: 'bow'},
+      {head: 'cowboyHat', face: 'sunglasses'},
+      {head: 'crown', face: 'sunglasses'}
+    ]) {
+      const outfit = readOutfit(pet, outfitSpec);
+      assert.equal(outfit.head, outfitSpec.head, pet.id);
+      assert.equal(outfit.face, 'sunglasses', pet.id);
+      const layer = createDecoration(pet, outfit);
+      assert.equal(layer.glasses, true);
+      for (const yaw of [0, Math.PI / 4, Math.PI / 2, Math.PI]) {
+        const rig = pet.solve(pet.sample('idle', 0.25, yaw));
+        rec.count = 0;
+        skin.build(rec, rig);
+        layer(rec, rig, skin.material);
+        assert.ok(rec.count <= MAX_PRIMS, `${pet.id}/${outfitSpec.head}: ${rec.count}`);
+        assert.ok(rec.prims.subarray(0, rec.count * 12).every(Number.isFinite));
+      }
+    }
+  }
 });
