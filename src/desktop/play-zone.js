@@ -156,9 +156,9 @@ export function pointInPolygon(x, y, poly) {
   return inside;
 }
 
-export function nearestPointOnPolygon(x, y, poly) {
+export function nearestEdgeInfo(x, y, poly) {
   let bestDist = Infinity;
-  let best = poly[0];
+  let best = poly[0], bestAx = 0, bestAy = 0, bestBx = 0, bestBy = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[j], b = poly[i];
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -169,26 +169,94 @@ export function nearestPointOnPolygon(x, y, poly) {
     if (dist < bestDist) {
       bestDist = dist;
       best = {x: px, y: py};
+      bestAx = a.x; bestAy = a.y; bestBx = b.x; bestBy = b.y;
     }
   }
-  return best;
+  // Compute an inward-pointing unit normal at the closest boundary point.
+  let nx = 0, ny = 0;
+  const ex = bestBx - bestAx, ey = bestBy - bestAy;
+  const elen = Math.hypot(ex, ey);
+  if (elen > 1e-6) {
+    const ux = -ey / elen, uy = ex / elen;
+    if (pointInPolygon(best.x + ux * 1.5, best.y + uy * 1.5, poly)) {
+      nx = ux; ny = uy;
+    } else if (pointInPolygon(best.x - ux * 1.5, best.y - uy * 1.5, poly)) {
+      nx = -ux; ny = -uy;
+    }
+  }
+  if (nx === 0 && ny === 0) {
+    const center = playZoneCenter(poly);
+    const cx = (center?.x ?? best.x) - best.x;
+    const cy = (center?.y ?? best.y) - best.y;
+    const clen = Math.hypot(cx, cy);
+    if (clen > 1e-6) { nx = cx / clen; ny = cy / clen; }
+  }
+  return {x: best.x, y: best.y, dist: bestDist, nx, ny};
 }
 
-export function clampToPlayZone(x, y, poly) {
-  if (!poly || poly.length < 3 || pointInPolygon(x, y, poly)) return {x, y};
-  return nearestPointOnPolygon(x, y, poly);
+export function nearestPointOnPolygon(x, y, poly) {
+  const info = nearestEdgeInfo(x, y, poly);
+  return {x: info.x, y: info.y};
+}
+
+export function distanceToPolygonEdge(x, y, poly) {
+  if (!poly || poly.length < 3) return Infinity;
+  return nearestEdgeInfo(x, y, poly).dist;
+}
+
+export function clampToPlayZone(x, y, poly, inset = 0) {
+  if (!poly || poly.length < 3) return {x, y};
+  const inside = pointInPolygon(x, y, poly);
+  if (inside && inset <= 0) return {x, y};
+  const edge = nearestEdgeInfo(x, y, poly);
+  if (inside && edge.dist >= inset) return {x, y};
+  const margin = Math.max(inset, 1.5);
+  for (const k of [1, 0.7, 0.45, 0.25, 0.12]) {
+    const step = margin * k;
+    if (step < 1) continue;
+    const cx = edge.x + edge.nx * step;
+    const cy = edge.y + edge.ny * step;
+    if (pointInPolygon(cx, cy, poly)) return {x: cx, y: cy};
+  }
+  if (edge.nx || edge.ny) {
+    const cx = edge.x + edge.nx * 1.5;
+    const cy = edge.y + edge.ny * 1.5;
+    if (pointInPolygon(cx, cy, poly)) return {x: cx, y: cy};
+  }
+  const center = playZoneCenter(poly);
+  if (center) {
+    const dx = center.x - edge.x, dy = center.y - edge.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 1e-4) {
+      for (const step of [Math.min(margin, dist), Math.min(margin * 0.5, dist), Math.min(2, dist)]) {
+        const cx = edge.x + (dx / dist) * step;
+        const cy = edge.y + (dy / dist) * step;
+        if (pointInPolygon(cx, cy, poly)) return {x: cx, y: cy};
+      }
+    }
+    return center;
+  }
+  return {x: edge.x, y: edge.y};
+}
+
+export function segmentInPolygon(a, b, poly, samples = 6) {
+  if (!poly || poly.length < 3) return true;
+  for (let i = 1; i <= samples; i++) {
+    const t = i / (samples + 1);
+    if (!pointInPolygon(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, poly)) return false;
+  }
+  return true;
 }
 
 // Keep a rolling ball inside the play zone and reflect its velocity off the boundary.
 export function bounceBallInPlayZone(toy, poly) {
   if (!poly || poly.length < 3 || pointInPolygon(toy.x, toy.y, poly)) return false;
-  const clamped = nearestPointOnPolygon(toy.x, toy.y, poly);
-  const nx = clamped.x - toy.x, ny = clamped.y - toy.y;
-  const len = Math.hypot(nx, ny);
+  const edge = nearestEdgeInfo(toy.x, toy.y, poly);
+  const clamped = clampToPlayZone(toy.x, toy.y, poly, 1.5);
   toy.x = clamped.x;
   toy.y = clamped.y;
-  if (len > 1e-4) {
-    const ux = nx / len, uy = ny / len;
+  const ux = edge.nx, uy = edge.ny;
+  if (ux || uy) {
     const dot = toy.vx * ux + toy.vy * uy;
     if (dot < 0) {
       toy.vx = (toy.vx - 2 * dot * ux) * 0.78;
@@ -226,13 +294,19 @@ export function playZoneCenter(poly) {
   return bestPoint;
 }
 
-export function randomPointInPlayZone(poly, random = Math.random) {
+export function randomPointInPlayZone(poly, random = Math.random, inset = 0, from = null) {
   if (!poly || poly.length < 3) return null;
   const b = polygonBounds(poly);
-  for (let i = 0; i < 24; i++) {
+  let fallback = null;
+  for (let i = 0; i < 32; i++) {
     const x = b.left + random() * (b.right - b.left);
     const y = b.top + random() * (b.bottom - b.top);
-    if (pointInPolygon(x, y, poly)) return {x, y};
+    if (!pointInPolygon(x, y, poly)) continue;
+    const pt = inset > 0 ? clampToPlayZone(x, y, poly, inset) : {x, y};
+    if (!fallback) fallback = pt;
+    if (from && !segmentInPolygon(from, pt, poly)) continue;
+    if (inset > 0 && distanceToPolygonEdge(pt.x, pt.y, poly) < inset * 0.6) continue;
+    return pt;
   }
-  return playZoneCenter(poly);
+  return fallback ?? playZoneCenter(poly);
 }

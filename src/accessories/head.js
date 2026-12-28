@@ -85,7 +85,8 @@ export function buildHead(s, rig, choice, colors, pet) {
   if (choice === 'crown') return crown(s, frame(rig.joints.head, rig.axes.head), colors, pet.species);
   if (choice === 'headphones') {
     if (pet.species === '青蛙') {
-      return headphones(s, frame(rig.joints.head, rig.axes.head).offset(0, -1, -1), colors, 25.5, 20.5);
+      // Counter the frog head's upward rest pitch (-0.36) and shift forward onto the cheeks/crown.
+      return headphones(s, frame(rig.joints.head, rig.axes.head).offset(0, -1.5, 6.5, 0, 0.36), colors, 24.5, 24.5);
     }
     return headphones(s, head, colors, mount?.width);
   }

@@ -51,8 +51,9 @@ export function advanceFlight(animal, actor, world, previous, dt, random) {
   const v = smoothstep(TAKEOFF, LANDING, q);
   const x = end.x - actor.x, y = end.y - actor.y;
   const step = Math.min((v - u) / Math.max(1e-8, 1 - u), 560 * scale * dt / Math.max(1, Math.hypot(x, y)));
-  actor.x += x * step;
-  actor.y += y * step;
+  const moved = bounds(actor.x + x * step, actor.y + y * step);
+  actor.x = moved.x;
+  actor.y = moved.y;
 
   if (chasing && q >= LANDING) {
     const gap = Math.hypot(actor.x + bill.x * scale - toy.x, actor.y + bill.y * scale - toy.y);

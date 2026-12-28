@@ -1143,10 +1143,15 @@ test('Lasso play zone auto-closes, simplifies, smooths and keeps pets inside onc
     assert.equal(pointInPolygon(center.x, center.y, zone), true);
     const clamped = clampToPlayZone(900, 300, zone);
     assert.ok(clamped.x < 400 && Math.abs(clamped.y - 300) < 40);
+    // Clamped points on any side must strictly satisfy pointInPolygon (no boundary flicker).
+    for (const pt of [{x: 900, y: 300}, {x: 10, y: 300}, {x: 240, y: 10}, {x: 240, y: 650}]) {
+      const c = clampToPlayZone(pt.x, pt.y, zone);
+      assert.equal(pointInPolygon(c.x, c.y, zone), true);
+    }
     // Rolling ball hitting the zone boundary bounces back inside.
     const ball = {...createBall(), x: 500, y: 300, vx: 300, vy: 0};
     assert.equal(bounceBallInPlayZone(ball, zone), true);
-    assert.ok(ball.x < 400 && ball.vx < 0);
+    assert.ok(ball.x < 400 && ball.vx < 0 && pointInPolygon(ball.x, ball.y, zone));
     writePlayZone(zone, controls, true);
     assert.deepEqual(readPlayZone(), zone);
     // Toggling enabled off keeps saved controls & polygon without applying containment.
@@ -1168,13 +1173,12 @@ test('Lasso play zone auto-closes, simplifies, smooths and keeps pets inside onc
     assert.equal(pointInPolygon(pet.actor.x, pet.actor.y, zone), false);
     for (let i = 0; i < 420; i++) pet.update(frame, 1 / 60, false);
     assert.equal(pointInPolygon(pet.actor.x, pet.actor.y, zone), true);
-    // Even after entering and continuing to update with cursor far outside, pet stays inside.
-    for (let i = 0; i < 240; i++) {
+    // Even after entering and continuing to update with cursor & typing far outside, pet stays strictly inside.
+    for (let i = 0; i < 360; i++) {
+      frame.typing_active = i >= 120 && i < 240;
+      frame.typing_rate = frame.typing_active ? 4 : 0;
       pet.update(frame, 1 / 60, false);
-      const inside = pointInPolygon(pet.actor.x, pet.actor.y, zone);
-      const near = Math.hypot(pet.actor.x - clampToPlayZone(pet.actor.x, pet.actor.y, zone).x,
-        pet.actor.y - clampToPlayZone(pet.actor.x, pet.actor.y, zone).y) < 1;
-      assert.ok(inside || near);
+      assert.equal(pointInPolygon(pet.actor.x, pet.actor.y, zone), true);
     }
   } finally {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
