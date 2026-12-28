@@ -27,6 +27,20 @@ export function desktopTypingPose(animal, yaw, beat, time = 0, tailSide = typing
     pose.body.roll += Math.sin(beat * Math.PI) * 0.055;
     return pose;
   }
+  if (animal.species === '仓鼠') {
+    const pose = animal.sample('sit', (time % 2.8) / 2.8, yaw);
+    const press = smoothstep(0.12, 0.42, phase) * (1 - smoothstep(0.52, 0.85, phase));
+    const left = Math.floor(beat) % 2 === 0;
+    pose.leftHand = {x:keyX(leftKey), y:6.0 - (left ? press * 3.2 : 0), z:28};
+    pose.rightHand = {x:keyX(rightKey), y:6.0 - (left ? 0 : press * 3.2), z:28};
+    pose.chest.z += 3.5;
+    pose.chest.y -= 3.0;
+    pose.chest.roll += Math.sin(beat * Math.PI) * 0.05;
+    pose.head.z += 4.5;
+    pose.head.y -= 3.5;
+    pose.head.pitch += 0.24 + press * 0.07;
+    return pose;
+  }
   if (animal.species === '鸭') {
     const pose = animal.sample('sit', (time % 7) / 7, yaw);
     const peck = animal.sample('peck', phase);

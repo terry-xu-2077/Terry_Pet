@@ -309,7 +309,7 @@ test('Playground migrates rest/wake, explore, and social into brain decisions wi
 });
 
 test('All species provide a valid beg clip and persistent care drives beg, feed, memory, and offline progression', () => {
-  for (const id of ['siamese', 'duckling', 'frog']) {
+  for (const id of ['siamese', 'duckling', 'frog', 'goldenHamster']) {
     const animal = animals.find(a => a.id === id);
     assert.ok(animal.clips.beg, `${id} missing beg clip`);
     for (const q of [0, 0.25, 0.5, 0.75]) {
@@ -348,10 +348,12 @@ test('All species provide a valid beg clip and persistent care drives beg, feed,
   scene.resize(1000, 800, 1, 80, 700);
   scene.selectMode('follow');
   Object.assign(scene.world.toy, {x: 920, y: 650, vx: 0, vy: 0});
+  scene.move(scene.actor.x, scene.actor.y + 70, 100, 1);
   for (let i = 0; i < 20; i++) scene.advance(dt);
   assert.equal(scene.decision.intent, 'beg');
   assert.equal(scene.decision.reason, 'hungry');
   assert.equal(scene.actor.mode, 'beg');
+  assert.equal(scene.actor.clip, 'beg');
 
   const beforeAffinity = reloaded.affinity;
   assert.equal(scene.feed(0.5), true);

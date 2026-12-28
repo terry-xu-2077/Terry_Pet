@@ -15,7 +15,7 @@ export const playZoneKey = 'TerryPet.desktop.zone.v1';
 export const sessionStateKey = id => `TerryPet.desktop.state.v1:${String(id || 'main')}`;
 
 const RESTORABLE_ACTIVITIES = new Set(['rest', 'wander', 'mouse']);
-const RESTORABLE_MODES = new Set(['follow', 'sit', 'sleep', 'beg']);
+const RESTORABLE_MODES = new Set(['follow', 'sit', 'sleep']);
 
 export function readPetSessionState(id = 'main') {
   try {

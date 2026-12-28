@@ -20,8 +20,10 @@ export function shadeSurfaceAndOutline(s, rig, material) {
   for (let y = y0; y <= y1; y++) {
     const row = y * w;
     for (let x = x0, idx = row + x0; x <= x1; x++, idx++) {
-      if (parts[idx] === 0) continue;
-      if (parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0) {
+      const id = parts[idx];
+      if (id === 0 || id >= 144) continue;
+      if (parts[idx - 1] === 0 || parts[idx - 1] >= 144 || parts[idx + 1] === 0 || parts[idx + 1] >= 144 ||
+          parts[idx - w] === 0 || parts[idx - w] >= 144 || parts[idx + w] === 0 || parts[idx + w] >= 144) {
         for (let m = 0; m < kLen; m += 2) {
           const dst = idx + kOffsets[m];
           const av = kOffsets[m + 1];
@@ -118,7 +120,7 @@ export function shadeSurfaceAndOutline(s, rig, material) {
       }
 
       // Smooth 1px inner-edge anti-aliasing against the dark outline ring behind the silhouette
-      const isEdge = parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0;
+      const isEdge = id < 144 && (parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0);
       pix32[idx] = isEdge ? blend32(COL_INK, col, 0.65) : col;
     }
   }

@@ -25,6 +25,7 @@ try {
       dispatchEvent(new StorageEvent('storage', {key}));
     };
     window.qaRoster(5);
+    localStorage.setItem('TerryPet.desktop.propbox.v2', JSON.stringify({visible:false}));
     if (location.pathname === '/index.html') {
       localStorage.setItem('TerryPet.desktop.profile.v1', JSON.stringify({
         animalId:'frog', username:'QA', petName:'团子', pointBudget:20, outfit:{head:'straw', neck:'bell', face:'glasses'}
@@ -146,8 +147,8 @@ try {
   assert.deepEqual(await sliders.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), names);
   const balances = page.locator('#desktopTraitBalance');
   const initial = await sliders.evaluateAll(nodes => nodes.map(node => Number(node.value)));
-  assert.equal(initial.reduce((sum, value) => sum + value, 0), 20);
-  assert.equal(await balances.textContent(), '剩余 0 / 20 点');
+  assert.equal(initial.reduce((sum, value) => sum + value, 0), 32);
+  assert.equal(await balances.textContent(), '剩余 0 / 32 点');
   const setPoints = async (name, points) => {
     await page.getByRole('slider', {name}).evaluate((input, value) => {
       input.value = value;
@@ -164,7 +165,7 @@ try {
     await picker.selectOption(type);
     assert.equal(await label.textContent(), 'MBTI · ' + type);
     const template = await values();
-    assert.equal(template.reduce((sum, n) => sum + n, 0), 20);
+    assert.equal(template.reduce((sum, n) => sum + n, 0), 32);
     assert.deepEqual(template.slice(-2), initial.slice(-2));
   }
   await picker.selectOption('ISFJ');
@@ -172,7 +173,7 @@ try {
   assert.ok(companion[5] >= 8);
   await setPoints('粘人', companion[5] - 1);
   assert.equal(await label.textContent(), 'MBTI ≈ ISFJ');
-  assert.equal(await balances.textContent(), '剩余 1 / 20 点');
+  assert.equal(await balances.textContent(), '剩余 1 / 32 点');
   await picker.selectOption('ISFJ');
   assert.deepEqual(await values(), companion);
   await picker.selectOption('ESTP');
@@ -188,17 +189,19 @@ try {
     await setPoints(name, 10);
   }
   const capped = await sliders.evaluateAll(nodes => nodes.map(node => Number(node.value)));
-  assert.equal(capped.reduce((sum, points) => sum + points, 0), 20);
-  assert.equal(await balances.textContent(), '剩余 0 / 20 点');
+  assert.equal(capped.reduce((sum, points) => sum + points, 0), 32);
+  assert.equal(await balances.textContent(), '剩余 0 / 32 点');
   await page.getByRole('button', {name: '恢复默认'}).click();
   assert.deepEqual(await sliders.evaluateAll(nodes => nodes.map(node => Number(node.value))), initial);
   for (const name of names) await setPoints(name, 1);
   await setPoints('敏捷', 10);
-  await setPoints('耐力', 4);
-  assert.ok(await picker.isDisabled());
+  await setPoints('耐力', 10);
+  assert.ok(await picker.isEnabled()); // 32 points always leave at least 12 for temperament.
   await setPoints('敏捷', 2);
   await setPoints('耐力', 2);
   assert.ok(await picker.isEnabled());
+  await setPoints('话痨', 7);
+  await setPoints('贪玩', 7);
   await setPoints('好奇', 3);
   await setPoints('粘人', 10);
   assert.equal((await values())[5], 9);
@@ -209,7 +212,7 @@ try {
   await page.waitForFunction(() => qa.saved);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')));
   assert.equal(saved.personality.curiosity, 0.2);
-  assert.equal(saved.pointBudget, 20);
+  assert.equal(saved.pointBudget, 32);
   await page.reload();
   await page.getByRole('heading', {name:'性格与能力'}).waitFor();
   assert.equal(await page.getByRole('slider', {name:'好奇'}).inputValue(), '2');
@@ -227,16 +230,16 @@ try {
     localStorage.setItem(key, JSON.stringify(profile));
   });
   await page.reload();
-  await page.getByRole('button', {name:'重置为20点'}).waitFor();
+  await page.getByRole('button', {name:'重置为32点'}).waitFor();
   assert.deepEqual(await values(), [6,4,5,5,5,10,4,6]);
   assert.equal(await balances.textContent(), '剩余 0 / 45 点');
-  await page.getByRole('button', {name:'重置为20点'}).click();
+  await page.getByRole('button', {name:'重置为32点'}).click();
   assert.deepEqual(await values(), initial);
   await page.getByRole('button', {name:'保存并返回'}).click();
   await page.waitForFunction(() => qa.saved);
   await page.reload();
   await page.getByRole('button', {name:'恢复默认'}).waitFor();
-  assert.equal(await balances.textContent(), '剩余 0 / 20 点');
+  assert.equal(await balances.textContent(), '剩余 0 / 32 点');
   // Random creation is a draft. Appearance edits never re-roll traits or other pets.
   const coat = page.locator('.coat-controls');
   const swatches = () => coat.locator('input').evaluateAll(inputs => inputs.map(input => input.value));
@@ -244,7 +247,7 @@ try {
   await page.click('#addDesktopPet');
   const created = await values();
   const rolled = await swatches();
-  assert.equal(created.reduce((sum, n) => sum + n), 20);
+  assert.equal(created.reduce((sum, n) => sum + n), 32);
   await avatars.first().click();
   assert.deepEqual(await swatches(), original);
   await avatars.last().click();
@@ -252,7 +255,7 @@ try {
   assert.deepEqual(await swatches(), rolled);
   await page.click('#randomizePetBtn');
   const randomized = await values();
-  assert.equal(randomized.reduce((sum, n) => sum + n), 20);
+  assert.equal(randomized.reduce((sum, n) => sum + n), 32);
   await page.click('.breed-tile[data-id="frog"]');
   await page.click('#clearOutfitBtn');
   await page.click('[data-choice="straw"]');
@@ -296,7 +299,7 @@ try {
   });
   assert.equal(newPet.outfit.coat.id, 'ginger');
   assert.deepEqual(newPet.outfit.coat.colors.slice(0, 2), ['#00ff00', '#ff0000']);
-  assert.equal(newPet.pointBudget, 20);
+  assert.equal(newPet.pointBudget, 32);
   await page.reload();
   await coat.getByRole('button', {name:'随机毛色'}).click();
   assert.notDeepEqual(await swatches(), original);

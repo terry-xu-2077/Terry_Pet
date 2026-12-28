@@ -1,4 +1,5 @@
 import { drawTennisBall } from '../toys/tennis-draw.js';
+import {drawFoodBubble} from '../engine/render/treat.js';
 import { mix, TAU } from '../engine/math.js';
 import {carriedBallScale, yarnCarryWeight, yarnInMouth} from '../toys/yarn-play.js';
 const {min} = Math;
@@ -58,4 +59,5 @@ export function drawPlayground(ctx, scene, showBones, decorate) {
     animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
     drawTennisBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
   }
+  if (actor.clip === 'beg') drawFoodBubble(ctx, actor.x, actor.y, scale, actor, animal, actor.y, actor.x, world.width - actor.x);
 }

@@ -210,10 +210,11 @@ test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sy
     assert.deepEqual(subsequent.map(msg => msg.type), ['goal_scored']);
 
     // Soundwave broadcast
-    const waveP = waitMsg(ws2, m => m.type === 'soundwave');
-    ws1.send(JSON.stringify({type: 'soundwave', nx: 0.4, ny: 0.5, kind: 'meow'}));
-    const waveMsg = await waveP;
-    assert.equal(waveMsg.kind, 'meow');
+    for (const kind of ['meow', 'squeak']) {
+      const waveP = waitMsg(ws2, m => m.type === 'soundwave');
+      ws1.send(JSON.stringify({type: 'soundwave', nx: 0.4, ny: 0.5, kind}));
+      assert.equal((await waveP).kind, kind);
+    }
 
     // Prop broadcast (box)
     const propP = waitMsg(ws2, m => m.type === 'prop' && m.prop.kind === 'box');

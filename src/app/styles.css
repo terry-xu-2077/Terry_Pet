@@ -179,6 +179,26 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
 .swatches input::-moz-color-swatch{border:0;border-radius:50%}
 .swatches button{margin-left:auto}
 .coat-controls .swatches button+button{margin-left:0}
+.fit-tuner{margin-top:10px;border:1px solid var(--mist);border-radius:12px;background:var(--tint);padding:8px 10px}
+.fit-tuner summary{cursor:pointer;font-size:13px;font-weight:700;color:#4a3d34;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.fit-tuner summary::after{content:'▾';font-size:12px;opacity:.7;transition:transform .15s}
+.fit-tuner[open] summary::after{transform:rotate(180deg)}
+.fit-body{margin-top:8px;display:flex;flex-direction:column;gap:7px}
+.fit-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fit-row label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#5a4d43;font-weight:600}
+.fit-row select{font-size:12px;padding:4px 6px;border-radius:8px;border:1px solid var(--mist);background:var(--paper);color:inherit}
+.fit-sliders{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.fit-slider{display:flex;flex-direction:column;gap:2px;font-size:11px;color:#5a4d43}
+.fit-slider span{display:flex;justify-content:space-between;align-items:center}
+.fit-slider output{font-variant-numeric:tabular-nums;font-weight:700;color:#302620}
+.fit-slider input[type=range]{width:100%;margin:0;accent-color:var(--rose)}
+.fit-empty{margin:4px 0;font-size:12px;color:#7a6b60;text-align:center}
+.fit-actions{display:flex;gap:6px;margin-top:2px}
+.fit-actions button{flex:1;padding:6px 8px;border-radius:9px;border:1px solid var(--mist);background:var(--paper);font-size:12px;font-weight:700;cursor:pointer;color:#42362d}
+.fit-actions .fit-copy{background:#302620;color:#fffaf0;border-color:#302620}
+.fit-actions .fit-copy:hover:enabled{background:#483930}
+.fit-actions button:disabled{opacity:.45;cursor:not-allowed}
+.fit-out{width:100%;box-sizing:border-box;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.35;padding:6px 8px;border-radius:8px;border:1px solid var(--mist);background:var(--paper);color:#3a3029;resize:vertical}
 @media(max-width:850px){
   #dressBtn span{display:none}
   #dressBtn{padding:0;min-width:40px}

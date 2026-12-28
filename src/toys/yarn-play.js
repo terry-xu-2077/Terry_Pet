@@ -6,10 +6,10 @@ import {CLIPS as catClips} from '../animals/cat/clips.js';
 import {aimTongue, frogBite} from '../animals/frog/tongue.js';
 
 const snapTime = 0.10;
-const swatTime = 0.32;
+export const swatTime = 0.32, strikeTime = 0.44;
 const pounceDuration = catClips.pounce.duration;
 const pounceImpact = pounceDuration * pouncePhase;
-const catLeap = {duration: pounceDuration, impact: pounceImpact, reach: 78, strength: 1.55};
+export const pounceLeap = {duration: pounceDuration, impact: pounceImpact, reach: 78, strength: 1.55};
 const animatedPhases = new Set(['pounce', 'lift', 'carry', 'drop', 'swat']);
 
 export const yarnNoticeRadius = drive => 285 + 235 * clamp(drive ?? 0.55);
@@ -95,6 +95,14 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
       job.approach = null;
       job.incomingSince = null;
     };
+    const resumePlay = () => {
+      const nextPet = chaser(pets, toy, interestDriven ? undefined : pet.slot);
+      if (interestDriven) {
+        if (nextPet || pet.keeps_yarn) handOver(nextPet);
+        else finish(1);
+      } else if (job.tapsLeft) handOver(nextPet);
+      else finish(5 + 8 * (1 - (pet.ball_drive ?? 0.55)));
+    };
     if (job.free_play && (!pet?.play_available || pet.airborne)) {
       pet = chaser(pets, toy, job.slot);
       if (pet) handOver(pet);
@@ -144,7 +152,8 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     const incoming = pet.intercept == null && !pet.is_duck && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
     job.incomingSince = incoming ? job.incomingSince ?? time : null;
     const reacted = !incoming || time - job.incomingSince >= ballReactionDelay(pet.agility);
-    const canPounce = () => aerial ? aerial.canStart(pet, range, facing(pet, toy), rollingSpeed) :
+    const canPounce = () => pet.aerial_clear === false ? false :
+      aerial ? aerial.canStart(pet, range, facing(pet, toy), rollingSpeed) :
       !pet.is_duck && pet.running && pet.ball_interest >= 0.78 && rollingSpeed > 65 * pet.scale &&
       range >= 82 * pet.scale && range <= 285 * pet.scale && facing(pet, toy) < 0.65;
     if (job.phase === 'seek') {
@@ -175,7 +184,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
         setPhase(partner || job.free_play ? 'swat' : 'lift');
       }
     } else if (job.phase === 'pounce') {
-      const leap = pet.is_duck && aerial ? aerial.flight : catLeap;
+      const leap = pet.is_duck && aerial ? aerial.flight : pounceLeap;
       if (aerial && pet.aerial_clear === false) setPhase('recover');
       else {
         if (!job.pounceContact && elapsed >= leap.impact) {
@@ -185,7 +194,11 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
             launched = true;
           }
         }
-        if (elapsed >= leap.duration) setPhase('recover');
+        // The flight clip already includes wing folding and a landing squat.
+        if (elapsed >= leap.duration) {
+          if (pet.is_duck) resumePlay();
+          else setPhase('recover');
+        }
       }
     } else if (job.phase === 'lift' && elapsed >= pickupDuration) {
       setPhase('carry');
@@ -230,12 +243,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
       lastStrike = {slot: pet.slot, time};
       return {job: {...job, elapsed: 0, struck: pet.slot, strike_elapsed: 0}, launched: true};
     } else if (job.phase === 'recover' && elapsed >= 0.58) {
-      const nextPet = chaser(pets, toy, interestDriven ? undefined : pet.slot);
-      if (interestDriven) {
-        if (nextPet || pet.keeps_yarn) handOver(nextPet);
-        else finish(1);
-      } else if (job.tapsLeft) handOver(nextPet);
-      else finish(5 + 8 * (1 - (pet.ball_drive ?? 0.55)));
+      resumePlay();
     } else if (job.phase === 'receive') {
       if (reacted && range <= (pet.ball_reach ?? 42) * pet.scale) {
         toy.vx = toy.vy = 0;
@@ -248,7 +256,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     } else if (job.phase === 'align') {
       if ((!pet.moving && facing(pet, toy) < 0.4) || elapsed > 0.8) setPhase('swat');
     }
-    const strike = lastStrike && time - lastStrike.time < 0.44 ? lastStrike : null;
+    const strike = lastStrike && time - lastStrike.time < strikeTime ? lastStrike : null;
     // Keep the existing swat pose and wire format, including for secondary windows.
     const poseTime = job && (time - job.since) * (job.intercept ? swatTime / snapTime : 1);
     return job ? {job: {...job, elapsed: poseTime,
@@ -266,7 +274,7 @@ export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35, t
   if (elapsed < pounceImpact) {
     actor.yaw = wrapAngle(actor.yaw + clamp(wrapAngle(angle - actor.yaw), -6 * dt, 6 * dt));
   }
-  if (elapsed < takeoffPhase * pounceDuration || elapsed > pounceImpact + 0.04) return;
+  if (elapsed < takeoffPhase * pounceDuration || elapsed > pounceImpact) return;
   const gap = distance(actor, aim) - reach * scale;
   if (gap <= 0) return;
   const step = Math.min(gap, 1040 * dt * scale, gap * dt / Math.max(0.035, pounceImpact - elapsed));
@@ -306,22 +314,23 @@ export function yarnChaseGuide(actor, toy, slot, scale) {
 
 export function yarnPlayPose(animal, pose, job, strike) {
   if (strike !== null) {
-    const progress = strike / 0.44;
+    const progress = strike / strikeTime;
     const phase = mix(strikePhase, 1, progress);
     return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : animal.tap, phase, pose.root.yaw),
       1 - smoothstep(0.45, 1, progress));
   }
   if (!job) return pose;
   const {phase, elapsed} = job;
-  if (phase === 'pounce' && animal.clips.pounce) {
+  const interceptClip = animal.intercept;
+  if (phase === 'pounce' && animal.clips[interceptClip]) {
     const progress = clamp(elapsed / pounceDuration);
-    return animal.pose.lerp(pose, animal.sample('pounce', progress, pose.root.yaw),
+    return animal.pose.lerp(pose, animal.sample(interceptClip, progress, pose.root.yaw),
       smoothstep(0, 0.10, progress) * (1 - smoothstep(0.88, 1, progress)));
   }
   if (phase === 'lift' || phase === 'drop') {
     const progress = elapsed / (phase === 'lift' ? pickupDuration : 0.64);
+    if (phase === 'lift' && animal.clips.pickup) return animal.sample('pickup', progress, pose.root.yaw);
     if (pose.tongue) {
-      if (phase === 'lift') return animal.sample('pickup', progress, pose.root.yaw);
       pose.tongue.grip = yarnCarryWeight(job);
       pose.tongue.extend = 1 - smoothstep(0.15, 0.42, elapsed);
       pose.face.open = 0.32 * pose.tongue.extend;

@@ -1499,7 +1499,7 @@ test('Desktop duckling sprints 2-3 steps and launches an aerial flying pounce at
     }
   });
   try {
-    map.set('TerryPet.desktop.profile.v1', JSON.stringify({animalId: 'duckling'}));
+    map.set('TerryPet.desktop.profile.v1', JSON.stringify({animalId: 'duckling', username: 'QA', petName: '小鸭'}));
     writeDesktopBall({ballType: 'yarn', colorIdx: 0, visible: false});
     const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
     const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
@@ -1510,6 +1510,7 @@ test('Desktop duckling sprints 2-3 steps and launches an aerial flying pounce at
       extra_balls: []
     };
     pet.init(frame);
+    assert.equal(pet.petPoint().is_duck, true);
     pet.actor.x = 300;
     pet.actor.y = 420;
     pet.actor.yaw = Math.PI / 2;

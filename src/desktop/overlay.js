@@ -514,6 +514,7 @@ function feedPetWithTreat(pet) {
     x: pet.actor.x + Math.sin(yaw) * 26 * s,
     y: pet.actor.y + Math.cos(yaw) * 14 * s
   });
+  if (treat) treat.fedSlot = pet.slot;
   pet.feed(0.45);
 }
 

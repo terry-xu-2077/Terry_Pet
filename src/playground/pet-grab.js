@@ -1,6 +1,7 @@
 export function petGrabArea(actor, scale, species) {
   const s = Math.max(0.4, scale);
   if (species === '青蛙') return {x:actor.x, y:actor.y - (20 + (actor.lift || 0) * 0.927) * s, rx:30*s, ry:24*s};
+  if (species === '仓鼠') return {x:actor.x, y:actor.y - (32 + (actor.lift || 0) * 0.927) * s, rx:28*s, ry:26*s};
   const cat = species === '猫';
   const neckY = (cat ? 40 : 34) * s * 0.927;
   const lift = (actor.lift || 0) * s * 0.927;

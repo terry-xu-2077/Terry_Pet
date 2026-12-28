@@ -657,7 +657,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
           petName: client.profile?.petName || '小宠物',
           nx: Number(msg.nx) || 0.5,
           ny: Number(msg.ny) || 0.5,
-          kind: ['quack', 'croak'].includes(msg.kind) ? msg.kind : 'meow'
+          kind: ['quack', 'croak', 'squeak'].includes(msg.kind) ? msg.kind : 'meow'
         }, id);
       } else if (msg.type === 'spawn_prop') {
         pruneProps();

@@ -36,7 +36,7 @@ export function createStudio(animal, renderScene, initialClip) {
 
   function switchAnimal(entry) {
     const shared = animal.clips === entry.clips;
-    if (studio.clip === animal.intercept && entry.intercept) studio.clip = entry.intercept;
+    if (studio.clip === animal.intercept) studio.clip = entry.intercept ?? 'run';
     animal = entry;
     studio.animal = entry.id;
     if (!Object.hasOwn(entry.clips, studio.clip)) studio.clip = entry.initial;

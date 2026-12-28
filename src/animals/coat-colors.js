@@ -22,7 +22,10 @@ export const coats = {
   frog: coat('背部 肚皮 腮红 条纹', 'c1de63 fff0cd f5b093 83b449', '91ce6c fff3cd f9bb98 538f52', '9bc886 fff2da f9ac96 56895d', 'd3df71 fff6dc f8bf99 90ac43'),
   naiwaFrog: coat('背部 肚皮 手脚 眼圈', 'f6d757 f6ecd4 7f6e48 93c57b', 'fae072 f9f1dc 8c7a52 9ece86', 'eec848 f2e5c6 736340 84b86d', 'f7de68 f8efda 89774f a0cf88'),
   orangeFrog: coat('背部 肚皮 腮红 条纹', 'f7a846 fff0d2 f28d79 d46326', 'fba03c fff2d8 f59680 c8541e', 'f3b854 fff4dc f49b84 c96d28', 'f09238 ffeccf ee8470 bd4e1b'),
-  mallard: coat('身体 头顶 胸羽', 'cacfd6 6bae5c a46e49', 'b4b6b3 2f6754 804730', 'c9c6bf 447c68 9b573a', 'a7aaa9 295655 704233')
+  mallard: coat('身体 头顶 胸羽', 'cacfd6 6bae5c a46e49', 'b4b6b3 2f6754 804730', 'c9c6bf 447c68 9b573a', 'a7aaa9 295655 704233'),
+  goldenHamster: coat('背毛 肚皮 脸颊 鼻爪', 'f2be76 fffaf0 f3b0a2 f2a89e', 'f5c882 fffbf4 f6b8aa f5aea4', 'e8ab5e fff6e8 eda596 eb9f95', 'f0ca8c fffcf5 f4bcb0 f0aca2'),
+  silverHamster: coat('底毛 背纹 耳背 鼻爪', 'f9f1e2 948d81 736960 f0a79d', 'fcf6ea 857f74 665e56 f4aea4', 'f2e8d6 a29a8c 7f756a ec9f95', 'f7efe0 7c7872 5f5a55 f2aba1'),
+  greyHamster: coat('背毛 腹毛 白脸 鼻爪', '7b7f85 d4d6da f8f7f4 efa39c', '6d7178 c8cbd0 faf9f6 f2a9a2', '8c9096 dcdee2 fbfaf8 ed9e96', '75787d d0d2d6 f5f4f1 f0a59d')
 };
 
 export function readCoat(id, colors) {

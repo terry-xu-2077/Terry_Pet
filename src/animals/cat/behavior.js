@@ -24,7 +24,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
       if (name === 'pet') return clipPet(progress, cat.petLean, cat.petWasSitting);
     },
     onEnd(finished) {
-      if (cat.mode === 'paw' || cat.mode === 'meow') cat.mode = 'follow';
+      if (cat.mode === 'paw' || cat.mode === 'meow' || cat.mode === 'perform') cat.mode = 'follow';
       if (finished === 'wake') {
         cat.justWoke = true;
         cat.quirkCooldown = 0;
@@ -159,7 +159,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     else if (id === 'stretch') transitionTo('stretch', 0.22);
     else if (id === 'sleep') transitionTo('lieDown', 0.24);
     else if (id === 'drink') transitionTo('drink', 0.22);
-    else if (id === 'eat') transitionTo('eat', 0.22);
+    else if (id === 'eat' || id === 'beg') transitionTo(id, 0.22);
     else if (id === 'tennis') {
       cat.ballInterest = 1;
       cat.nextBallHit = simTime;

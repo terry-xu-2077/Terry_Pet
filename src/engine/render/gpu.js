@@ -19,8 +19,27 @@ export const DUCK_PLUMAGE_IDS = {
 export const FROG_COAT_IDS = {
   frog: 0, naiwaFrog: 1, orangeFrog: 2
 };
+export const HAMSTER_COAT_IDS = {
+  goldenHamster: 0, silverHamster: 1, greyHamster: 2
+};
 
-// --- Pass 1: Instanced analytic ellipsoid rasterizer (hardware depth test) ---
+const MODEL_TO_NDC = `
+vec2 modelToNdc(vec2 p) {
+  return vec2(
+    ((p.x + ${MODEL_X0.toFixed(1)}) / ${MODEL_W.toFixed(1)}) * 2.0 - 1.0,
+    1.0 - ((p.y + ${MODEL_Y0.toFixed(1)}) / ${MODEL_H.toFixed(1)}) * 2.0
+  );
+}
+`;
+const GEO_OUTPUT = `
+// Larger z is closer to the viewer.
+void writeGeometry(float z, float part) {
+  gl_FragDepth = clamp(0.5 - z * 0.0025, 0.0001, 0.9999);
+  outGeo = vec4(z, part, 1.0, 1.0);
+}
+`;
+
+// --- Pass 1: Analytic ellipsoids and indexed triangles share a hardware depth buffer ---
 const VS_ELLIPSOID = `#version 300 es
 precision highp float;
 layout(location = 0) in vec2 aQuad;
@@ -33,6 +52,7 @@ flat out vec3 vCenter;
 flat out vec3 vQuad;
 flat out vec3 vZCoef;
 flat out float vPart, vClip;
+${MODEL_TO_NDC}
 
 void main() {
   float padR = iCenterR.w + 1.5;
@@ -43,9 +63,7 @@ void main() {
   vZCoef = vec3(iQuadZ1.w, iZ2Part.x, iZ2Part.y);
   vPart = iZ2Part.z;
   vClip = iZ2Part.w;
-  float ndcX = ((mp.x + ${MODEL_X0.toFixed(1)}) / ${MODEL_W.toFixed(1)}) * 2.0 - 1.0;
-  float ndcY = 1.0 - ((mp.y + ${MODEL_Y0.toFixed(1)}) / ${MODEL_H.toFixed(1)}) * 2.0;
-  gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
+  gl_Position = vec4(modelToNdc(mp), 0.0, 1.0);
 }`;
 
 const FS_ELLIPSOID = `#version 300 es
@@ -57,6 +75,7 @@ flat in vec3 vZCoef;
 flat in float vPart, vClip;
 uniform vec4 uClipPlane;
 out vec4 outGeo;
+${GEO_OUTPUT}
 
 void main() {
   vec2 d = vModelPos - vCenter.xy;
@@ -64,9 +83,29 @@ void main() {
   if (inside <= 0.0) discard;
   float z = vCenter.z + d.x * vZCoef.x + d.y * vZCoef.y + sqrt(inside * vZCoef.z);
   if (vClip > 0.5 && dot(uClipPlane.xyz, vec3(vModelPos, z)) < uClipPlane.w) discard;
-  // Larger z = closer to viewer -> smaller gl_FragDepth
-  gl_FragDepth = clamp(0.5 - z * 0.0025, 0.0001, 0.9999);
-  outGeo = vec4(z, vPart, 1.0, 1.0);
+  writeGeometry(z, vPart);
+}`;
+
+const VS_MESH = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPosition;
+out float vDepth;
+${MODEL_TO_NDC}
+
+void main() {
+  vDepth = aPosition.z;
+  gl_Position = vec4(modelToNdc(aPosition.xy), 0.0, 1.0);
+}`;
+
+const FS_MESH = `#version 300 es
+precision highp float;
+in float vDepth;
+uniform float uPart;
+out vec4 outGeo;
+${GEO_OUTPUT}
+
+void main() {
+  writeGeometry(vDepth, uPart);
 }`;
 
 // --- Fullscreen triangle vertex shader for Pass 2 & Pass 3 ---
@@ -88,6 +127,10 @@ out vec4 outSoft;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 cur = texelFetch(uGeoTex, p, 0);
+  if (cur.y >= 143.5) {
+    outSoft = cur;
+    return;
+  }
   int d = uSoftD;
   int fullArea = (2 * d + 1) * (2 * d + 1);
   int low = int(0.468 * float(fullArea));
@@ -202,6 +245,11 @@ vec3 velvet(vec3 col, float shade, float rim) {
 bool samePlushGroup(int a, int b) {
   if (a == b) return true;
   if (a >= 128 || b >= 128) return false;
+  if (uKind == 3) {
+    bool limb = ((a == 7 || a == 8) && b == 9) || (a == 9 && (b == 7 || b == 8));
+    bool ear = (a == 3 && b == 4) || (a == 4 && b == 3);
+    return (a <= 2 && b <= 2) || limb || ear;
+  }
   if (uKind == 2) return (a <= 3 && b <= 3) || ((a == 7 || a == 8) && b == 10) || (a == 10 && (b == 7 || b == 8));
   if (uKind == 1) return false; // duck: only same part
   // Cat:
@@ -213,6 +261,7 @@ bool samePlushGroup(int a, int b) {
 
 bool castsCrease(int id) {
   if (id >= 128) return true;
+  if (uKind == 3) return id == 7 || id == 8 || id == 9 || id == 3 || id == 10 || id == 11;
   if (uKind == 2) return id == 7 || id == 8 || id == 10;
   if (uKind == 1) return id == 2 || id == 5 || id == 3; // duck: HEAD, WING, BILL
   return id != 1 && id != 3 && id != 4; // cat: not TRUNK, EAR_L, EAR_R
@@ -223,6 +272,12 @@ float creaseWeight(int id, int nb, float dz) {
   if (id >= 128 || nb >= 128) {
     float str = id >= 144 ? 0.18 : (id >= 128 && nb >= 128) ? 0.4 : 0.83;
     return str * smoothstep(0.5, 3.2, dz);
+  }
+  if (uKind == 3) {
+    bool limb = ((id == 7 || id == 8) && nb == 9) || (id == 9 && (nb == 7 || nb == 8));
+    bool ear = (id == 3 && nb == 4) || (id == 4 && nb == 3);
+    if (limb || ear) return 0.0;
+    return 0.72 * smoothstep(2.6, 8.2, dz);
   }
   if (uKind == 2) {
     if (((id == 7 || id == 8) && nb == 10) || (id == 10 && (nb == 7 || nb == 8))) return 0.0;
@@ -623,6 +678,82 @@ vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
   return velvet(col, shade, rim);
 }
 
+vec3 shadeHamsterPixel(int id, vec3 q, float shade, float rim) {
+  vec3 ink = vec3(28.0, 22.0, 18.0) / 255.0;
+  if (id == 5) return ink;
+  bool silver = uVariant == 1;
+  bool grey = uVariant == 2;
+  vec3 c0 = uCoat[0], c1 = uCoat[1], c2 = uCoat[2], c3 = uCoat[3];
+  vec3 earOuter = silver ? c2 : grey ? mix(c0, vec3(0.28), 0.30) : mix(c1, c3, 0.28);
+  vec3 blushCol = (silver || grey) ? mix(c3, c2, 0.22) : c2;
+  vec3 mouthPink = mix(c3, vec3(215.0, 95.0, 105.0) / 255.0, 0.45);
+  if (id == 6 || id == 9 || id == 4) return velvet(c3, shade, rim);
+  if (id == 3) return velvet(earOuter, shade, rim);
+  if (id == 11) return velvet(vec3(64.0, 58.0, 55.0) / 255.0, shade, rim);
+  if (id == 12) return velvet(vec3(238.0, 224.0, 198.0) / 255.0, shade, rim);
+  if (id == 10 || id == 7 || id == 8) return velvet(silver ? c0 : c1, shade, rim);
+
+  vec3 col = c0;
+  if (id == 1) {
+    vec3 bd = q - uBodyFramePos;
+    float bu = abs(dot(bd, uBodyFrameSide));
+    float bv = dot(bd, uBodyFrameUp);
+    float bw = dot(bd, uBodyFrameNose);
+    if (!silver) {
+      float bellyFront = smoothstep(-2.5, 5.5, bw) * (1.0 - smoothstep(11.0, 20.5, bu));
+      float lowerWhite = 1.0 - smoothstep(-5.5, 5.5, bv);
+      float capeMask = max(bellyFront, lowerWhite * smoothstep(-10.0, 2.0, bw));
+      col = mix(c0, c1, capeMask);
+    } else {
+      float dorsal = (1.0 - smoothstep(1.5, 4.8, bu)) * (1.0 - smoothstep(-6.5, 2.0, bw)) * smoothstep(-16.0, -4.5, bv);
+      col = mix(c0, c1, dorsal * 0.86);
+    }
+  } else if (id == 2) {
+    vec3 d = q - uHeadPos;
+    float u = abs(dot(d, uFaceSide));
+    float v = dot(d, uFaceUp);
+    float w = dot(d, uFaceNose);
+    if (grey) {
+      // Smoke-grey head with bright white muzzle, chin & cute white forehead blaze between eyes!
+      float muzzle = smoothstep(8.5, 14.5, w) * (1.0 - smoothstep(-3.0, 2.5, v)) * (1.0 - smoothstep(6.5, 13.0, u));
+      float blazeW = 4.6 * (1.0 - smoothstep(1.0, 11.0, v)) + 1.4;
+      float blaze = (1.0 - smoothstep(max(0.5, blazeW - 1.6), blazeW + 1.8, u)) * smoothstep(9.0, 14.0, w)
+        * smoothstep(-2.0, 1.5, v) * (1.0 - smoothstep(7.5, 12.5, v));
+      float chin = (1.0 - smoothstep(-10.5, -4.5, v)) * smoothstep(-2.0, 6.0, w);
+      col = mix(c0, c2, max(max(muzzle, blaze), chin));
+    } else if (!silver) {
+      float muzzle = smoothstep(10.5, 16.0, w) * (1.0 - smoothstep(-3.8, 1.2, v)) * (1.0 - smoothstep(5.5, 11.5, u));
+      float chin = (1.0 - smoothstep(-10.5, -5.0, v)) * smoothstep(-2.0, 6.0, w);
+      col = mix(c0, c1, max(muzzle, chin));
+    } else {
+      float stripeW = w < 0.0 ? 4.2 : 4.0 * smoothstep(-1.0, 12.0, v);
+      float frontCrown = smoothstep(1.5, 9.0, v) * (1.0 - smoothstep(5.0, 14.0, w));
+      float backNape = (1.0 - smoothstep(-5.0, 2.0, w)) * smoothstep(-14.0, -4.0, v);
+      float crownStripe = (1.0 - smoothstep(max(0.4, stripeW - 1.2), stripeW + 1.8, u)) * max(frontCrown, backNape);
+      col = mix(c0, c1, crownStripe * 0.86);
+    }
+    float open = uEyeParam2.x;
+    float blushAmt = uEyeParam2.y;
+    if (w > 4.0 && blushAmt > 0.02) {
+      vec2 cheek = (vec2(u, v) - vec2(11.4, -1.8)) / vec2(3.8, 2.6);
+      col = mix(col, blushCol, 0.58 * blushAmt * (1.0 - smoothstep(0.15, 1.15, dot(cheek, cheek))));
+    }
+    if (w > 14.5) {
+      float mCenterV = -4.2;
+      float arch = mCenterV - 0.36 * u + 0.075 * u * u;
+      float stem = (1.0 - smoothstep(0.25, 0.95, u)) * (1.0 - smoothstep(-2.8, -2.0, v)) * smoothstep(-4.8, -3.9, v);
+      float lipDist = abs(v - arch);
+      float lipMask = (1.0 - smoothstep(0.25, 0.95, lipDist)) * (1.0 - smoothstep(3.2, 4.6, u));
+      col = mix(col, ink, max(stem, lipMask));
+      if (open > 0.05) {
+        vec2 cav = vec2(u / (2.4 * open + 0.5), (v - (mCenterV - 1.1)) / (2.2 * open + 0.4));
+        col = mix(col, mouthPink, (1.0 - smoothstep(0.25, 1.1, dot(cav, cav))) * smoothstep(0.05, 0.25, open));
+      }
+    }
+  }
+  return velvet(col, shade, rim);
+}
+
 vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
   int v = uVariant;
   vec3 col = uCoat[0];
@@ -707,7 +838,8 @@ void main() {
         float a = clamp(outR + 0.5 - dist, 0.0, 1.0);
         if (a <= maxA) continue;
         ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
-        if (texelFetch(uSoftTex, q, 0).y > 0.5) maxA = a;
+        float qid = texelFetch(uSoftTex, q, 0).y;
+        if (qid > 0.5 && qid < 143.5) maxA = a;
       }
     }
     if (maxA <= 0.004) discard;
@@ -741,6 +873,8 @@ void main() {
   vec3 col;
   if (id >= 128) {
     col = velvet(uAccPal[id & 15], shade, rim);
+  } else if (uKind == 3) {
+    col = shadeHamsterPixel(id, vec3(qx, qy, qz), shade, rim);
   } else if (uKind == 2) {
     col = shadeFrogPixel(id, vec3(qx, qy, qz), shade, rim);
   } else if (uKind == 1) {
@@ -771,13 +905,15 @@ void main() {
   }
   if (creaseA > 0.01) col = mix(col, COL_INK, creaseA);
 
-  // Smooth 1px inner-edge anti-aliasing against dark outline ring
-  bool isEdge =
-    texelFetch(uSoftTex, clamp(p + ivec2(-1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
-    texelFetch(uSoftTex, clamp(p + ivec2( 1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
-    texelFetch(uSoftTex, clamp(p + ivec2(0, -1), ivec2(0), uSize - 1), 0).y < 0.5 ||
-    texelFetch(uSoftTex, clamp(p + ivec2(0,  1), ivec2(0), uSize - 1), 0).y < 0.5;
-  if (isEdge) col = mix(COL_INK, col, 0.65);
+  // Smooth 1px inner-edge anti-aliasing against dark outline ring (eyewear id >= 144 skips global outline)
+  if (id < 144) {
+    bool isEdge =
+      texelFetch(uSoftTex, clamp(p + ivec2(-1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
+      texelFetch(uSoftTex, clamp(p + ivec2( 1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
+      texelFetch(uSoftTex, clamp(p + ivec2(0, -1), ivec2(0), uSize - 1), 0).y < 0.5 ||
+      texelFetch(uSoftTex, clamp(p + ivec2(0,  1), ivec2(0), uSize - 1), 0).y < 0.5;
+    if (isEdge) col = mix(COL_INK, col, 0.65);
+  }
 
   outColor = vec4(col, 1.0);
 }`;
@@ -862,11 +998,13 @@ function createGpuContext(owner) {
   const internalFmt = gl.RGBA16F;
 
   const pEll = linkProgram(gl, VS_ELLIPSOID, FS_ELLIPSOID);
+  const pMesh = linkProgram(gl, VS_MESH, FS_MESH);
   const pSoft = linkProgram(gl, VS_FULL, FS_SOFTEN);
   const pShade = linkProgram(gl, VS_FULL, FS_SHADE);
-  if (!pEll || !pSoft || !pShade) return null;
+  if (!pEll || !pMesh || !pSoft || !pShade) return null;
 
   const uClipPlane = gl.getUniformLocation(pEll, 'uClipPlane');
+  const uMeshPart = gl.getUniformLocation(pMesh, 'uPart');
 
   // Unit quad + instanced buffer VAO for Pass 1
   const vao = gl.createVertexArray();
@@ -886,6 +1024,15 @@ function createGpuContext(owner) {
     gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, stride, (loc - 1) * 16);
     gl.vertexAttribDivisor(loc, 1);
   }
+
+  const meshVao = gl.createVertexArray();
+  const meshVertices = gl.createBuffer();
+  const meshIndices = gl.createBuffer();
+  gl.bindVertexArray(meshVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, meshVertices);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, meshIndices);
   gl.bindVertexArray(null);
 
   const emptyVao = gl.createVertexArray();
@@ -929,6 +1076,7 @@ function createGpuContext(owner) {
   const recorder = {
     gpu: true,
     prims: new Float32Array(MAX_PRIMS * FLOATS_PER_PRIM),
+    meshes: [],
     count: 0,
     xMin: MODEL_W, xMax: 0, yMin: MODEL_H, yMax: 0
   };
@@ -955,6 +1103,7 @@ function createGpuContext(owner) {
     recorder,
     beginRecord() {
       recorder.count = 0;
+      recorder.meshes.length = 0;
       recorder.clipPlane = null;
       recorder.xMin = MODEL_W;
       recorder.xMax = 0;
@@ -963,7 +1112,7 @@ function createGpuContext(owner) {
       return recorder;
     },
     render(samples, rig, gpuSpec, accPalette) {
-      if (recorder.count === 0) return null;
+      if (recorder.count === 0 && recorder.meshes.length === 0) return null;
       const pair = getFboPair(samples);
       if (!pair) return null;
       const { geo, soft, w, h } = pair;
@@ -987,7 +1136,7 @@ function createGpuContext(owner) {
       const scX = sx;
       const scY = h - (sy + sh);
 
-      // --- Pass 1: Instanced ellipsoids -> geoFBO ---
+      // --- Pass 1: Ellipsoids and meshes -> geoFBO ---
       gl.bindFramebuffer(gl.FRAMEBUFFER, geo.fbo);
       gl.viewport(0, 0, w, h);
       gl.disable(gl.SCISSOR_TEST);
@@ -1008,6 +1157,18 @@ function createGpuContext(owner) {
       gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, recorder.prims.subarray(0, recorder.count * FLOATS_PER_PRIM));
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, recorder.count);
+
+      if (recorder.meshes.length) {
+        gl.useProgram(pMesh);
+        gl.bindVertexArray(meshVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, meshVertices);
+        for (const {positions, indices, part} of recorder.meshes) {
+          gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STREAM_DRAW);
+          gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STREAM_DRAW);
+          gl.uniform1f(uMeshPart, part);
+          gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+        }
+      }
 
       // --- Pass 2: Morphological soften -> softFBO ---
       gl.disable(gl.DEPTH_TEST);
@@ -1038,7 +1199,7 @@ function createGpuContext(owner) {
       gl.uniform1i(uShade.uSoftTex, 0);
       gl.uniform2i(uShade.uSize, w, h);
       gl.uniform1i(uShade.uSamples, samples);
-      gl.uniform1i(uShade.uKind, gpuSpec.kind === 'frog' ? 2 : gpuSpec.kind === 'duck' ? 1 : 0);
+      gl.uniform1i(uShade.uKind, gpuSpec.kind === 'hamster' ? 3 : gpuSpec.kind === 'frog' ? 2 : gpuSpec.kind === 'duck' ? 1 : 0);
       gl.uniform1i(uShade.uVariant, gpuSpec.variant || 0);
 
       uploadPalette(uShade.uCoat, gpuSpec.palette);
@@ -1048,6 +1209,8 @@ function createGpuContext(owner) {
         if (gpuSpec.kind === 'frog') {
           const {curve, lip, smile} = gpuSpec.mouth(rig);
           gl.uniform4f(uShade.uEyeParam2, curve, rig.pose.face.open, lip, smile);
+        } else if (gpuSpec.kind === 'hamster') {
+          gl.uniform4f(uShade.uEyeParam2, rig.pose.face.open || 0, rig.pose.face.blush ?? 0.45, 0, 0);
         }
         const h0 = rig.joints.head, ha = rig.axes.head;
         const b0 = rig.joints.body, ba = rig.axes.body;

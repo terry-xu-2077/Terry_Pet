@@ -5,7 +5,7 @@ export function coatControls(pet, outfit, onChange, icon) {
   const section = document.createElement('section');
   section.className = 'coat-controls';
   const title = document.createElement('h3');
-  title.textContent = pet.species === '青蛙' ? '肤色' : pet.species === '猫' ? '毛色' : '羽色';
+  title.textContent = pet.species === '青蛙' ? '肤色' : (pet.species === '猫' || pet.species === '仓鼠') ? '毛色' : '羽色';
   const row = document.createElement('div');
   row.className = 'swatches';
   const inputs = fields.map((field, i) => {

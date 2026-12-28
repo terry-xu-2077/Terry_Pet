@@ -19,6 +19,7 @@ import {
 import {planGoalShot} from './shot.js';
 import {createArenaBehavior} from './behavior.js';
 import {createCareStore} from '../behavior/care.js';
+import {drawFoodBubble} from '../engine/render/treat.js';
 import {loadSavedProfile, saveProfile, createOnboarding, buildPersonality} from './onboarding.js';
 import {sfx} from './sfx.js';
 
@@ -61,6 +62,7 @@ const {toy} = world;
 let profile = loadSavedProfile(profileStorageKey);
 let care = createCareStore(profile?.uuid || (solo ? 'solo' : 'lan'));
 let arenaBehavior = createArenaBehavior({care});
+window.addEventListener('pagehide', () => care.save());
 let localLayer = null;
 let facilities = [];
 let goalZone = null;
@@ -355,6 +357,10 @@ function applyArenaDecision(decision, dt) {
   }
 
   if (a.grabbed || world.dragId !== null || a.mode === 'tennis' || celebrateTimer > 0) return;
+  if (prev === 'evade' && decision.intent !== 'evade') {
+    world.directMove = false;
+    world.pointer = null;
+  }
 
   if (decision.evadeTarget) {
     if (activeFacility) { activeFacility = null; syncFacilityButtons(); }
@@ -381,6 +387,7 @@ function applyArenaDecision(decision, dt) {
     a.yaw = wrapAngle(a.yaw + wrapAngle(desired - a.yaw) * min(1, dt * 7));
   } else if (decision.chasing) {
     if (activeFacility) { activeFacility = null; syncFacilityButtons(); }
+    if (a.mode === 'beg') scene.selectMode('follow');
     world.pointer = null;
     world.speedFactor = 1;
     world.pursuit = decision.pursuit;
@@ -398,8 +405,6 @@ function applyArenaDecision(decision, dt) {
     world.speedFactor = 1;
     world.pursuit = undefined;
     world.pointer = null;
-    if (a.mode !== 'beg') scene.selectMode('beg');
-    if (prev !== 'beg') popBubble('🍖');
   } else {
     world.speedFactor = 1;
     world.pursuit = undefined;
@@ -1155,6 +1160,11 @@ function syncActionButtons() {
 }
 
 function applyProfile(nextProfile) {
+  if (nextProfile.uuid && nextProfile.uuid !== profile?.uuid) {
+    care.save();
+    care = createCareStore(nextProfile.uuid);
+    arenaBehavior = createArenaBehavior({care});
+  }
   profile = nextProfile;
   if (profile?.uuid) peers.delete(profile.uuid);
   const entry = animals.find(a => a.id === profile.animalId) || animals[0];
@@ -1547,7 +1557,8 @@ function renderAll(nowSec, dt, sunspot) {
         } else drawPet();
         const headH = (scene.animal.species === '猫' ? 84 : 74) * scale + (la.lift || 0) * scale * 0.927;
         drawNameTag(ctx, la.x, la.y - headH, profile?.petName || scene.animal.label, profile?.username, true, scale);
-        if (localBubble) drawEmoteBubble(ctx, la.x, la.y - headH, localBubble.icon, nowSec - localBubble.t, scale);
+        if (la.clip === 'beg') drawFoodBubble(ctx, la.x, la.y, scale, la, scene.animal, la.y, la.x, world.width - la.x);
+        else if (localBubble) drawEmoteBubble(ctx, la.x, la.y - headH, localBubble.icon, nowSec - localBubble.t, scale);
       }
     });
   }
@@ -1957,6 +1968,7 @@ function loop(ts) {
     encounter: scene.encounter,
     companions,
     hasLandmarks: arenaLandmarks.length > 0,
+    canAskForFood: care.hungry && Boolean(scene.canAskForFood(care)) && !draggingProp,
     slot: profile.uuid ?? 0,
     care
   }) : null;
@@ -1975,7 +1987,8 @@ function loop(ts) {
     slot:profile?.uuid ?? 0, companions, remotePlay:remoteJob,
     allowBallPlay:!activeFacility && celebrateTimer === 0 && floorDragId === null,
     facilitySleep:activeFacility?.phase === 'using', landmarks,
-    socializing:Boolean(arenaDecision?.allowSocial)
+    socializing:Boolean(arenaDecision?.allowSocial),
+    askForFood: Boolean(arenaDecision?.begging), foodCare: care
   });
   if (scene.encounter.greet) arenaBehavior.feedback('greeted');
   fetchBallBtn.disabled = passBallBtn.disabled = Boolean(scene.play);

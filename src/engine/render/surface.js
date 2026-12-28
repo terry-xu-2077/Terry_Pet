@@ -1,4 +1,4 @@
-import { clamp } from '../math.js';
+import { clamp, add3, mul3, lerp3, bez3, mix } from '../math.js';
 const {sqrt, min, max, hypot, floor, ceil, round} = Math;
 
 export const MODEL_W = 216;
@@ -235,7 +235,79 @@ export function addOval(s, center, axes, a, b, c, part, fusion = null, clip = nu
     fusion, clip
   );
 }
+
+// Default torso builder for soft-spined animals: sweeps overlapping ellipsoids along the
+// quadratic Bezier curve passing through pelvis -> spine -> chest so the back stays one
+// continuous, smooth circular arc without double-humps or notches in any pose.
+export function addSpineSweep(s, pelvis, spine, chest, axes, r0, r1, r2, part, steps = 14, solids = null) {
+  const ctrl = add3(mul3(spine, 2), lerp3(pelvis, chest, 0.5), -1);
+  const midStep = steps >> 1;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const c = bez3(pelvis, ctrl, chest, t);
+    const rx = mix(mix(r0[0], r1[0], t), mix(r1[0], r2[0], t), t);
+    const ry = mix(mix(r0[1], r1[1], t), mix(r1[1], r2[1], t), t);
+    const rz = mix(mix(r0[2], r1[2], t), mix(r1[2], r2[2], t), t);
+    addOval(s, c, axes, rx, ry, rz, part);
+    if (solids && (i === 0 || i === midStep || i === steps)) solids.push({c, axes, rx, ry, rz});
+  }
+}
 // Integral-image morphological corner rounding (rounds ear roots, cheeks & tucked paws at model scale)
+// Indexed triangles in the same camera space as addOval. Each mesh uses one part ID.
+export function addMesh(s, positions, indices, part) {
+  if (!indices.length) return;
+  if (s.gpu) {
+    (s.meshes ??= []).push({positions, indices, part});
+    for (let i = 0; i < positions.length; i += 3) {
+      const x = positions[i] + MODEL_X0, y = positions[i + 1] + MODEL_Y0;
+      s.xMin = min(s.xMin, x);
+      s.yMin = min(s.yMin, y);
+      s.xMax = max(s.xMax, x);
+      s.yMax = max(s.yMax, y);
+    }
+    return;
+  }
+
+  const {samples, w, h, kRad, softD, depth, parts} = s;
+  const margin = kRad + softD + 3;
+  const xOffset = MODEL_X0 * samples - 0.5, yOffset = MODEL_Y0 * samples - 0.5;
+  const edgeTolerance = 1e-7; // Include shared edges despite rounding in the barycentric weights.
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+    const ax = positions[a] * samples + xOffset, ay = positions[a + 1] * samples + yOffset;
+    const bx = positions[b] * samples + xOffset, by = positions[b + 1] * samples + yOffset;
+    const cx = positions[c] * samples + xOffset, cy = positions[c + 1] * samples + yOffset;
+    const abx = bx - ax, aby = by - ay, acx = cx - ax, acy = cy - ay;
+    const area = abx * acy - aby * acx;
+    if (Math.abs(area) < edgeTolerance) continue;
+    const left = max(margin, floor(min(ax, bx, cx)));
+    const right = min(w - margin - 1, ceil(max(ax, bx, cx)));
+    const top = max(margin, floor(min(ay, by, cy)));
+    const bottom = min(h - margin - 1, ceil(max(ay, by, cy)));
+    if (left > right || top > bottom) continue;
+    s.xMin = min(s.xMin, left);
+    s.xMax = max(s.xMax, right);
+    s.yMin = min(s.yMin, top);
+    s.yMax = max(s.yMax, bottom);
+
+    const invArea = 1 / area;
+    const az = positions[a + 2], abz = positions[b + 2] - az, acz = positions[c + 2] - az;
+    for (let y = top; y <= bottom; y++) {
+      const dy = y - ay;
+      for (let x = left, index = y * w + left; x <= right; x++, index++) {
+        const dx = x - ax;
+        const u = (dx * acy - dy * acx) * invArea;
+        const v = (abx * dy - aby * dx) * invArea;
+        if (u < -edgeTolerance || v < -edgeTolerance || u + v > 1 + edgeTolerance) continue;
+        const z = az + u * abz + v * acz;
+        if (parts[index] !== 0 && z <= depth[index]) continue;
+        depth[index] = z;
+        parts[index] = part;
+      }
+    }
+  }
+}
+
 export function softenSurface(s) {
   const {w, softD: d, parts, depth, integral} = s;
   const left = s.xMin - d - 1, right = s.xMax + d;
@@ -260,6 +332,7 @@ export function softenSurface(s) {
   for (let y = s.yMin; y <= s.yMax; y++) {
     const row = y * w;
     for (let x = s.xMin, i = row + s.xMin; x <= s.xMax; x++, i++) {
+      if (parts[i] >= 144) continue;
       const score = integral[i + down + d] - integral[i + down - d - 1] - integral[i - up + d] + integral[i - up - d - 1];
       if (score === fullArea && parts[i] !== 0) continue;
       if (score < low) { parts[i] = 0; continue; }

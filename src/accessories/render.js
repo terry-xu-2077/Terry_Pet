@@ -13,11 +13,11 @@ const FIRST = 128;
 const WIRE = 16;
 const builders = {face: buildGlasses, neck: buildNeck, ears: buildFlowers, head: buildHead};
 
-export function createDecoration(pet, outfit) {
+export function createDecoration(pet, outfit, fits) {
   const palette = [];
   const layers = pet.slots.filter(slot => outfit[slot]).map(slot => {
     const choice = outfit[slot];
-    const start = FIRST + (slot === 'face' && choice === 'glasses' ? WIRE : 0);
+    const start = FIRST + (slot === 'face' ? WIRE : 0);
     const ids = outfit.colors[itemId(slot, choice)].map(hex => start + palette.push(packedColor(hex)) - 1);
     if (choice === 'crown') {
       const gold = palette[ids[0] - start];
@@ -28,13 +28,13 @@ export function createDecoration(pet, outfit) {
         Math.round(g * (0.78 - 0.025 * warmth)), Math.round(b * 0.78));
       ids.push(start + palette.push(lining) - 1);
     }
-    return {build: builders[slot], choice, ids};
+    return {build: builders[slot], choice, ids, fit: fits?.[slot + ':' + choice]};
   });
   const customSkin = outfit.coat?.id === pet.id ? pet.createSkin(outfit.coat.colors) : null;
   if (!layers.length && !customSkin) return null;
   const decorate = (surface, rig, skin) => {
     if (!layers.length) return skin;
-    for (const {build, choice, ids} of layers) build(surface, rig, choice, ids, pet);
+    for (const {build, choice, ids, fit} of layers) build(surface, rig, choice, ids, pet, fit);
     return {
       prepare(rig, aa) {
         const pixel = skin.prepare(rig, aa);

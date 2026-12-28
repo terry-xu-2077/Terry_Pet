@@ -644,3 +644,35 @@ test('Frog has duck accessory slots, alternating typing hands and a stable roll 
   player.advance(0.08);
   assert.ok(Math.cos(player.current().root.roll) > 0.999);
 });
+
+test('Hamster variants are registered with coats, scurry locomotion, squeak cue, typing and stable roll', () => {
+  const golden = animals.find(a => a.id === 'goldenHamster');
+  const silver = animals.find(a => a.id === 'silverHamster');
+  const grey = animals.find(a => a.id === 'greyHamster');
+  assert.equal(golden?.species, '仓鼠');
+  assert.equal(silver?.species, '仓鼠');
+  assert.equal(grey?.species, '仓鼠');
+  assert.equal(golden.createSkin().gpuSpec.kind, 'hamster');
+  assert.equal(golden.createSkin().gpuSpec.variant, 0);
+  assert.equal(silver.createSkin().gpuSpec.variant, 1);
+  assert.equal(grey.createSkin().gpuSpec.variant, 2);
+  assert.equal(golden.sample('idle', 0).fx.squeak, 0);
+  assert.ok(golden.sample('squeak', 0.34).fx.squeak > 0.8);
+  assert.equal(golden.sample('nibble', 0.35).fx.seed, 1);
+
+  const world = {scale:1, simTime:0, speedFactor:1, pointer:{x:0, y:160}, dragId:null,
+    toy:{x:0, y:0, vx:0, vy:0}, bounds:(x, y) => ({x, y})};
+  const b = golden.createBehavior(golden, world, () => 0.4);
+  b.update(1 / 60);
+  assert.ok(['walk', 'jog', 'run'].includes(b.actor.clip));
+  assert.ok(b.actor.speed > 0);
+
+  const left = desktopTypingPose(golden, 0, 0.45), right = desktopTypingPose(golden, 0, 1.45);
+  assert.ok(left.leftHand.y < left.rightHand.y && right.rightHand.y < right.leftHand.y);
+  finite(golden.solve(left).joints);
+  const player = createPlayer(golden);
+  player.play('roll');
+  player.advance(golden.clips.roll.duration);
+  player.advance(0.08);
+  assert.ok(Math.cos(player.current().root.roll) > 0.999);
+});

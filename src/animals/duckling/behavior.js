@@ -2,9 +2,9 @@ import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
 import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamics.js';
 import {createPlayer, createPoseLayer} from '../../engine/runtime.js';
-import {steer} from '../../engine/motion.js';
+import {steer, travelTarget} from '../../engine/motion.js';
 import {DEG, TAU, clamp, follow, frac, mix, smoothstep, wrapAngle, bump, win} from '../../engine/math.js';
-import {advanceFlight, travelTarget} from './flight.js';
+import {advanceFlight} from './flight.js';
 import {wings} from './pose.js';
 import {hitBall} from '../../toys/ball.js';
 
@@ -43,6 +43,8 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       }
       if (name === 'fly') {
         gait = 0;
+        flightRunUp = 0;
+        prevSpeed = 0;
         actor.speed = 0;
         actor.flightTarget = null;
         if (actor.mode === 'fly') world.pointer = null;

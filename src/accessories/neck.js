@@ -1,4 +1,4 @@
-import {frame, oval} from './geometry.js';
+import {frame, applyFit, oval, ball} from './geometry.js';
 import {addBall} from '../engine/render/surface.js';
 import {TAU, V3, dot3, add3, sub3, mul3, nrm3, lerp3, cross3, invAxes} from '../engine/math.js';
 const {sin, cos, sqrt, hypot, min, max} = Math;
@@ -14,8 +14,8 @@ function bow(s, neck, [ribbon, knot]) {
 }
 
 function bell(s, neck, [strap, gold]) {
-  addBall(s, neck.at(0, 0.5, 1), 2.4, gold);
-  addBall(s, neck.at(0, -4.2, 1.4), 5, gold);
+  ball(s, neck, 0, 0.5, 1, 2.4, gold);
+  ball(s, neck, 0, -4.2, 1.4, 5, gold);
   oval(s, gold, neck, 0, -3.5, 1.4, 5.5, 1, 5.5);
   oval(s, strap, neck, 0, -5, 6.35, 1.15, 1.1, 0.56);
   oval(s, strap, neck, 0, -6.7, 5.7, 0.53, 2, 0.8);
@@ -29,7 +29,7 @@ function clover(s, neck, [leaf, center]) {
       oval(s, leaf, half, 0, 0, 0, 1.95, 3.5, 1.65);
     }
   }
-  addBall(s, neck.at(0, -1, 3), 2.05, center);
+  ball(s, neck, 0, -1, 3, 2.05, center);
 }
 
 function headSurface(ovals, dx, dy, dz) {
@@ -172,14 +172,15 @@ function sampleCollar(mount) {
   });
 }
 
-export function buildNeck(s, rig, choice, colors) {
+export function buildNeck(s, rig, choice, colors, _pet, fit) {
   const mount = rig.collar;
-  const head = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
+  const rawHead = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
   const chest = rig.joints.body ?? rig.joints.chest;
-  const delta = invAxes(head.axes, sub3(chest, head.origin));
+  const delta = invAxes(rawHead.axes, sub3(chest, rawHead.origin));
   const strap = choice === 'clover' ? colors[2] : colors[0];
-  const seam = smoothSeam(mount ? sampleCollar(mount) : sampleNeckSeam(head, rig.neckGeom, delta, 20));
-  const rTube = mount ? 1.85 : 2.45;
+  const seam = smoothSeam(mount ? sampleCollar(mount) : sampleNeckSeam(rawHead, rig.neckGeom, delta, 20));
+  const head = applyFit(rawHead, fit);
+  const rTube = (mount ? 1.85 : 2.45) * (head.scale ?? 1);
   const n = seam.length;
   for (let k = 0; k < n; k++) {
     const a = seam[k], b = seam[(k + 1) % n];

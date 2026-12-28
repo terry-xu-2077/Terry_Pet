@@ -35,3 +35,14 @@ export function steer(actor, dt, config, input) {
   }
   return {maxWalk, prevSpeed, yawErr, maxTurn};
 }
+
+// Direct actions cross the open side of the field, including on narrow screens.
+export function travelTarget(actor, world) {
+  const {scale, width, leftX = 0, topY, bottomY, bounds} = world;
+  const x = actor.x <= leftX + width / 2 ? leftX + width : leftX;
+  const y = actor.y <= (topY + bottomY) / 2 ? bottomY : topY;
+  const far = bounds(x, y);
+  const dx = far.x - actor.x, dy = far.y - actor.y;
+  const k = Math.min(1, 290 * scale / Math.max(1, Math.hypot(dx, dy)));
+  return bounds(actor.x + dx * k, actor.y + dy * k);
+}

@@ -1,10 +1,10 @@
 import {createPose} from '../../engine/pose.js';
-import {bump, clamp, cosC, frac, sinC, smoothstep, win} from '../../engine/math.js';
+import {bump, clamp, cosC, frac, sinC, smoothstep, win, TAU, DEG} from '../../engine/math.js';
 import {grabTime, pullTime, pickupDuration, strikePhase, pouncePhase} from '../../toys/ball.js';
 
 export const sides = [['left', 1], ['right', -1]];
 export const frogPose = createPose({
-  root: {x:0, y:0, z:0, yaw:0, pitch:0, roll:0},
+  root: {x:0, y:0, z:0, yaw:0, pitch:0, roll:0, pivotY:0},
   body: {x:0, y:18, z:-4, pitch:0, roll:0},
   head: {x:0, y:6, z:13, yaw:0, pitch:-0.36, roll:0},
   face: {blink:0, puff:0, open:0},
@@ -176,36 +176,28 @@ function swim(q) {
   return p;
 }
 
-function roll(q) {
-  const p = idle(q);
-  // Anticipation dip -> lively roll onto back with joyful rocking & pedaling -> elastic recovery.
-  const prep = bump(q, 0.06, 0.06);
-  const settle = bump(q, 0.94, 0.06);
-  const flip = smoothstep(0.06, 0.34, q) + smoothstep(0.66, 0.94, q);
-  const belly = win(q, 0.24, 0.76, 0.16);
-  const rock = Math.sin(q * Math.PI * 6) * 0.24 * belly;
-  const back = win(q, 0.06, 0.94, 0.22);
-  p.root.roll = Math.PI * flip + rock - 0.16 * prep + 0.09 * settle;
-  p.root.y = 43 * (1 - Math.cos(Math.PI * flip)) / 2 + 7 * Math.sin(Math.PI * flip) ** 2;
-  p.body.y -= 3.2 * prep + 2.6 * settle;
-  p.body.pitch += 0.14 * prep - 0.16 * belly + 0.08 * settle;
-  p.head.pitch += 0.18 * prep - 0.22 * belly;
-  p.head.roll += (0.20 * Math.sin(q * Math.PI * 5) - 0.14) * belly;
-  p.head.yaw += 0.18 * Math.cos(q * Math.PI * 4) * belly;
-  p.face.blink = Math.max(p.face.blink, 0.85 * belly);
-  p.face.puff = Math.max(p.face.puff, 0.22 * belly * (0.5 + 0.5 * Math.sin(q * Math.PI * 8)));
-  p.legs.tuck = back;
+// Cat-style compact frog ball forward/backward somersault!
+function roll(q, direction = -1) {
+  const rest = frogPose.rest();
+  const ball = frogPose.rest();
+  const ang = TAU * q;
+  const g = Math.pow(0.5 + 0.5 * Math.cos(ang - 130 * DEG), 1.5);
+  ball.root.pivotY = 16;
+  ball.root.pitch = -direction * ang;
+  ball.root.y = 2.4 * g;
+  ball.body.y = 15;
+  ball.body.z = -2;
+  ball.head.y = 4;
+  ball.head.z = 9;
+  ball.head.pitch = 0.2;
+  ball.face.blink = 0.88;
+  ball.face.puff = 0.18;
+  ball.legs.tuck = 1;
   for (const [side, d] of sides) {
-    const pedal = Math.sin((q * 5.2 + (d > 0 ? 0 : 0.5)) * Math.PI * 2);
-    const wave = Math.cos((q * 5.2 + (d > 0 ? 0.25 : 0.75)) * Math.PI * 2);
-    p[side + 'Foot'].x -= d * (9 + 3 * wave) * back;
-    p[side + 'Foot'].y += (4 + 6.5 * pedal) * back;
-    p[side + 'Foot'].z += 7 * wave * belly;
-    p[side + 'Hand'].x -= d * (4.5 + 2.5 * pedal) * back;
-    p[side + 'Hand'].y += (4 - 5.5 * pedal) * back;
-    p[side + 'Hand'].z += 6 * wave * belly;
+    ball[side + 'Hand'] = {x: d * 12, y: 6, z: 9};
+    ball[side + 'Foot'] = {x: d * 13, y: 5, z: -4};
   }
-  return p;
+  return frogPose.lerp(rest, ball, smoothstep(0, 0.15, q) * (1 - smoothstep(0.82, 1, q)));
 }
 
 function clip(label, duration, frames, pose, loop = false) {
@@ -242,7 +234,8 @@ export const frogClips = {
   tilt: clip('歪头', 1.8, 42, tilt),
   croak: clip('鼓腮', 1.3, 36, croak),
   sit: clip('蹲坐', 2.8, 36, q => rest(q, false), true),
-  roll: clip('翻肚皮', 2.45, 60, roll),
+  roll: clip('后滚', 0.78, 30, q => roll(q, -1)),
+  rollForward: clip('前滚', 0.78, 30, q => roll(q, 1)),
   swim: clip('蛙泳', 1.3, 36, swim, true),
   eat: clip('进食', 1.08, 30, eat, true),
   drink: clip('喝水', 1.6, 36, q => {

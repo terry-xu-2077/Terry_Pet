@@ -3,15 +3,16 @@ import {LANDING, TAKEOFF} from '../animals/duckling/locomotion.js';
 import {takeoff as frogTakeoff} from '../animals/frog/clips.js';
 import {clamp, smoothstep, wrapAngle} from '../engine/math.js';
 import {ballTravel} from '../toys/ball.js';
-import {createYarnPlay, moveYarnPounce, yarnPlayPose} from '../toys/yarn-play.js';
+import {createYarnPlay, moveYarnPounce, pounceLeap, yarnPlayPose} from '../toys/yarn-play.js';
 
 const flightDuration = duckClips.fly.duration;
 const flightImpact = flightDuration * LANDING;
+const flight = {duration: flightDuration, impact: flightImpact, reach: 65, strength: 1.30};
 
 export function aerialLeap(species) {
-  return species === '鸭'
-    ? {duration: flightDuration, impact: flightImpact, reach: 65, strength: 1.30}
-    : {duration: 0.72, impact: 0.46, reach: 64, strength: 1.18};
+  if (species === '鸭') return flight;
+  if (species === '猫' || species === '青蛙') return pounceLeap;
+  return null;
 }
 
 export function pursuitSpeed(interest) {
@@ -30,12 +31,13 @@ export function createBallPlay(random = Math.random) {
         return pet.is_duck ? reach >= 68 && reach <= 310 && speed <= 450 * pet.scale :
           reach >= 68 && reach <= 265 && speed <= 450 * pet.scale;
       },
-      flight: {duration: flightDuration, impact: flightImpact, reach: 65, strength: 1.30}
+      flight
     }
   });
 }
 
 export function moveAerial(animal, job, actor, toy, scale, dt, bounds) {
+  if (!animal.intercept) return;
   if (animal.species !== '鸭') {
     moveYarnPounce(job, actor, toy, scale, dt, bounds, animal.ballReach,
       animal.species === '青蛙' ? frogTakeoff : 0.46);

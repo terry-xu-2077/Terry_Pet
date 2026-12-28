@@ -160,6 +160,19 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       stepMicroLife(dt);
       return;
     }
+    if (actor.clip === 'roll' || actor.clip === 'rollForward') {
+      const duration = animal.clips[actor.clip].duration;
+      const direction = actor.clip === 'rollForward' ? 1 : -1;
+      const travelled = q => smoothstep(0.06, 0.96, clamp(q)) * 100 * scale * direction;
+      const distance = travelled(actor.clipTime / duration) - travelled(previous / duration);
+      Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * distance, actor.y + Math.cos(actor.yaw) * distance));
+      actor.speed = Math.abs(distance) / Math.max(dt, 1e-6);
+      actor.turnRate = 0;
+      updatePendulum(dt);
+      stepMicroLife(dt);
+      return;
+    }
+
     if (actor.mode !== 'follow' && actor.mode !== 'tennis') {
       actor.turnRate = 0;
       actor.travelVx = actor.travelVz = 0;
@@ -192,14 +205,14 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       const invScale = 1 / Math.max(0.35, scale);
       actor.travelVx = ((actor.x - prevX) * invScale) / Math.max(0.008, dt);
       actor.travelVz = ((actor.y - prevY) * invScale) / Math.max(0.008, dt);
-      updatePendulum(dt);
-      if (t >= 0.98) {
-        landSpring.vel -= leap.big ? 5.6 : 3.6;
-        if (!chasingBall) hopCooldown = (leap.big ? 0.44 : 0.32) + random() * 0.22;
-        leap = null;
+      if (t < 0.98) {
+        updatePendulum(dt);
+        stepMicroLife(dt);
+        return;
       }
-      stepMicroLife(dt);
-      if (leap) return;
+      landSpring.vel -= leap.big ? 5.6 : 3.6;
+      if (!chasingBall) hopCooldown = (leap.big ? 0.44 : 0.32) + random() * 0.22;
+      leap = null;
     }
     actor.speed = 0;
     const playing = actor.mode === 'tennis' || actor.autoPlay;

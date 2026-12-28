@@ -4,6 +4,7 @@ export const CARE_STORAGE_PREFIX = 'TerryPet.care.v1:';
 const MAX_PREF = 0.08;
 const OFFLINE_HUNGER_FLOOR = 0.18;
 const AFFINITY_FLOOR = 0.15;
+const requestKey = 'TerryPet.foodRequestQuietUntil.v1';
 
 const RESULT_DELTAS = {
   contact: 0.012,
@@ -128,12 +129,20 @@ export function createCareStore(petId = 'default', {
     if (saveTimer >= 15) save();
   }
 
-  function feed(amount = 0.42) {
+  function consume(amount, fraction) {
     state.hunger = clamp(state.hunger + amount, 0, 1);
-    state.energy = clamp(state.energy + 0.08, 0, 1);
-    state.affinity = clamp(state.affinity + 0.04, 0, 1);
+    state.energy = clamp(state.energy + 0.08 * fraction, 0, 1);
+    state.affinity = clamp(state.affinity + 0.04 * fraction, 0, 1);
+  }
+
+  function feed(amount = 0.42) {
+    consume(amount, 1);
     save();
     return snapshot();
+  }
+
+  function eatFromBowl(fraction) {
+    consume(0.45 * fraction, fraction);
   }
 
   function pet(dt, {accompanying = false} = {}) {
@@ -178,7 +187,13 @@ export function createCareStore(petId = 'default', {
   }
 
   return {
-    advance, feed, pet, syncTime, save, reinforce, preference, record, snapshot,
+    advance, feed, eatFromBowl, pet, syncTime, save, reinforce, preference, record, snapshot,
+    muteFoodRequests(seconds) {
+      try { storage?.setItem(requestKey, String(now() + seconds * 1000)); } catch {}
+    },
+    get foodRequestMuted() {
+      try { return Number(storage?.getItem(requestKey)) > now(); } catch { return false; }
+    },
     get hunger() { return state.hunger; },
     get energy() { return state.energy; },
     get affinity() { return state.affinity; },

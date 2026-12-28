@@ -47,20 +47,20 @@ try {
     await page.click('[data-animal="' + id + '"]');
     assert.equal(await page.evaluate(() => window.TerryPet.animal.id), id);
   }
-  assert.equal(await page.locator('#animalList button').count(), 12);
+  assert.equal(await page.locator('#animalList button').count(), 18);
   for (const name of ['british', 'ginger', 'ragdoll', 'silver', 'tuxedo', 'golden', 'lihua']) {
     await choose(name);
     assert.equal(await page.textContent('#frameInfo'), '2 / 16');
   }
   await page.click('[data-clip="pounce"]');
   await choose('duckling');
-  assert.equal(await page.locator('#clipList button').count(), 18);
+  assert.equal(await page.locator('#clipList button').count(), 19);
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'fly');
   await page.click('#stNext');
   assert.equal(await page.textContent('#frameInfo'), '2 / 48');
   await choose('frog');
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
-  assert.equal(await page.locator('#clipList button').count(), 16);
+  assert.equal(await page.locator('#clipList button').count(), 18);
   for (const [clip, label] of [['walk', '爬行'], ['jog', '小跳'], ['tap', '弹舌击球'], ['pickup', '卷舌捡球']]) {
     const button = page.locator('[data-clip="' + clip + '"]');
     assert.equal(await button.textContent(), label);
@@ -68,6 +68,12 @@ try {
     await page.click('#stNext');
   }
   await page.click('[data-clip="croak"]');
+  await page.click('[data-clip="pounce"]');
+  await choose('goldenHamster');
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'run');
+  assert.equal(await page.locator('[data-clip="pounce"]').count(), 0);
+  assert.equal(await page.locator('[data-clip="run"]').textContent(), '快速奔跑');
+  await choose('frog');
   await page.click('[data-clip="pounce"]');
   await choose('tuxedo');
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
@@ -115,7 +121,7 @@ try {
     if (top(150) - Math.max(top(105), top(195)) < 6) throw Error('Frog needs two raised brows in front view');
     return draws;
   });
-  assert.equal(result, 2016);
+  assert.equal(result, 3024);
   await page.click('#studioBtn');
   assert.equal(await page.locator('#actions button').count(), 10);
   await page.click('[data-mode="run"]');
@@ -127,7 +133,7 @@ try {
   assert.equal(await page.locator('[data-mode="meow"]').count(), 0);
   await choose('siamese');
   await page.click('#studioBtn');
-  assert.equal(await page.locator('#clipList button').count(), 23);
+  assert.equal(await page.locator('#clipList button').count(), 24);
   await page.click('#studioBtn');
   await page.click('[data-mode="sit"]');
   assert.equal(await page.evaluate(() => window.TerryPet.cat.mode), 'sit');

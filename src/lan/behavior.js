@@ -53,7 +53,7 @@ export function createArenaBehavior({random = Math.random, memory, care} = {}) {
     time, actor, toy, scale, bounds, traits = {}, species = '猫', ballSpec,
     mouseControl = false, held = false, dragBall = false, napping = false,
     celebrating = false, facility = null, play = null, encounter = null,
-    companions = [], hasLandmarks = false, slot = 0, care: liveCare = careStore
+    companions = [], hasLandmarks = false, slot = 0, care: liveCare = careStore, canAskForFood = true
   }) {
     const sc = Math.max(0.4, scale || 1);
     const cooling = time < cooldownUntil;
@@ -106,7 +106,7 @@ export function createArenaBehavior({random = Math.random, memory, care} = {}) {
       hunger: liveCare.hunger,
       energy: liveCare.energy,
       affinity: liveCare.affinity,
-      canBeg: !mouseControl && !held && !dragBall && !celebrating && !play && !facility && !napping &&
+      canBeg: canAskForFood && !mouseControl && !held && !dragBall && !celebrating && !play && !facility && !napping &&
         ['idle', 'sit', 'walk', 'jog', 'run', 'beg'].includes(actor.clip)
     } : null;
 

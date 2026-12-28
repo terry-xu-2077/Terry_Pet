@@ -1,4 +1,5 @@
 import {frogs} from './frog/index.js';
+import {hamsters} from './hamster/index.js';
 import {cats} from './cat/index.js';
 import {createCatBehavior} from './cat/behavior.js';
 import {ducks} from './duckling/index.js';
@@ -39,5 +40,6 @@ const duck = {
 export const animals = [
   ...cats.map(cat => ({...cat, ...feline})),
   ...ducks.map(entry => ({...entry, ...duck})),
-  ...frogs.map(entry => ({...entry, slots:duck.slots}))
+  ...frogs.map(entry => ({...entry, slots:duck.slots})),
+  ...hamsters.map(entry => ({...entry, slots:duck.slots}))
 ];

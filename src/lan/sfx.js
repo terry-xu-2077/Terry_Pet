@@ -8,6 +8,8 @@ const ALL_KEYS = [
   ...MEOW_KEYS,
   'cat-purr',
   'duck-quack',
+  'frog-croak',
+  'hamster-squeak',
   'tennis-paw-hit',
   'tennis-bounce-single',
   'ui-click',
@@ -94,8 +96,8 @@ if (typeof window !== 'undefined') {
 function playKey(key, {volume = 0.7, rate = 1, cooldownMs = 60} = {}) {
   if (muted || typeof window === 'undefined') return;
   const now = performance.now();
-  const prev = lastPlayedAt.get(key) || 0;
-  if (now - prev < cooldownMs) return;
+  const prev = lastPlayedAt.get(key);
+  if (prev !== undefined && now - prev < cooldownMs) return;
   lastPlayedAt.set(key, now);
 
   const ctx = getCtx();
@@ -164,38 +166,15 @@ export const sfx = {
     playKey('duck-quack', {volume, rate, cooldownMs: 240});
   },
 
+  playSqueak(volume = 0.42) {
+    playKey('hamster-squeak', {volume, cooldownMs: 280});
+  },
+
   playCall(kind, volume) {
     if (kind === 'quack') return this.playQuack(volume);
-    if (kind !== 'croak') return this.playMeow(volume);
-    if (muted || typeof window === 'undefined') return;
-    const ctx = getCtx();
-    if (!ctx || ctx.currentTime - (lastPlayedAt.get('croak') ?? -1) < 0.8) return;
-    lastPlayedAt.set('croak', ctx.currentTime);
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
-    // Two short resonant pulses, aligned with the throat motion.
-    for (const [delay, pitch, strength] of [[0.18, 245, 1], [0.74, 220, 0.72]]) {
-      const t = ctx.currentTime + delay;
-      const voice = ctx.createOscillator(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
-      voice.type = 'sawtooth';
-      voice.frequency.setValueAtTime(pitch * 0.72, t);
-      voice.frequency.exponentialRampToValueAtTime(pitch, t + 0.075);
-      voice.frequency.exponentialRampToValueAtTime(pitch * 0.54, t + 0.28);
-      filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(660, t);
-      filter.frequency.linearRampToValueAtTime(1080, t + 0.08);
-      filter.frequency.linearRampToValueAtTime(470, t + 0.28);
-      filter.Q.value = 3.2;
-      gain.gain.setValueAtTime(0, t);
-      for (let i = 0; i < 9; i++) {
-        const pulse = (volume ?? 0.6) * strength * Math.sin((i + 1) * Math.PI / 10);
-        gain.gain.linearRampToValueAtTime(pulse, t + i * 0.03 + 0.012);
-        gain.gain.linearRampToValueAtTime(pulse * 0.4, t + i * 0.03 + 0.028);
-      }
-      gain.gain.linearRampToValueAtTime(0, t + 0.29);
-      voice.connect(filter).connect(gain).connect(outputGain);
-      voice.start(t);
-      voice.stop(t + 0.3);
-    }
+    if (kind === 'croak') return playKey('frog-croak', {volume: volume ?? 0.6, cooldownMs: 350});
+    if (kind === 'squeak') return this.playSqueak(volume);
+    return this.playMeow(volume);
   },
 
   playPurr(volume = 0.52) {

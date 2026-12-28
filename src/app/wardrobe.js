@@ -1,4 +1,5 @@
 import {coatControls} from './coat-controls.js';
+import {createFitTuner} from './fit-tuner.js';
 import {el} from './dom.js';
 import {icon} from './accessory-icons.js';
 import {items, slotFor, itemId, labelFor, readOutfit} from '../accessories/catalog.js';
@@ -14,26 +15,43 @@ function load(pet) {
 export function createWardrobe(animals, current, refresh) {
   const trigger = el('dressBtn'), panel = el('wardrobe'), list = el('dressSlots');
   const outfits = new Map(animals.map(pet => [pet, load(pet)]));
-  const layers = new Map(animals.map(pet => [pet, createDecoration(pet, outfits.get(pet))]));
+  const fitsByPet = new Map(animals.map(pet => [pet, {}]));
+  const layers = new Map(animals.map(pet => [pet, createDecoration(pet, outfits.get(pet), fitsByPet.get(pet))]));
   const layerFor = pet => layers.get(pet);
   let angle = 0;
+  let previewClip = '';
 
   function preview() {
     const pet = current(), canvas = el('outfitPreview');
     const c = canvas.getContext('2d');
     c.clearRect(0, 0, canvas.width, canvas.height);
-    const pose = pet.sample(pet.species === '猫' ? 'sit' : 'idle', 0, angle);
+    const clip = previewClip && pet.clips[previewClip] ? previewClip : (pet.species === '猫' ? 'sit' : 'idle');
+    const phase = (clip === 'walk' || clip === 'run') ? 0.35 : 0;
+    const pose = pet.sample(clip, phase, angle);
     pet.draw(c, 200, 220, 2.68, pose, false, layerFor(pet));
     el('undress').disabled = !pet.slots.some(slot => outfits.get(pet)[slot]);
   }
 
+  const tuner = createFitTuner({
+    current,
+    getOutfit: () => outfits.get(current()),
+    getFits: () => fitsByPet.get(current()),
+    getAngle: () => angle,
+    setAngle: a => { angle = a; preview(); },
+    getClip: () => previewClip,
+    setClip: c => { previewClip = c; preview(); },
+    onUpdate: committed => sync(committed)
+  });
+  list.before(tuner.node);
+
   function sync(committed = true) {
     const pet = current(), outfit = outfits.get(pet);
-    layers.set(pet, createDecoration(pet, outfit));
+    layers.set(pet, createDecoration(pet, outfit, fitsByPet.get(pet)));
     if (committed) {
       try { localStorage.setItem(key(pet), JSON.stringify(outfit)); } catch { /* Keep this session editable. */ }
     }
     preview();
+    tuner.sync();
     refresh(committed);
   }
 
@@ -134,13 +152,15 @@ export function createWardrobe(animals, current, refresh) {
     trigger.setAttribute('aria-expanded', open);
     if (!open) return;
     angle = 0;
+    previewClip = '';
     fillPanel();
     preview();
+    tuner.sync();
     panel.scrollTop = 0;
   }
 
-  el('turnLeft').onclick = () => { angle -= Math.PI / 4; preview(); };
-  el('turnRight').onclick = () => { angle += Math.PI / 4; preview(); };
+  el('turnLeft').onclick = () => { angle -= Math.PI / 4; preview(); tuner.sync(); };
+  el('turnRight').onclick = () => { angle += Math.PI / 4; preview(); tuner.sync(); };
   el('undress').onclick = () => {
     const pet = current(), outfit = outfits.get(pet);
     for (const slot of pet.slots) delete outfit[slot];
@@ -150,7 +170,7 @@ export function createWardrobe(animals, current, refresh) {
   trigger.onclick = () => toggle(panel.hidden);
   el('dressClose').onclick = () => { toggle(false); trigger.focus(); };
   document.addEventListener('pointerdown', e => {
-    if (!panel.hidden && !e.target.closest('#wardrobe,#dressBtn')) toggle(false);
+    if (!panel.hidden && el('studio')?.hidden && !e.target.closest('#wardrobe,#dressBtn')) toggle(false);
   });
   document.addEventListener('keydown', e => {
     if (!panel.hidden && e.key === 'Escape') el('dressClose').click();
