@@ -57,10 +57,18 @@
     [aria-checked="true"] .menu-switch::after { transform: translateX(13px); }
     .menu-check { margin-left: auto; color: #278783; font-weight: 700; opacity: 0; }
     [aria-checked="true"] .menu-check { opacity: 1; }
-    .ball-dot { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #00000028; }
+    .ball-dot { box-sizing: border-box; flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--dot, #b8a391); background: var(--dot, #b8a391); }
+    .prop-ball-chip .ball-dot { background: transparent; transition: background 120ms ease, transform 120ms ease; }
+    .prop-ball-chip[aria-pressed="true"] .ball-dot { background: var(--dot, #278783); transform: scale(1.06); }
+    .prop-ball-chip[aria-pressed="true"] { border-color: #27878360; background: #f2faf8; }
+    .ball-dot[data-ball="yarn"] { --dot: #e87e8d; }
+    .ball-dot[data-ball="soccer"] { --dot: #5b6d80; }
+    .ball-dot[data-ball="tennis"] { --dot: #99be22; }
+    .ball-dot[data-ball="baseball"] { --dot: #d6544e; }
+    .ball-dot[data-ball="bouncy"] { --dot: #3caae0; }
     .prop-drawer-header { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 2px 9px; }
     .prop-drawer-title { font-size: 11px; font-weight: 600; color: #8c705c; }
-    .prop-drawer-header .prop-all-btn { width: auto; min-height: 22px; padding: 2px 7px; font-size: 11px; font-weight: 600; color: #278783; border-radius: 6px; }
+    .prop-drawer-header .prop-all-btn { width: auto; min-height: 24px; padding: 2px 7px; gap: 4px; font-size: 11px; font-weight: 600; color: #278783; border-radius: 6px; }
     .prop-drawer-header .prop-all-btn:hover { background: #e6f4f2; }
     .prop-ball-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px 4px 4px; }
     .prop-ball-grid .prop-ball-chip { min-height: 30px; padding: 4px 8px; gap: 6px; font-size: 12px; border: 1px solid #ece0d2; background: #fffdf9; }
@@ -98,7 +106,7 @@
     </button>
     <div class="menu-divider" aria-hidden="true"></div>
     <button id="menuQuit" class="menu-quit" type="button">
-      <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 3v6"/><path d="M6.2 5.4a6.2 6.2 0 1 0 7.6 0"/></svg>
+      <svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6a7.75 7.75 0 1 0 10 0"/><path d="M12 4v8"/></svg>
       退出 TerryPet
     </button>
   </div>

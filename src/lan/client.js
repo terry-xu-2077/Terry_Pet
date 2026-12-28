@@ -2051,6 +2051,7 @@ function loop(ts) {
     toy.vx = vx;
     toy.vy = vy;
     const fast = hypot(toy.vx, toy.vy) > 190 * sc;
+    if (ballType === 'bouncy') ballColorIdx = (ballColorIdx + 1) % 5;
     sfx.playPawHit(clamp(hypot(toy.vx, toy.vy) / maxSpd, 0.25, 1));
     arenaBehavior.feedback('contact');
     broadcastBall(fast, profile?.uuid || null);

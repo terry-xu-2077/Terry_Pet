@@ -691,6 +691,9 @@ export function createPet(host, slot) {
         yarnThrown = true;
         const striker = result.job.struck ?? result.job.slot;
         if (striker === slot) brain.feedback('contact');
+        if (ballSpec.ballType === 'bouncy') {
+          ballSpec = {...ballSpec, colorIdx: ((ballSpec.colorIdx ?? 0) + 1) % 5};
+        }
         yarnCue.emit(world.simTime, Math.hypot(toy.vx, toy.vy) / yarnDisplay.scale, striker);
       }
     }
@@ -980,6 +983,7 @@ export function createPet(host, slot) {
     const removed = ballSpec.visible === false;
     return {
       x: Math.round(toy.x), y: Math.round(toy.y), spin: toy.spin, vx: toy.vx, vy: toy.vy,
+      colorIdx: ballSpec.colorIdx ?? 0,
       held: world.dragId !== null, hidden: removed || yarnIsCarried(), removed,
       play: removed ? null : playJob, cue: removed ? null : yarnCue.read(world.simTime)
     };

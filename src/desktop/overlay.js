@@ -522,6 +522,18 @@ const ballMenu = createBallMenu({
   removeBall: () => removeDesktopBall(ballMenuTargetId)
 });
 
+function activeBallTypes() {
+  const set = new Set();
+  if (ballSpec.visible !== false) set.add(ballSpec.ballType);
+  for (const b of extraBalls) set.add(b.spec.ballType);
+  return set;
+}
+
+function stowAllDesktopBalls() {
+  for (const b of [...extraBalls]) removeDesktopBall(b.id);
+  removeDesktopBall(null);
+}
+
 const boxMenu = createBoxMenu({
   dropFood: () => dropDesktopFood(),
   startFoodDrag: event => {
@@ -529,18 +541,28 @@ const boxMenu = createBoxMenu({
     foodDrag = {pointerId: event.pointerId, startX: x, startY: y, x, y, moved: false};
     canvas.setPointerCapture(event.pointerId);
   },
-  getBall: () => ballSpec,
-  spawnBall: next => takeBallFromBox(next, 0),
+  getActiveBallTypes: activeBallTypes,
+  toggleBall: ballType => {
+    const existingExtra = extraBalls.find(b => b.spec.ballType === ballType);
+    if (existingExtra) {
+      removeDesktopBall(existingExtra.id);
+      return;
+    }
+    if (ballSpec.visible !== false && ballSpec.ballType === ballType) {
+      removeDesktopBall(null);
+      return;
+    }
+    takeBallFromBox({ballType, colorIdx: ballType === 'bouncy' ? (ballSpec.colorIdx + 1) % 5 : 0, visible: true}, 0);
+  },
   spawnAllBalls: list => {
-    const present = new Set();
-    if (ballSpec.visible !== false) present.add(ballSpec.ballType);
-    for (const b of extraBalls) present.add(b.spec.ballType);
+    const present = activeBallTypes();
     let idx = 0;
     for (const spec of list) {
       if (present.has(spec.ballType)) continue;
       takeBallFromBox(spec, idx++);
     }
   },
+  stowAllBalls: stowAllDesktopBalls,
   hideBox: () => {
     propBoxState = writePropBoxState({...propBoxState, visible: false});
     redraw = true;
@@ -991,7 +1013,12 @@ async function tick(now) {
   let eaters = 0;
   for (const pet of ordered) {
     pet.update(frameFor(pet), dt, menu.visible && menuSlot === pet.slot);
-    if (pet.primary) yarnState = pet.yarnMotion();
+    if (pet.primary) {
+      yarnState = pet.yarnMotion();
+      if (ballSpec.ballType === 'bouncy' && Number.isInteger(yarnState.colorIdx) && yarnState.colorIdx !== ballSpec.colorIdx) {
+        ballSpec = writeDesktopBall({...ballSpec, colorIdx: yarnState.colorIdx});
+      }
+    }
     if (pet.eatingTreat) eaters++;
     const point = pet.petPoint();
     if (point) points.set(pet.slot, point);
@@ -1019,6 +1046,11 @@ async function tick(now) {
         const push = Math.max(140 * display.scale, pet.actor.speed * 1.4);
         ball.toy.vx = (dx / d) * push;
         ball.toy.vy = (dy / d) * push;
+        if (ball.spec.ballType === 'bouncy' && (!ball.colorCooldown || now - ball.colorCooldown > 350)) {
+          ball.colorCooldown = now;
+          ball.spec = {...ball.spec, colorIdx: ((ball.spec.colorIdx ?? 0) + 1) % 5};
+          redraw = true;
+        }
       }
     }
   }
