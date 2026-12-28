@@ -2,6 +2,7 @@ import {clamp, TAU} from '../engine/math.js';
 
 export const propBoxKey = 'TerryPet.desktop.propbox.v2';
 const LEGACY_PROP_BOX_KEY = 'TerryPet.desktop.propbox.v1';
+const BOX_SCALE = 1.5;
 
 export function readPropBoxState() {
   try {
@@ -11,19 +12,17 @@ export function readPropBoxState() {
       return {
         x: Number.isFinite(saved?.x) ? saved.x : null,
         y: Number.isFinite(saved?.y) ? saved.y : null,
-        visible: saved?.visible !== false,
-        docked: Boolean(saved?.docked)
+        visible: saved?.visible !== false
       };
     }
     const legacy = JSON.parse(localStorage.getItem(LEGACY_PROP_BOX_KEY));
     return {
       x: Number.isFinite(legacy?.x) ? legacy.x : null,
       y: Number.isFinite(legacy?.y) ? legacy.y : null,
-      visible: true,
-      docked: false
+      visible: true
     };
   } catch {
-    return {x: null, y: null, visible: true, docked: false};
+    return {x: null, y: null, visible: true};
   }
 }
 
@@ -31,8 +30,7 @@ export function writePropBoxState(state = {}) {
   const next = {
     x: Number.isFinite(state?.x) ? Math.round(state.x) : null,
     y: Number.isFinite(state?.y) ? Math.round(state.y) : null,
-    visible: state?.visible !== false,
-    docked: Boolean(state?.docked)
+    visible: state?.visible !== false
   };
   try {
     localStorage.setItem(propBoxKey, JSON.stringify(next));
@@ -41,8 +39,8 @@ export function writePropBoxState(state = {}) {
 }
 
 export function defaultPropBoxPosition(display, scale = 1) {
-  const padX = 54 * scale;
-  const padY = 48 * scale;
+  const padX = 74 * scale;
+  const padY = 66 * scale;
   return {
     x: Math.round(display.workRight - padX),
     y: Math.round(display.workBottom - padY)
@@ -50,34 +48,21 @@ export function defaultPropBoxPosition(display, scale = 1) {
 }
 
 export function clampPropBoxPosition(x, y, display, scale = 1) {
-  const padX = 36 * scale;
-  const padY = 34 * scale;
+  const padX = 52 * scale;
+  const padY = 48 * scale;
   return {
     x: Math.round(clamp(x, display.workLeft + padX, display.workRight - padX)),
     y: Math.round(clamp(y, display.workTop + padY, display.workBottom - padY))
   };
 }
 
-// Compute the peeking edge tab position when the box is docked/collapsed.
-export function dockedPropBoxPosition(pos, display, scale = 1) {
-  const midX = (display.workLeft + display.workRight) * 0.5;
-  const onLeft = pos.x < midX;
-  const tabY = Math.round(clamp(pos.y, display.workTop + 42 * scale, display.workBottom - 42 * scale));
-  return {
-    x: Math.round(onLeft ? display.workLeft + 13 * scale : display.workRight - 13 * scale),
-    y: tabY,
-    side: onLeft ? 'left' : 'right'
-  };
+export function propBoxHitArea(pos, scale = 1) {
+  return {x: pos.x, y: pos.y - 4 * scale, rx: 46 * scale, ry: 40 * scale};
 }
 
-export function propBoxHitArea(pos, scale = 1, docked = false) {
-  if (docked) return {x: pos.x, y: pos.y, rx: 18 * scale, ry: 26 * scale};
-  return {x: pos.x, y: pos.y - 3 * scale, rx: 32 * scale, ry: 28 * scale};
-}
-
-export function hitsPropBox(px, py, pos, scale = 1, docked = false) {
+export function hitsPropBox(px, py, pos, scale = 1) {
   if (!pos) return false;
-  const {x, y, rx, ry} = propBoxHitArea(pos, scale, docked);
+  const {x, y, rx, ry} = propBoxHitArea(pos, scale);
   return ((px - x) / rx) ** 2 + ((py - y) / ry) ** 2 <= 1;
 }
 
@@ -102,57 +87,11 @@ function traceRoundedPoly(ctx, pts, radius = 4.5) {
   ctx.closePath();
 }
 
-// Compact rounded kraft pull-tab peeking from the screen edge when docked.
-export function drawDockedPropBox(ctx, x, y, scale = 1, {side = 'right', dropHighlight = false} = {}) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  const dir = side === 'left' ? 1 : -1;
-
-  ctx.fillStyle = dropHighlight ? 'rgba(39, 135, 131, 0.25)' : 'rgba(72, 46, 24, 0.18)';
-  ctx.beginPath();
-  ctx.roundRect(-12, -21, 24, 44, 10);
-  ctx.fill();
-
-  const grad = ctx.createLinearGradient(-11, -20, 11, 20);
-  grad.addColorStop(0, '#efd1b0');
-  grad.addColorStop(0.55, '#daa87a');
-  grad.addColorStop(1, '#c08a5d');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.roundRect(-11, -20, 22, 40, 9);
-  ctx.fill();
-
-  // Mini tape stripe across center
-  ctx.fillStyle = '#b48b66';
-  ctx.beginPath();
-  ctx.roundRect(-10, -4, 20, 8, 2);
-  ctx.fill();
-
-  // Soft edge border + chevron arrow
-  ctx.strokeStyle = dropHighlight ? '#278783' : 'rgba(122, 82, 48, 0.42)';
-  ctx.lineWidth = dropHighlight ? 1.8 : 1.1;
-  ctx.beginPath();
-  ctx.roundRect(-11, -20, 22, 40, 9);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#fff9f0';
-  ctx.lineWidth = 2;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-2.5 * dir, -5);
-  ctx.lineTo(2.5 * dir, 0);
-  ctx.lineTo(-2.5 * dir, 5);
-  ctx.stroke();
-  ctx.restore();
-}
-
 // Plump, soft-beveled 3D matte kraft cardboard box (closed or open-flap state).
 export function drawPropBox(ctx, x, y, scale = 1, {open = false, hover = false, dropHighlight = false} = {}) {
   ctx.save();
   ctx.translate(x, y);
-  const s = scale * (hover ? 1.04 : 1);
+  const s = scale * BOX_SCALE * (hover ? 1.04 : 1);
   ctx.scale(s, s);
 
   // Soft warm ambient floor shadow

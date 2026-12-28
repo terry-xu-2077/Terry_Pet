@@ -19,9 +19,8 @@ function menuScreenBounds(menu, origin, dpr) {
     right: Math.ceil(origin.x + rect.right * dpr), bottom: Math.ceil(origin.y + rect.bottom * dpr)};
 }
 
-export function createPetMenu({configure, feed, scan, onUnmute, quit, getBehavior, setBehavior, openZone, getPropBoxVisible, setPropBoxVisible}) {
+export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, setBehavior, openZone, getPropBoxVisible, setPropBoxVisible}) {
   const menu = document.getElementById('petMenu');
-  const feedBtn = document.getElementById('menuFeed');
   const mute = document.getElementById('menuMute');
   const stay = document.getElementById('menuStay');
   const follow = document.getElementById('menuFollow');
@@ -47,7 +46,6 @@ export function createPetMenu({configure, feed, scan, onUnmute, quit, getBehavio
     }
   }
 
-  if (feedBtn) feedBtn.onclick = () => { close(); feed?.(); };
   document.getElementById('menuSettings').onclick = () => { close(); configure(); };
   document.getElementById('menuQuit').onclick = () => { close(); quit(); };
   if (zoneBtn) zoneBtn.onclick = () => { close(); openZone?.(); };
@@ -184,7 +182,7 @@ export function createBallMenu({getBall, setBall, removeBall}) {
   };
 }
 
-export function createBoxMenu({dropFood, spawnBall, getBall, hideBox}) {
+export function createBoxMenu({dropFood, spawnBall, getBall}) {
   const menu = document.getElementById('boxMenu');
   if (!menu) {
     return {open() {}, close() {}, get visible() { return false; }, screenBounds() { return null; }};
@@ -224,24 +222,7 @@ export function createBoxMenu({dropFood, spawnBall, getBall, hideBox}) {
     ballGrid.appendChild(btn);
   }
 
-  const div2 = document.createElement('div');
-  div2.className = 'menu-divider';
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'prop-hide-btn';
-  closeBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>关闭菜单';
-  closeBtn.onclick = () => { close(); };
-
-  const dockBtn = document.createElement('button');
-  dockBtn.type = 'button';
-  dockBtn.className = 'prop-hide-btn';
-  dockBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">⇥</span>贴边收起纸箱';
-  dockBtn.onclick = () => {
-    close();
-    hideBox?.();
-  };
-
-  menu.replaceChildren(foodBtn, div1, ballTitle, ballGrid, div2, dockBtn, closeBtn);
+  menu.replaceChildren(foodBtn, div1, ballTitle, ballGrid);
 
   document.addEventListener('pointerdown', event => {
     if (!menu.contains(event.target)) close();
@@ -255,12 +236,48 @@ export function createBoxMenu({dropFood, spawnBall, getBall, hideBox}) {
       const width = menu.offsetWidth;
       const height = menu.offsetHeight;
       const left = clamp(anchorX - width * 0.5, bounds.left + 8, Math.max(bounds.left + 8, bounds.right - width - 8));
-      const above = anchorY - height - 34;
+      const above = anchorY - height - 48;
       const top = above >= bounds.top + 8
         ? above
-        : clamp(anchorY + 34, bounds.top + 8, Math.max(bounds.top + 8, bounds.bottom - height - 8));
+        : clamp(anchorY + 48, bounds.top + 8, Math.max(bounds.top + 8, bounds.bottom - height - 8));
       menu.style.left = left + 'px';
       menu.style.top = top + 'px';
+    },
+    close,
+    get visible() { return !menu.hidden; },
+    screenBounds(origin, dpr) {
+      return menuScreenBounds(menu, origin, dpr);
+    }
+  };
+}
+
+export function createBoxContextMenu({hideBox}) {
+  const menu = document.getElementById('boxContextMenu');
+  if (!menu) {
+    return {open() {}, close() {}, get visible() { return false; }, screenBounds() { return null; }};
+  }
+
+  function close() { menu.hidden = true; }
+
+  const hideBtn = document.createElement('button');
+  hideBtn.type = 'button';
+  hideBtn.className = 'menu-quit';
+  hideBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>隐藏箱子';
+  hideBtn.onclick = () => {
+    close();
+    hideBox?.();
+  };
+  menu.replaceChildren(hideBtn);
+
+  document.addEventListener('pointerdown', event => {
+    if (!menu.contains(event.target)) close();
+  });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+
+  return {
+    open(x, y, bounds) {
+      menu.hidden = false;
+      positionMenu(menu, x, y, bounds, 152);
     },
     close,
     get visible() { return !menu.hidden; },

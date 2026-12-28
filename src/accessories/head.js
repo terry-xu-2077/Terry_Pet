@@ -86,35 +86,26 @@ function topHat(s, head, [body, ribbon], species, roll = 0.14) {
   oval(s, body, top, 0, 27.6*sc, 0, 20.6*sc, 2.4*sc, 19.4*sc);
 }
 
-// Western cowboy hat with swooping upturned side brims, leather band, and pinched crown.
+// Western cowboy hat sculpted from smooth overlapping broad ellipsoids (no bumpy sphere chain).
 function cowboyHat(s, head, [body, band], species, roll = 0.08) {
   const cat = species === '猫', frog = species === '青蛙';
   const sc = cat ? 0.76 : frog ? 0.86 : 1;
   const top = head.offset(0, frog ? 17.4 : cat ? 19.0 : 13.4, frog ? -2.2 : 0, 0, cat ? -0.30 : frog ? -0.26 : -0.19, cat ? 0.06 : roll);
-  // Central brim base
-  oval(s, body, top, 0, 0.2*sc, 0, 26.5*sc, 2.2*sc, 27.0*sc);
-  // Swooping upturned side brims + gentle front/back dip
-  for (let i = 0; i < 16; i++) {
-    const a = TAU * i / 16;
-    const cx = Math.cos(a), sz = Math.sin(a);
-    const sideLift = cx * cx;
-    const bx = cx * 24.5 * sc;
-    const bz = sz * (frog ? 19.5 : 23.0) * sc;
-    const by = (sideLift * 6.8 - (frog ? 0 : (1 - sideLift) * 1.4)) * sc;
-    const seg = top.offset(bx, by, bz, 0, sz * 0.14, -cx * 0.44);
-    oval(s, body, seg, 0, 0, 0, 9.8*sc, 2.3*sc, 9.5*sc);
-  }
-  // Dark leather hatband around crown base
-  oval(s, band, top, 0, 3.8*sc, 0, 18.8*sc, 2.9*sc, 18.2*sc);
-  // Pinched Western crown: two raised side ridges with a center crease valley
-  const plane = brimPlane(top, 1.5 * sc);
-  addOval(s, top.at(0, 7.2*sc, -1.0*sc), top.axes, 17.6*sc, 9.2*sc, 17.2*sc, body, null, plane);
+  // Smooth 3-piece swooping saddle brim: wide center oval + two broad upturned side wings
+  oval(s, body, top, 0, 0.2*sc, 0, 23.5*sc, 2.2*sc, (frog ? 25.5 : 29.0)*sc);
   for (const sign of [-1, 1]) {
-    const ridge = top.offset(sign * 6.6 * sc, 13.8 * sc, -1.2 * sc, 0, -0.08, sign * -0.18);
-    oval(s, body, ridge, 0, 0, 0, 8.2*sc, 7.0*sc, 13.5*sc);
+    const wing = top.offset(sign * 16.5 * sc, 3.6 * sc, 0, 0, 0, -sign * 0.34);
+    oval(s, body, wing, 0, 0, 0, 16.8*sc, 2.3*sc, (frog ? 22.5 : 26.2)*sc);
   }
-  // Subtle front pinch nose
-  oval(s, body, top, 0, 12.2*sc, 8.8*sc, 7.5*sc, 6.2*sc, 6.5*sc);
+  // Dark leather hatband wrapping cleanly around crown base
+  oval(s, band, top, 0, 3.6*sc, -0.4*sc, 18.4*sc, 2.8*sc, 18.4*sc);
+  // Smooth molded Western crown with subtle center crease
+  const plane = brimPlane(top, 1.5 * sc);
+  addOval(s, top.at(0, 7.6*sc, -0.6*sc), top.axes, 17.4*sc, 11.8*sc, 17.8*sc, body, null, plane);
+  for (const sign of [-1, 1]) {
+    const ridge = top.offset(sign * 4.6 * sc, 12.6 * sc, -0.8 * sc, 0, -0.06, -sign * 0.14);
+    oval(s, body, ridge, 0, 0, 0, 10.6*sc, 6.8*sc, 14.2*sc);
+  }
 }
 
 function headphones(s, head, [shell, cushion, star], width = 20.7, arch = width > 24 ? 14 : 22) {

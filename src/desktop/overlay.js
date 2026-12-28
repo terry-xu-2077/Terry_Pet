@@ -1,9 +1,9 @@
 import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
-import {createPetMenu, createBallMenu, createBoxMenu} from './menu.js';
+import {createPetMenu, createBallMenu, createBoxMenu, createBoxContextMenu} from './menu.js';
 import {buildControlPoints, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
 import {ballTypeKey, playZoneKey, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
-import {clampPropBoxPosition, defaultPropBoxPosition, dockedPropBoxPosition, drawDesktopTreat, drawDockedPropBox, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
+import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
 const MAX_PETS = 6;
@@ -103,10 +103,6 @@ const menu = createPetMenu({
     invoke('quit_desktop').catch(console.error);
   },
   configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
-  feed: () => {
-    const target = pets.get(menuSlot ?? 0) ?? pets.values().next().value;
-    target?.feed();
-  },
   scan: enabled => {
     menu.close();
     for (const pet of pets.values()) pet.screenToy.setEnabled(enabled, pet.slot === menuSlot);
@@ -119,8 +115,11 @@ const menu = createPetMenu({
   openZone: () => openZonePanel(),
   getPropBoxVisible: () => propBoxState.visible,
   setPropBoxVisible: visible => {
-    propBoxState = writePropBoxState({...propBoxState, visible, docked: false});
-    if (!visible) boxMenu.close();
+    propBoxState = writePropBoxState({...propBoxState, visible});
+    if (!visible) {
+      boxMenu.close();
+      boxContextMenu.close();
+    }
     redraw = true;
   },
   onUnmute: () => pets.get(menuSlot ?? 0)?.playVoice()
@@ -419,18 +418,11 @@ function removeDesktopBall() {
 function propBoxPos() {
   if (!frame?.displays?.length) return null;
   const primary = frame.displays[0];
-  let base;
   if (!Number.isFinite(propBoxState.x) || !Number.isFinite(propBoxState.y)) {
-    base = defaultPropBoxPosition(primary, primary.scale);
-  } else {
-    const display = displayAt(propBoxState.x, propBoxState.y);
-    base = clampPropBoxPosition(propBoxState.x, propBoxState.y, display, display.scale);
+    return defaultPropBoxPosition(primary, primary.scale);
   }
-  if (propBoxState.docked) {
-    const display = displayAt(base.x, base.y);
-    return dockedPropBoxPosition(base, display, display.scale);
-  }
-  return base;
+  const display = displayAt(propBoxState.x, propBoxState.y);
+  return clampPropBoxPosition(propBoxState.x, propBoxState.y, display, display.scale);
 }
 
 function dropDesktopFood() {
@@ -466,9 +458,13 @@ const boxMenu = createBoxMenu({
     const pos = propBoxPos();
     for (const pet of pets.values()) pet.spawnBall?.(ballSpec, pos);
     redraw = true;
-  },
+  }
+});
+
+const boxContextMenu = createBoxContextMenu({
   hideBox: () => {
-    propBoxState = writePropBoxState({...propBoxState, visible: true, docked: true});
+    boxMenu.close();
+    propBoxState = writePropBoxState({...propBoxState, visible: false});
     redraw = true;
   }
 });
@@ -572,13 +568,9 @@ canvas.addEventListener('pointerdown', event => {
     }
   }
   const boxPos = propBoxState.visible ? propBoxPos() : null;
-  if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale, propBoxState.docked)) {
+  if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale)) {
     event.preventDefault();
-    if (propBoxState.docked) {
-      propBoxState = writePropBoxState({...propBoxState, docked: false});
-      redraw = true;
-      return;
-    }
+    boxContextMenu.close();
     propBoxDrag = {
       pointerId: event.pointerId, startX: x, startY: y,
       offsetX: boxPos.x - x, offsetY: boxPos.y - y, moved: false
@@ -640,6 +632,7 @@ canvas.addEventListener('pointerup', event => {
       if (!pet.contextAt(x, y)) continue;
       ballMenu.close();
       boxMenu.close();
+      boxContextMenu.close();
       menuSlot = pet.slot;
       menu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
@@ -647,19 +640,16 @@ canvas.addEventListener('pointerup', event => {
     if (hitsYarn(x, y)) {
       menu.close();
       boxMenu.close();
+      boxContextMenu.close();
       ballMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
     }
     const boxPos = propBoxState.visible ? propBoxPos() : null;
-    if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale, propBoxState.docked)) {
-      if (propBoxState.docked) {
-        propBoxState = writePropBoxState({...propBoxState, docked: false});
-        redraw = true;
-        return;
-      }
+    if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale)) {
       menu.close();
       ballMenu.close();
-      boxMenu.open((boxPos.x - origin.x) / dpr, (boxPos.y - origin.y) / dpr, boundsFor(displayAt(boxPos.x, boxPos.y)));
+      boxMenu.close();
+      boxContextMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       redraw = true;
       return;
     }
@@ -691,7 +681,7 @@ canvas.addEventListener('pointermove', event => {
   }
   if (yarnPointer !== null && event.pointerId === yarnPointer) {
     const pos = propBoxState.visible ? propBoxPos() : null;
-    const over = Boolean(pos && hitsPropBox(x, y, pos, displayAt(pos.x, pos.y).scale, propBoxState.docked));
+    const over = Boolean(pos && hitsPropBox(x, y, pos, displayAt(pos.x, pos.y).scale));
     if (over !== yarnOverBox) {
       yarnOverBox = over;
       redraw = true;
@@ -787,18 +777,11 @@ function render(now) {
   if (boxPos) {
     const k = displayAt(boxPos.x, boxPos.y).scale / dpr;
     const x = (boxPos.x - origin.x) / dpr, y = (boxPos.y - origin.y) / dpr;
-    if (propBoxState.docked) {
-      const padX = 20 * k, padY = 28 * k;
-      renderSprite('propbox', {x: x - padX, y: y - padY, w: padX * 2, h: padY * 2}, layer++,
-        ctx => drawDockedPropBox(ctx, x, y, k, {side: boxPos.side, dropHighlight: yarnOverBox}),
-        {revision: `dock,${Math.round(x)},${Math.round(y)},${k},${boxPos.side},${yarnOverBox}`});
-    } else {
-      const open = boxMenu.visible || yarnOverBox;
-      const padX = 40 * k, padY = 40 * k;
-      renderSprite('propbox', {x: x - padX, y: y - padY, w: padX * 2, h: padY * 2}, layer++,
-        ctx => drawPropBox(ctx, x, y, k, {open, dropHighlight: yarnOverBox}),
-        {revision: `${Math.round(x)},${Math.round(y)},${k},${open},${yarnOverBox}`});
-    }
+    const open = boxMenu.visible || yarnOverBox;
+    const padX = 60 * k, padY = 60 * k;
+    renderSprite('propbox', {x: x - padX, y: y - padY, w: padX * 2, h: padY * 2}, layer++,
+      ctx => drawPropBox(ctx, x, y, k, {open, dropHighlight: yarnOverBox}),
+      {revision: `${Math.round(x)},${Math.round(y)},${k},${open},${yarnOverBox}`});
   } else hide('propbox');
   if (treat && treat.remaining > 0) {
     const k = displayAt(treat.x, treat.y).scale / dpr;
@@ -855,9 +838,10 @@ async function tick(now) {
   if (sendYarn) lastYarnSent = now;
   const activeMenuBounds = menu.visible ? menu.screenBounds(origin, dpr)
     : ballMenu.visible ? ballMenu.screenBounds(origin, dpr)
-    : boxMenu.visible ? boxMenu.screenBounds(origin, dpr) : null;
+    : boxMenu.visible ? boxMenu.screenBounds(origin, dpr)
+    : boxContextMenu.visible ? boxContextMenu.screenBounds(origin, dpr) : null;
   const boxPos = propBoxState.visible && active ? propBoxPos() : null;
-  const boxArea = boxPos ? propBoxHitArea(boxPos, displayAt(boxPos.x, boxPos.y).scale, propBoxState.docked) : null;
+  const boxArea = boxPos ? propBoxHitArea(boxPos, displayAt(boxPos.x, boxPos.y).scale) : null;
   const circleArea = active ? screenToyHitArea() : null;
   const overlayPets = ordered.map(pet => ({...pet.areas(), point: points.get(pet.slot) ?? null}));
   if (boxArea) overlayPets.push({slot: 98, grab: boxArea, context: boxArea, point: null});
@@ -879,6 +863,7 @@ async function tick(now) {
     boxMenu.close();
     redraw = true;
   }
+  if (boxContextMenu.visible && (!frame.visible || frame.dismiss_menu)) boxContextMenu.close();
   canvas.classList.toggle('configurable', Boolean(frame.configurable));
   canvas.classList.toggle('grabbable', Boolean(frame.grabbable || frame.over_yarn));
   canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null || screenPointer !== null || propBoxDrag !== null);
