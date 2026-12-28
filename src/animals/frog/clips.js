@@ -178,16 +178,32 @@ function swim(q) {
 
 function roll(q) {
   const p = idle(q);
-  const flip = smoothstep(0.04, 0.36, q) + smoothstep(0.64, 0.96, q);
-  const back = win(q, 0, 1, 0.32);
-  p.root.roll = Math.PI * flip;
-  p.root.y = 45 * (1 - Math.cos(p.root.roll)) / 2 + 8 * Math.sin(p.root.roll) ** 2;
+  // Anticipation dip -> lively roll onto back with joyful rocking & pedaling -> elastic recovery.
+  const prep = bump(q, 0.06, 0.06);
+  const settle = bump(q, 0.94, 0.06);
+  const flip = smoothstep(0.06, 0.34, q) + smoothstep(0.66, 0.94, q);
+  const belly = win(q, 0.24, 0.76, 0.16);
+  const rock = Math.sin(q * Math.PI * 6) * 0.24 * belly;
+  const back = win(q, 0.06, 0.94, 0.22);
+  p.root.roll = Math.PI * flip + rock - 0.16 * prep + 0.09 * settle;
+  p.root.y = 43 * (1 - Math.cos(Math.PI * flip)) / 2 + 7 * Math.sin(Math.PI * flip) ** 2;
+  p.body.y -= 3.2 * prep + 2.6 * settle;
+  p.body.pitch += 0.14 * prep - 0.16 * belly + 0.08 * settle;
+  p.head.pitch += 0.18 * prep - 0.22 * belly;
+  p.head.roll += (0.20 * Math.sin(q * Math.PI * 5) - 0.14) * belly;
+  p.head.yaw += 0.18 * Math.cos(q * Math.PI * 4) * belly;
+  p.face.blink = Math.max(p.face.blink, 0.85 * belly);
+  p.face.puff = Math.max(p.face.puff, 0.22 * belly * (0.5 + 0.5 * Math.sin(q * Math.PI * 8)));
   p.legs.tuck = back;
   for (const [side, d] of sides) {
-    p[side + 'Foot'].x -= d * 10 * back;
-    p[side + 'Foot'].y += (2 + d * 4 * sinC(4 * q)) * back;
-    p[side + 'Hand'].x -= d * 5 * back;
-    p[side + 'Hand'].y += (2 - d * 4 * sinC(4 * q)) * back;
+    const pedal = Math.sin((q * 5.2 + (d > 0 ? 0 : 0.5)) * Math.PI * 2);
+    const wave = Math.cos((q * 5.2 + (d > 0 ? 0.25 : 0.75)) * Math.PI * 2);
+    p[side + 'Foot'].x -= d * (9 + 3 * wave) * back;
+    p[side + 'Foot'].y += (4 + 6.5 * pedal) * back;
+    p[side + 'Foot'].z += 7 * wave * belly;
+    p[side + 'Hand'].x -= d * (4.5 + 2.5 * pedal) * back;
+    p[side + 'Hand'].y += (4 - 5.5 * pedal) * back;
+    p[side + 'Hand'].z += 6 * wave * belly;
   }
   return p;
 }

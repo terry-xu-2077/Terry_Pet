@@ -1,7 +1,8 @@
 import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
 import {createPetMenu, createBallMenu} from './menu.js';
-import {ballTypeKey, readDesktopBall, readPetBehavior, readRoster, rosterKey, writeDesktopBall, writePetBehavior} from './profile.js';
+import {buildControlPoints, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
+import {ballTypeKey, playZoneKey, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
 const MAX_PETS = 6;
@@ -27,6 +28,21 @@ let yarnState = null;
 let yarnPointer = null;
 let lastYarnSent = 0;
 let ballSpec = readDesktopBall();
+let playZoneState = readPlayZoneState();
+let playZone = playZoneState?.polygon ?? null;
+let playZoneControls = playZoneState?.controls ?? null;
+let playZoneEnabled = playZoneState?.enabled ?? true;
+const lassoCanvas = document.getElementById('lassoCanvas');
+const lassoCtx = lassoCanvas?.getContext('2d');
+const zoneBar = document.getElementById('zoneBar');
+const zoneBarHint = document.getElementById('zoneBarHint');
+const zoneToggleBtn = document.getElementById('zoneToggle');
+const zoneRedrawBtn = document.getElementById('zoneRedraw');
+const zoneClearBtn = document.getElementById('zoneClear');
+const zoneCloseBtn = document.getElementById('zoneClose');
+const zoneCloseLabel = document.getElementById('zoneCloseLabel');
+// mode: 'off' | 'draw' | 'view'
+const lasso = {mode: 'off', drawing: false, pointerId: null, points: [], dragIdx: -1, hoverIdx: -1};
 
 const host = {
   invoke,
@@ -83,8 +99,293 @@ const menu = createPetMenu({
     const mode = writePetBehavior(next);
     for (const pet of pets.values()) pet.setBehaviorMode(mode);
   },
+  openZone: () => openZonePanel(),
   onUnmute: () => pets.get(menuSlot ?? 0)?.playVoice()
 });
+
+function drawDashedPolygon(ctx, pts, active = true) {
+  if (!pts || pts.length < 2) return;
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const x = (pts[i].x - origin.x) / dpr;
+    const y = (pts[i].y - origin.y) / dpr;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fillStyle = active ? 'rgba(39, 135, 131, 0.13)' : 'rgba(130, 112, 98, 0.08)';
+  ctx.fill();
+  ctx.setLineDash([8, 6]);
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = active ? '#278783' : '#9a8878';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function positionZoneBar() {
+  if (!zoneBar || !frame?.displays?.length) return;
+  const pet = pets.get(menuSlot ?? 0);
+  const display = pet ? displayAt(pet.actor.x, pet.actor.y) : frame.displays[0];
+  const centerX = ((display.workLeft + display.workRight) / 2 - origin.x) / dpr;
+  const topY = (display.workTop - origin.y) / dpr + 18;
+  zoneBar.style.left = `${centerX}px`;
+  zoneBar.style.top = `${topY}px`;
+}
+
+function drawControlHandles(ctx, controls, active = true) {
+  if (!controls?.length) return;
+  const stroke = active ? '#278783' : '#9a8878';
+  ctx.save();
+  for (let i = 0; i < controls.length; i++) {
+    const x = (controls[i].x - origin.x) / dpr;
+    const y = (controls[i].y - origin.y) / dpr;
+    const hot = i === lasso.dragIdx || i === lasso.hoverIdx;
+    ctx.beginPath();
+    ctx.arc(x, y, hot ? 7.5 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = hot ? stroke : '#fffaf3';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function commitZoneControls(controls, enabled = playZoneEnabled) {
+  playZoneControls = controls;
+  playZoneEnabled = controls ? Boolean(enabled) : true;
+  const polygon = controls ? zoneFromControls(controls) : null;
+  playZone = polygon;
+  const effective = controls ? writePlayZone(polygon, controls, playZoneEnabled) : writePlayZone(null);
+  for (const pet of pets.values()) pet.setPlayZone?.(effective);
+}
+
+function renderLasso() {
+  if (!lassoCanvas || !lassoCtx) return;
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (lassoCanvas.width !== w) lassoCanvas.width = w;
+  if (lassoCanvas.height !== h) lassoCanvas.height = h;
+  lassoCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  lassoCtx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  if (lasso.mode === 'off') return;
+  if (lasso.mode === 'draw') {
+    lassoCtx.fillStyle = 'rgba(39, 135, 131, 0.04)';
+    lassoCtx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+    drawDashedPolygon(lassoCtx, lasso.points, true);
+  } else if (lasso.mode === 'view' && playZone) {
+    drawDashedPolygon(lassoCtx, playZone, playZoneEnabled);
+    drawControlHandles(lassoCtx, playZoneControls, playZoneEnabled);
+  }
+}
+
+function syncZoneBar() {
+  if (!zoneBar) return;
+  const open = lasso.mode !== 'off';
+  zoneBar.hidden = !open;
+  if (!open) return;
+  positionZoneBar();
+  const drawing = lasso.mode === 'draw';
+  if (zoneBarHint) {
+    zoneBarHint.textContent = drawing
+      ? '按住左键拖动绘制活动区域（松开自动闭合）'
+      : '拖动点调整 · 双击点删点 · 双击边线加点';
+  }
+  if (zoneToggleBtn) {
+    zoneToggleBtn.hidden = drawing || !playZone;
+    zoneToggleBtn.setAttribute('aria-checked', String(playZoneEnabled));
+  }
+  if (zoneRedrawBtn) zoneRedrawBtn.hidden = drawing;
+  if (zoneClearBtn) zoneClearBtn.hidden = !playZone;
+  if (zoneCloseLabel) zoneCloseLabel.textContent = drawing ? '取消' : '确定';
+}
+
+function stopLasso() {
+  if (lasso.pointerId !== null && lassoCanvas?.hasPointerCapture?.(lasso.pointerId)) {
+    lassoCanvas.releasePointerCapture(lasso.pointerId);
+  }
+  lasso.mode = 'off';
+  lasso.drawing = false;
+  lasso.pointerId = null;
+  lasso.points = [];
+  lasso.dragIdx = -1;
+  lasso.hoverIdx = -1;
+  if (lassoCanvas) {
+    lassoCanvas.classList.remove('drawing');
+    lassoCanvas.style.cursor = '';
+    lassoCanvas.hidden = true;
+    lassoCtx?.clearRect(0, 0, lassoCanvas.width, lassoCanvas.height);
+  }
+  syncZoneBar();
+}
+
+function startLassoDraw() {
+  if (!lassoCanvas) return;
+  ballMenu.close();
+  lasso.mode = 'draw';
+  lasso.drawing = false;
+  lasso.pointerId = null;
+  lasso.points = [];
+  lasso.dragIdx = -1;
+  lasso.hoverIdx = -1;
+  lassoCanvas.style.cursor = '';
+  lassoCanvas.classList.add('drawing');
+  lassoCanvas.hidden = false;
+  syncZoneBar();
+  renderLasso();
+}
+
+function openZonePanel() {
+  if (!lassoCanvas) return;
+  ballMenu.close();
+  if (!playZone) {
+    startLassoDraw();
+    return;
+  }
+  if (!playZoneControls) playZoneControls = readPlayZoneState()?.controls ?? null;
+  lasso.mode = 'view';
+  lasso.drawing = false;
+  lasso.pointerId = null;
+  lasso.points = [];
+  lasso.dragIdx = -1;
+  lasso.hoverIdx = -1;
+  lassoCanvas.style.cursor = '';
+  lassoCanvas.classList.remove('drawing');
+  lassoCanvas.hidden = false;
+  syncZoneBar();
+  renderLasso();
+}
+
+if (zoneToggleBtn) {
+  zoneToggleBtn.onclick = () => {
+    if (!playZone) return;
+    playZoneEnabled = !playZoneEnabled;
+    const effective = setPlayZoneEnabled(playZoneEnabled);
+    for (const pet of pets.values()) pet.setPlayZone?.(effective);
+    syncZoneBar();
+    renderLasso();
+    host.status(playZoneEnabled ? '已启用活动区域' : '已暂停活动区域（区域已保留）', menuSlot ?? 0);
+  };
+}
+if (zoneRedrawBtn) zoneRedrawBtn.onclick = () => startLassoDraw();
+if (zoneClearBtn) {
+  zoneClearBtn.onclick = () => {
+    commitZoneControls(null);
+    stopLasso();
+    host.status('已清除活动区域', menuSlot ?? 0);
+  };
+}
+if (zoneCloseBtn) zoneCloseBtn.onclick = () => stopLasso();
+
+if (lassoCanvas) {
+  lassoCanvas.addEventListener('pointerdown', event => {
+    if (lasso.mode === 'view') {
+      if (event.button === 2) {
+        stopLasso();
+        return;
+      }
+      if (event.button !== 0 || !playZoneControls) return;
+      const pt = physical(event);
+      const idx = hitControlPoint(pt.x, pt.y, playZoneControls, 13 * dpr);
+      if (idx >= 0) {
+        event.preventDefault();
+        lasso.dragIdx = idx;
+        lasso.hoverIdx = idx;
+        lasso.pointerId = event.pointerId;
+        lassoCanvas.style.cursor = 'grabbing';
+        lassoCanvas.setPointerCapture(event.pointerId);
+        renderLasso();
+      }
+      return;
+    }
+    if (lasso.mode !== 'draw') return;
+    if (event.button === 2) {
+      stopLasso();
+      host.status('已取消绘制活动区域', menuSlot ?? 0);
+      return;
+    }
+    if (event.button !== 0 || lasso.drawing) return;
+    event.preventDefault();
+    lasso.drawing = true;
+    lasso.pointerId = event.pointerId;
+    lasso.points = [physical(event)];
+    lassoCanvas.setPointerCapture(event.pointerId);
+    renderLasso();
+  });
+  lassoCanvas.addEventListener('pointermove', event => {
+    if (lasso.mode === 'view' && playZoneControls) {
+      const pt = physical(event);
+      if (lasso.dragIdx >= 0 && event.pointerId === lasso.pointerId) {
+        playZoneControls[lasso.dragIdx] = {x: Math.round(pt.x), y: Math.round(pt.y)};
+        playZone = zoneFromControls(playZoneControls);
+        renderLasso();
+        return;
+      }
+      const hover = hitControlPoint(pt.x, pt.y, playZoneControls, 13 * dpr);
+      if (hover !== lasso.hoverIdx) {
+        lasso.hoverIdx = hover;
+        lassoCanvas.style.cursor = hover >= 0 ? 'grab' : 'default';
+        renderLasso();
+      }
+      return;
+    }
+    if (!lasso.drawing || event.pointerId !== lasso.pointerId) return;
+    const pt = physical(event);
+    const prev = lasso.points[lasso.points.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 5 * dpr) {
+      lasso.points.push(pt);
+      renderLasso();
+    }
+  });
+  const finishLasso = event => {
+    if (lasso.mode === 'view' && lasso.dragIdx >= 0 && event.pointerId === lasso.pointerId) {
+      if (lassoCanvas.hasPointerCapture(event.pointerId)) lassoCanvas.releasePointerCapture(event.pointerId);
+      lasso.dragIdx = -1;
+      lasso.pointerId = null;
+      lassoCanvas.style.cursor = lasso.hoverIdx >= 0 ? 'grab' : 'default';
+      commitZoneControls(playZoneControls);
+      renderLasso();
+      return;
+    }
+    if (!lasso.drawing || event.pointerId !== lasso.pointerId) return;
+    const controls = buildControlPoints(lasso.points, {epsilon: 22 * dpr, minSpan: 48 * dpr, minGap: 34 * dpr});
+    stopLasso();
+    if (controls) {
+      commitZoneControls(controls, true);
+      host.status('已设定活动区域，宠物正在跑进去', menuSlot ?? 0);
+    } else {
+      host.status('绘制区域太小，已取消', menuSlot ?? 0);
+    }
+  };
+  lassoCanvas.addEventListener('dblclick', event => {
+    if (lasso.mode !== 'view' || !playZoneControls) return;
+    event.preventDefault();
+    const pt = physical(event);
+    const idx = hitControlPoint(pt.x, pt.y, playZoneControls, 15 * dpr);
+    if (idx >= 0) {
+      const reduced = removeControlPoint(playZoneControls, idx);
+      if (!reduced) {
+        host.status('至少需要保留 3 个控制点', menuSlot ?? 0);
+        return;
+      }
+      lasso.hoverIdx = -1;
+      commitZoneControls(reduced);
+    } else {
+      commitZoneControls(insertControlPoint(playZoneControls, pt.x, pt.y));
+    }
+    renderLasso();
+  });
+  lassoCanvas.addEventListener('pointerup', finishLasso);
+  lassoCanvas.addEventListener('pointercancel', () => { stopLasso(); });
+  lassoCanvas.addEventListener('contextmenu', event => event.preventDefault());
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && lasso.mode !== 'off') {
+      stopLasso();
+    }
+  });
+}
 
 const ballMenu = createBallMenu({
   getBall: () => ballSpec,
@@ -211,6 +512,12 @@ window.addEventListener('storage', event => {
   if (!frame?.ready) return;
   if (event.key === rosterKey) syncRoster();
   if (event.key === ballTypeKey) ballSpec = readDesktopBall();
+  if (event.key === playZoneKey) {
+    playZoneState = readPlayZoneState();
+    playZone = playZoneState?.polygon ?? null;
+    playZoneControls = playZoneState?.controls ?? null;
+    playZoneEnabled = playZoneState?.enabled ?? true;
+  }
   for (const pet of pets.values()) pet.onStorage(event);
   redraw = true;
 });
@@ -330,7 +637,7 @@ async function tick(now) {
     yarn: sendYarn ? {...yarnState, play: null} : null,
     yarnArea: primary && active && !primary.yarnIsCarried() ? primary.yarnHitArea() : null,
     menuBounds: activeMenuBounds,
-    dragging: grabbers.size > 0 || yarnPointer !== null,
+    dragging: grabbers.size > 0 || yarnPointer !== null || lasso.mode !== 'off',
     sampleForeground: sampling
   });
   if (origin.x !== frame.overlay.left || origin.y !== frame.overlay.top) redraw = true;

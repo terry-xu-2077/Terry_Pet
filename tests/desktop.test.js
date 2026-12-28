@@ -4,7 +4,8 @@ import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/
 import {closestPreset, personalityPresets} from '../src/behavior/presets.js';
 import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
-import {readDesktopBall, readPetBehavior, readRoster, writeDesktopBall, writePetBehavior} from '../src/desktop/profile.js';
+import {readDesktopBall, readPetBehavior, readPlayZone, readPlayZoneState, readRoster, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from '../src/desktop/profile.js';
+import {bounceBallInPlayZone, buildControlPoints, buildPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, playZoneCenter, pointInPolygon, removeControlPoint, zoneFromControls} from '../src/desktop/play-zone.js';
 import {createPet} from '../src/desktop/pet-instance.js';
 import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnOpenEdges, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from '../src/desktop/yarn-play.js';
 import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/yarn-interest.js';
@@ -1103,6 +1104,78 @@ test('Desktop toy ball persists all match ball types and falls back safely', () 
     }
     writeDesktopBall({ballType:'unknown', colorIdx:7});
     assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:2});
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('Lasso play zone auto-closes, simplifies, smooths and keeps pets inside once entered', () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const map = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: key => map.delete(key)
+  }});
+  try {
+    // Tiny accidental click is rejected.
+    assert.equal(buildPlayZone([{x:10,y:10}, {x:20,y:10}, {x:15,y:20}]), null);
+    // Noisy open lasso path auto-closes, simplifies and smooths into a valid polygon.
+    const raw = [];
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 1.85;
+      raw.push({x: 240 + Math.cos(a) * 140 + (i % 2 ? 3 : -3), y: 300 + Math.sin(a) * 110});
+    }
+    const controls = buildControlPoints(raw);
+    assert.ok(controls && controls.length >= 4 && controls.length <= 14, 'sparse controls: ' + controls?.length);
+    const added = insertControlPoint(controls, 240, 160);
+    assert.equal(added.length, controls.length + 1);
+    const hitIdx = hitControlPoint(242, 161, added, 10);
+    assert.ok(hitIdx >= 0);
+    const removed = removeControlPoint(added, hitIdx);
+    assert.equal(removed.length, controls.length);
+    // Never delete below 3 control points.
+    assert.equal(removeControlPoint([{x:0,y:0},{x:100,y:0},{x:50,y:100}], 0), null);
+    const zone = zoneFromControls(controls);
+    assert.ok(zone && zone.length >= 12);
+    const center = playZoneCenter(zone);
+    assert.equal(pointInPolygon(center.x, center.y, zone), true);
+    const clamped = clampToPlayZone(900, 300, zone);
+    assert.ok(clamped.x < 400 && Math.abs(clamped.y - 300) < 40);
+    // Rolling ball hitting the zone boundary bounces back inside.
+    const ball = {...createBall(), x: 500, y: 300, vx: 300, vy: 0};
+    assert.equal(bounceBallInPlayZone(ball, zone), true);
+    assert.ok(ball.x < 400 && ball.vx < 0);
+    writePlayZone(zone, controls, true);
+    assert.deepEqual(readPlayZone(), zone);
+    // Toggling enabled off keeps saved controls & polygon without applying containment.
+    setPlayZoneEnabled(false);
+    assert.equal(readPlayZone(), null);
+    assert.deepEqual(readPlayZoneState().controls, controls);
+    setPlayZoneEnabled(true);
+    assert.deepEqual(readPlayZone(), zone);
+
+    // Pet starting outside the zone runs into it and never leaves.
+    const displays = [{left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:720, scale:1}];
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const pet = createPet(host, 0);
+    const frame = {
+      ready:true, visible:true, paused:false, displays, cursor_x:1000, cursor_y:300,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[]
+    };
+    pet.init(frame);
+    assert.equal(pointInPolygon(pet.actor.x, pet.actor.y, zone), false);
+    for (let i = 0; i < 420; i++) pet.update(frame, 1 / 60, false);
+    assert.equal(pointInPolygon(pet.actor.x, pet.actor.y, zone), true);
+    // Even after entering and continuing to update with cursor far outside, pet stays inside.
+    for (let i = 0; i < 240; i++) {
+      pet.update(frame, 1 / 60, false);
+      const inside = pointInPolygon(pet.actor.x, pet.actor.y, zone);
+      const near = Math.hypot(pet.actor.x - clampToPlayZone(pet.actor.x, pet.actor.y, zone).x,
+        pet.actor.y - clampToPlayZone(pet.actor.x, pet.actor.y, zone).y) < 1;
+      assert.ok(inside || near);
+    }
   } finally {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;

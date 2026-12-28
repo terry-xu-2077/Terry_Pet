@@ -11,6 +11,24 @@
     .overlay .desktop-sprite { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
     .overlay .desktop-sprite[hidden] { display: none; }
     .overlay #petMenu, .overlay #ballMenu, .overlay #petStatus { z-index: 10; }
+    .lasso-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 9; touch-action: none; }
+    .lasso-canvas.drawing { cursor: crosshair; }
+    .lasso-canvas[hidden], .zone-bar[hidden] { display: none; }
+    .zone-bar { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 11;
+      display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+      border: 1px solid #e6d8c8; border-radius: 14px; background: #fffaf3f5; color: #372822;
+      box-shadow: 0 5px 18px #3f271c38; font: 13px 'Microsoft YaHei UI', sans-serif; }
+    .zone-bar-hint { padding: 0 6px; color: #755b4e; white-space: nowrap; }
+    .zone-bar button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+      border: 1px solid #e2d2c0; border-radius: 9px; background: #fff; color: #372822;
+      font: inherit; cursor: pointer; white-space: nowrap; }
+    .zone-bar button:hover { background: #f5e8d8; }
+    .zone-bar .zone-icon { display: block; flex: 0 0 15px; width: 15px; height: 15px; opacity: 0.78; }
+    .zone-bar .zone-primary { background: #278783; border-color: #278783; color: #fff; }
+    .zone-bar .zone-primary .zone-icon { opacity: 0.95; }
+    .zone-bar .zone-primary:hover { background: #1f726e; }
+    .zone-bar .zone-danger { color: #a13d34; }
+    .zone-bar .menu-switch { margin-left: 2px; }
     .overlay #petStatus { inset: auto; transform: translate(-50%, -100%); }
     canvas.configurable { cursor: context-menu; }
     canvas.grabbable { cursor: grab; }
@@ -55,6 +73,10 @@
       <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3.5 15 9.5l-4.5 1.3-1.8 4.4z"/></svg>
       跟随鼠标<span class="menu-switch" aria-hidden="true"></span>
     </button>
+    <button id="menuZone" type="button">
+      <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.6 2.2" aria-hidden="true"><ellipse cx="10" cy="10" rx="6.8" ry="5.4"/></svg>
+      活动区域
+    </button>
     <button id="menuScan" type="button" role="switch" aria-checked="false"><img class="menu-icon" src="icons/scan.svg" alt="">找桌面圆形<span class="menu-switch" aria-hidden="true"></span></button>
     <div class="menu-divider"></div>
     <button id="menuMute" type="button" role="switch" aria-checked="false">
@@ -66,6 +88,26 @@
     <button id="menuQuit" class="menu-quit" type="button"><span class="menu-icon" aria-hidden="true">⏻</span>退出 TerryPet</button>
   </div>
   <div id="ballMenu" class="pet-menu" role="menu" aria-label="玩具球类型" hidden></div>
+  <canvas id="lassoCanvas" class="lasso-canvas" hidden></canvas>
+  <div id="zoneBar" class="zone-bar" role="dialog" aria-label="活动区域设置" hidden>
+    <span id="zoneBarHint" class="zone-bar-hint"></span>
+    <button id="zoneToggle" type="button" role="switch" aria-checked="true">
+      <svg class="zone-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.4 1.6"/></svg>
+      启用<span class="menu-switch" aria-hidden="true"></span>
+    </button>
+    <button id="zoneRedraw" class="zone-primary" type="button">
+      <svg class="zone-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 3.5l3 3-9.5 9.5H4v-3z"/></svg>
+      重新绘制
+    </button>
+    <button id="zoneClear" class="zone-danger" type="button">
+      <svg class="zone-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6h11M7.5 6V4.2h5V6M6.5 6l.7 9.8h5.6L13.5 6"/></svg>
+      清除区域
+    </button>
+    <button id="zoneClose" type="button">
+      <svg class="zone-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 10.5l3.7 3.7 7.3-8"/></svg>
+      <span id="zoneCloseLabel">确定</span>
+    </button>
+  </div>
   <script src="boot.js"></script>
 </body>
 </html>

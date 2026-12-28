@@ -19,11 +19,12 @@ function menuScreenBounds(menu, origin, dpr) {
     right: Math.ceil(origin.x + rect.right * dpr), bottom: Math.ceil(origin.y + rect.bottom * dpr)};
 }
 
-export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, setBehavior}) {
+export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, setBehavior, openZone}) {
   const menu = document.getElementById('petMenu');
   const mute = document.getElementById('menuMute');
   const stay = document.getElementById('menuStay');
   const follow = document.getElementById('menuFollow');
+  const zoneBtn = document.getElementById('menuZone');
 
   function position(x, y, bounds) {
     positionMenu(menu, x, y, bounds, 214);
@@ -36,9 +37,13 @@ export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, set
     stay?.setAttribute('aria-checked', String(Boolean(mode.stayInPlace)));
     follow?.setAttribute('aria-checked', String(mode.followMouse !== false));
   }
+  function syncZone() {
+    if (zoneBtn) zoneBtn.hidden = !openZone;
+  }
 
   document.getElementById('menuSettings').onclick = () => { close(); configure(); };
   document.getElementById('menuQuit').onclick = () => { close(); quit(); };
+  if (zoneBtn) zoneBtn.onclick = () => { close(); openZone?.(); };
   if (stay) {
     stay.onclick = () => {
       const mode = getBehavior?.() ?? {stayInPlace: false, followMouse: true};
@@ -81,6 +86,7 @@ export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, set
       syncMute();
       syncCircles();
       syncBehavior();
+      syncZone();
       menu.hidden = false;
       position(x, y, bounds);
     },

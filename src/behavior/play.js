@@ -18,7 +18,7 @@ export function createBallPlay(random = Math.random) {
       canStart(pet, range, angle, speed) {
         if (!pet.running || pet.aerial_clear === false || pet.ball_interest < 0.50 || angle >= 0.74) return false;
         const reach = range / pet.scale;
-        return pet.is_duck ? reach >= 92 && reach <= 295 && speed <= 340 * pet.scale :
+        return pet.is_duck ? reach >= 78 && reach <= 300 && speed <= 400 * pet.scale :
           reach >= 68 && reach <= 265 && speed <= 450 * pet.scale;
       },
       flight: {duration: flightDuration, impact: flightImpact, reach: 65, strength: 1.30}

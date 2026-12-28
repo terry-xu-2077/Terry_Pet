@@ -34,7 +34,7 @@ export function createYarnInterest(random = Math.random) {
   function recoverAfterSleep(drive) {
     restBeforeRecovery = 0;
     if (random() < 0.55 + 0.35 * drive) {
-      value = Math.max(value, 0.54 + 0.14 * drive + 0.20 * random());
+      value = 1;
       engaged = true;
     }
   }
@@ -50,9 +50,9 @@ export function createYarnInterest(random = Math.random) {
       if (thrown || (!engaged && restBeforeRecovery === 0)) {
         const energy = clamp(cue.speed / 440);
         const interest = thrown
-          ? threshold + 0.07 + 0.24 * playful + 0.12 * drive + 0.12 * energy
-          : threshold + 0.03 + 0.12 * playful + 0.08 * drive + 0.05 * energy;
-        value = Math.max(value, clamp(thrown && energy > 0.12 ? Math.max(0.53, interest) : interest));
+          ? threshold + 0.18 + 0.28 * playful + 0.16 * drive + 0.16 * energy
+          : threshold + 0.08 + 0.16 * playful + 0.12 * drive + 0.08 * energy;
+        value = Math.max(value, clamp(thrown && energy > 0.12 ? Math.max(0.76, interest) : interest));
         engaged = true;
       }
     }
@@ -63,16 +63,18 @@ export function createYarnInterest(random = Math.random) {
       const gain = (0.05 + Math.min(0.5, speed / 400)) * (0.52 + 0.96 * drive);
       value = Math.min(1, value + gain * dt);
     } else if (speed > 0 && !playing) {
-      // Slowing ball: interest fades with the ball's speed.
-      value = Math.max(0, value - decay * dt * (approaching ? 0.20 : 0.56));
+      // Slowing ball: interest fades gently with the ball's speed.
+      value = Math.max(0, value - decay * dt * (approaching ? 0.10 : 0.30));
     } else if (rebuilding && restBeforeRecovery === 0) {
       value = Math.min(1, value + (0.030 + 0.039 * drive) * dt);
     } else if (!rebuilding && !approaching) {
-      value = Math.max(0, value - decay * dt * (playing ? 0.36 : 1));
+      value = Math.max(0, value - decay * dt * (playing ? 0.16 : 0.55));
     }
     const start = speed > 0 ? threshold : Math.max(threshold, 0.49 + 0.10 * drive);
     // At half interest or more the pet always keeps going for the toy.
     engaged = value >= 0.5 || (engaged ? value > threshold * 0.55 : value >= start);
+    // When a pet initiates autonomous play on its own, launch with full excitement.
+    if (rebuilding && !wasEngaged && engaged) value = 1;
     const expired = wasEngaged && !engaged;
     if (expired) restBeforeRecovery = 6 + 10 * (1 - drive) + 4 * random();
     return {engaged, gained: !wasEngaged && engaged, expired};

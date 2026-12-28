@@ -190,7 +190,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       });
       const chase = choice.intent === 'chase' || choice.intent === 'intercept';
       reacting = choice.intent === 'watch' || choice.intent === 'evade';
-      Object.assign(self, {play_available:available, running:!actor.runTired && actor.clip === 'run' && actor.speed > 80 * scale,
+      Object.assign(self, {play_available:available, running:!actor.runTired && (actor.clip === 'run' && actor.speed > 80 * scale ||
+        animal.species === '鸭' && actor.clip === 'jog' && actor.speed > 72 * scale),
         agility:traits.agility, intercept:choice.intent === 'intercept',
         ball_interest:interest.value, want_yarn:chase && nearby, keeps_yarn:chase && status.engaged});
     }

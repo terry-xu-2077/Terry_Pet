@@ -14,11 +14,12 @@ const amberIris = packRGBA(236, 192, 92);
 const TONGUE = 9, PAW = 10, rose = packRGBA(249, 111, 135);
 const at = (origin, axes, x, y, z) => add3(origin, xfAxesXYZ(axes, x, y, z));
 const browX = 13, browY = 13.2;
-// Distinct frog pupil styles: classic round (frog), cute fuller dot (naiwaFrog), and horizontal slit (orangeFrog).
+// All three frog types share one eye proportion (compact sclera with a clear outer ring).
+// Orange frog uses a horizontal slit pupil inside the same eye socket.
 const PUPIL_STYLES = [
-  {rx: 3.95, ry: 4.10, rz: 2.15, tilt: 0},
-  {rx: 3.35, ry: 3.35, rz: 2.10, tilt: 0},
-  {rx: 3.95, ry: 1.55, rz: 2.05, tilt: 0.14}
+  {rx: 3.30, ry: 3.45, rz: 2.05, tilt: 0},
+  {rx: 3.30, ry: 3.45, rz: 2.05, tilt: 0},
+  {rx: 3.55, ry: 1.40, rz: 2.00, tilt: 0.14}
 ];
 export const skeleton = {
   bones: [
@@ -89,9 +90,9 @@ function buildFor(variant) {
     const gaze = turnAxes(a.head, d * 0.44, 0.02, 0);
     const blink = p.face.blink;
     if (blink < 0.9) {
-      addOval(surface, at(eye, gaze, d * 0.10, 0.22, 0.3), gaze, 4.90, 5.05 - 4.65 * blink, 1.80, RIM);
+      addOval(surface, at(eye, gaze, d * 0.10, 0.20, 0.3), gaze, 4.45, 4.60 - 4.25 * blink, 1.75, RIM);
       const pupilAxes = pupil.tilt ? turnAxes(gaze, 0, 0, d * pupil.tilt) : gaze;
-      addOval(surface, at(eye, gaze, 0, 0, 1.35), pupilAxes, pupil.rx,
+      addOval(surface, at(eye, gaze, 0, 0, 1.30), pupilAxes, pupil.rx,
         pupil.ry * (1 - 0.9 * blink), pupil.rz - 0.9 * blink, EYE);
     } else {
       for (let i = -3; i <= 3; i++) {

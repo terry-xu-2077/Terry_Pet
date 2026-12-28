@@ -341,12 +341,12 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     if (!active) return;
     const error = wrapAngle(heading - actor.yaw);
     gaze = mix(gaze, clamp(error, -0.56, 0.56), follow(9, dt));
-    const runningStraight = actor.speed > 135 * scale && Math.abs(error) < 0.42;
+    const runningStraight = actor.speed > 110 * scale && Math.abs(error) < 0.48;
     flightRunUp = runningStraight ? flightRunUp + dt : 0;
     if (actor.mode === 'fly') {
       if (dist < 70 * scale && !runningStraight) {
         actor.mode = 'follow';
-      } else if (dist > 105 * scale && flightRunUp >= 0.16 && actor.clip === 'run') {
+      } else if (dist > 105 * scale && flightRunUp >= 0.14 && actor.clip === 'run') {
         takeOff();
         return;
       }
@@ -359,8 +359,8 @@ export function createDuckBehavior(animal, world, random = Math.random) {
           if (!world.managedBallInterest) actor.ballInterest = Math.max(0, actor.ballInterest - 0.06);
         }
       } else if (!shot && (actor.mode === 'tennis' || world.allowIdleBallPlay !== false)
-                 && dist > 95 * scale && dist < 230 * scale && flightRunUp >= 0.10 &&
-                 simTime >= nextFlight && Math.hypot(toy.vx, toy.vy) < 380 * scale) {
+                 && dist > 82 * scale && dist < 245 * scale && flightRunUp >= 0.08 &&
+                 simTime >= nextFlight && Math.hypot(toy.vx, toy.vy) < 400 * scale) {
         // Consume even a skipped chance so the next frame cannot retry it.
         const eager = actor.ballInterest >= 0.7;
         nextFlight = simTime + (eager ? 1.2 : 2.8);

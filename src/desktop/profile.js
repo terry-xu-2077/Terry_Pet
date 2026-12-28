@@ -1,5 +1,6 @@
 import {clamp} from '../engine/math.js';
 import {BALL_TYPES} from '../lan/balls.js';
+import {buildControlPoints, zoneFromControls} from './play-zone.js';
 import {buildPersonality, loadSavedProfile, presetForAnimal} from '../lan/onboarding.js';
 
 import {desktopTraits} from './traits.js';
@@ -10,6 +11,63 @@ export const defaultDesktopAnimal = 'siamese';
 export const profileKey = id => id === 'main' ? desktopProfileKey : `${desktopProfileKey}.${id}`;
 export const behaviorKey = 'TerryPet.desktop.behavior.v1';
 export const ballTypeKey = 'TerryPet.desktop.ball.v1';
+export const playZoneKey = 'TerryPet.desktop.zone.v1';
+
+const validPoints = list => Array.isArray(list) && list.length >= 3 &&
+  list.every(p => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+
+export function readPlayZoneState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(playZoneKey));
+    if (validPoints(saved?.controls)) {
+      const polygon = validPoints(saved?.polygon) ? saved.polygon : zoneFromControls(saved.controls);
+      return {controls: saved.controls, polygon, enabled: saved.enabled !== false};
+    }
+    if (validPoints(saved?.polygon)) {
+      const controls = buildControlPoints(saved.polygon, {minSpan: 1}) ?? saved.polygon;
+      return {controls, polygon: saved.polygon, enabled: saved.enabled !== false};
+    }
+    if (validPoints(saved)) {
+      const controls = buildControlPoints(saved, {minSpan: 1}) ?? saved;
+      return {controls, polygon: saved, enabled: true};
+    }
+  } catch {}
+  return null;
+}
+
+export function readPlayZone() {
+  const state = readPlayZoneState();
+  return state?.enabled ? state.polygon : null;
+}
+
+export function readPlayZoneControls() {
+  return readPlayZoneState()?.controls ?? null;
+}
+
+export function writePlayZone(poly, controls = null, enabled = true) {
+  try {
+    if (validPoints(controls)) {
+      const polygon = validPoints(poly) ? poly : zoneFromControls(controls);
+      const active = Boolean(enabled);
+      localStorage.setItem(playZoneKey, JSON.stringify({controls, polygon, enabled: active}));
+      return active ? polygon : null;
+    }
+    if (validPoints(poly)) {
+      const active = Boolean(enabled);
+      const derived = buildControlPoints(poly, {minSpan: 1}) ?? poly;
+      localStorage.setItem(playZoneKey, JSON.stringify({controls: derived, polygon: poly, enabled: active}));
+      return active ? poly : null;
+    }
+    localStorage.removeItem(playZoneKey);
+  } catch {}
+  return null;
+}
+
+export function setPlayZoneEnabled(enabled) {
+  const state = readPlayZoneState();
+  if (!state) return null;
+  return writePlayZone(state.polygon, state.controls, Boolean(enabled));
+}
 
 export function readDesktopBall() {
   try {
