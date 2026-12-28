@@ -114,7 +114,7 @@ export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, set
 const TABLER = {
   soup: '<svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16a1 1 0 0 1 1 1v.5c0 1.5 -2.517 5.573 -4 6.5v1a1 1 0 0 1 -1 1h-8a1 1 0 0 1 -1 -1v-1c-1.687 -1.054 -4 -5 -4 -6.5v-.5a1 1 0 0 1 1 -1z"/><path d="M12 4a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2"/><path d="M16 4a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2"/><path d="M8 4a2.4 2.4 0 0 0 -1 2a2.4 2.4 0 0 0 1 2"/></svg>',
   eyeOff: '<svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828"/><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87"/><path d="M3 3l18 18"/></svg>',
-  trash: '<svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7l16 0"/><path d="M10 11l0 6"/><path d="M14 11l0 6"/><path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12"/><path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3"/></svg>',
+  power: '<svg class="menu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6a7.75 7.75 0 1 0 10 0"/><path d="M12 4v8"/></svg>',
   gridAdd: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M14 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z"/><path d="M14 17h6m-3 -3v6"/></svg>',
   packageImport: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21l-8 -4.5v-9l8 -4.5l8 4.5v4.5"/><path d="M12 12l8 -4.5"/><path d="M12 12v9"/><path d="M12 12l-8 -4.5"/><path d="M22 18h-7"/><path d="M18 15l-3 3l3 3"/></svg>'
 };
@@ -127,71 +127,7 @@ const DESKTOP_BALL_OPTIONS = [
   {id: 'bouncy'}
 ];
 
-export function createBallMenu({getBall, setBall, removeBall}) {
-  const menu = document.getElementById('ballMenu');
-  const buttons = new Map();
-
-  function close() { menu.hidden = true; }
-  function sync() {
-    const current = getBall?.()?.ballType ?? 'yarn';
-    for (const [id, button] of buttons) {
-      button.setAttribute('aria-checked', String(id === current));
-    }
-  }
-
-  for (const {id} of DESKTOP_BALL_OPTIONS) {
-    const spec = BALL_TYPES[id];
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('role', 'menuitemradio');
-    button.setAttribute('aria-checked', 'false');
-    button.innerHTML = `<span class="ball-dot" data-ball="${id}" aria-hidden="true"></span>${spec.label}<span class="menu-check" aria-hidden="true">✓</span>`;
-    button.onclick = () => {
-      const prev = getBall?.() ?? {ballType: 'yarn', colorIdx: 0, visible: true};
-      const colorIdx = id === 'bouncy'
-        ? (prev.ballType === 'bouncy' ? (prev.colorIdx + 1) % 5 : prev.colorIdx)
-        : prev.colorIdx;
-      setBall?.({ballType: id, colorIdx, visible: true});
-      sync();
-      close();
-    };
-    menu.appendChild(button);
-    buttons.set(id, button);
-  }
-  if (removeBall) {
-    const divider = document.createElement('div');
-    divider.className = 'menu-divider';
-    const removeBtn = document.createElement('button');
-    removeBtn.type = 'button';
-    removeBtn.className = 'menu-quit';
-    removeBtn.innerHTML = `${TABLER.trash}移除玩具球`;
-    removeBtn.onclick = () => {
-      close();
-      removeBall();
-    };
-    menu.append(divider, removeBtn);
-  }
-
-  document.addEventListener('pointerdown', event => {
-    if (!menu.contains(event.target)) close();
-  });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
-
-  return {
-    open(x, y, bounds) {
-      sync();
-      menu.hidden = false;
-      positionMenu(menu, x, y, bounds, 168);
-    },
-    close,
-    get visible() { return !menu.hidden; },
-    screenBounds(origin, dpr) {
-      return menuScreenBounds(menu, origin, dpr);
-    }
-  };
-}
-
-export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBalls, stowAllBalls, getActiveBallTypes, hideBox}) {
+export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBalls, stowAllBalls, getActiveBallTypes, hideBox, configure, quit}) {
   const menu = document.getElementById('boxMenu');
   if (!menu) {
     return {open() {}, close() {}, sync() {}, get visible() { return false; }, screenBounds() { return null; }};
@@ -269,14 +205,38 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
   div2.className = 'menu-divider';
   const hideBtn = document.createElement('button');
   hideBtn.type = 'button';
-  hideBtn.className = 'menu-quit';
   hideBtn.innerHTML = `${TABLER.eyeOff}隐藏箱子`;
   hideBtn.onclick = () => {
     close();
     hideBox?.();
   };
 
-  menu.replaceChildren(foodBtn, div1, ballHeader, ballGrid, div2, hideBtn);
+  const items = [foodBtn, div1, ballHeader, ballGrid, div2, hideBtn];
+  if (configure) {
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.innerHTML = '<img class="menu-icon" src="icons/settings.svg" alt="">宠物配置';
+    settingsBtn.onclick = () => {
+      close();
+      configure();
+    };
+    items.push(settingsBtn);
+  }
+  if (quit) {
+    const div3 = document.createElement('div');
+    div3.className = 'menu-divider';
+    const quitBtn = document.createElement('button');
+    quitBtn.type = 'button';
+    quitBtn.className = 'menu-quit';
+    quitBtn.innerHTML = `${TABLER.power}退出 TerryPet`;
+    quitBtn.onclick = () => {
+      close();
+      quit();
+    };
+    items.push(div3, quitBtn);
+  }
+
+  menu.replaceChildren(...items);
 
   document.addEventListener('pointerdown', event => {
     if (!menu.contains(event.target)) close();

@@ -1,8 +1,8 @@
 import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
-import {createPetMenu, createBallMenu, createBoxMenu} from './menu.js';
+import {createPetMenu, createBoxMenu} from './menu.js';
 import {buildControlPoints, bounceBallInPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
-import {ballTypeKey, playZoneKey, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
+import {ballTypeKey, playZoneKey, randomDesktopBall, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
 import {desktopYarnBounds, desktopYarnOpenEdges} from './yarn-play.js';
 import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
@@ -35,10 +35,9 @@ let extraBalls = []; // [{id, toy, spec, dragOffset, cueId, cueUntil}]
 let extraBallSeq = 1;
 let extraCueSeq = 1;
 let extraBallPointer = null; // {pointerId, ballId}
-let ballMenuTargetId = null; // null = primary ball, number = extraBall.id
 let screenPointer = null;
 let lastYarnSent = 0;
-let ballSpec = readDesktopBall();
+let ballSpec = writeDesktopBall(randomDesktopBall());
 let propBoxState = readPropBoxState();
 let propBoxDrag = null;
 let foodDrag = null; // {pointerId, startX, startY, x, y, moved}
@@ -251,7 +250,6 @@ function stopLasso() {
 
 function startLassoDraw() {
   if (!lassoCanvas) return;
-  ballMenu.close();
   lasso.mode = 'draw';
   lasso.drawing = false;
   lasso.pointerId = null;
@@ -267,7 +265,6 @@ function startLassoDraw() {
 
 function openZonePanel() {
   if (!lassoCanvas) return;
-  ballMenu.close();
   if (!playZone) {
     startLassoDraw();
     return;
@@ -421,11 +418,13 @@ function removeDesktopBall(targetId = null) {
     const spriteKey = 'extra-ball-' + targetId;
     sprites.get(spriteKey)?.canvas.remove();
     sprites.delete(spriteKey);
+    boxMenu.sync();
     redraw = true;
     return;
   }
   ballSpec = writeDesktopBall({...ballSpec, visible: false});
   for (const pet of pets.values()) pet.removeBall?.();
+  boxMenu.sync();
   redraw = true;
 }
 
@@ -455,14 +454,17 @@ function spawnExtraBall(spec, fromPoint, spreadIndex = 0) {
 }
 
 function takeBallFromBox(next, spreadIndex = 0) {
+  if (!next?.ballType || activeBallTypes().has(next.ballType)) return;
   const pos = propBoxPos();
   if (ballSpec.visible === false) {
     ballSpec = writeDesktopBall({...next, visible: true});
     for (const pet of pets.values()) pet.spawnBall?.(ballSpec, pos);
+    boxMenu.sync();
     redraw = true;
     return;
   }
   spawnExtraBall(next, pos, spreadIndex);
+  boxMenu.sync();
 }
 
 function propBoxPos() {
@@ -504,27 +506,6 @@ function petAtFoodDrop(x, y) {
   }
   return null;
 }
-
-const ballMenu = createBallMenu({
-  getBall: () => {
-    if (ballMenuTargetId !== null) {
-      return extraBalls.find(b => b.id === ballMenuTargetId)?.spec ?? ballSpec;
-    }
-    return ballSpec;
-  },
-  setBall: next => {
-    if (ballMenuTargetId !== null) {
-      const target = extraBalls.find(b => b.id === ballMenuTargetId);
-      if (target) target.spec = {...next, visible: true};
-      redraw = true;
-      return;
-    }
-    ballSpec = writeDesktopBall(next);
-    for (const pet of pets.values()) pet.setBallSpec?.(ballSpec);
-    redraw = true;
-  },
-  removeBall: () => removeDesktopBall(ballMenuTargetId)
-});
 
 function activeBallTypes() {
   const set = new Set();
@@ -570,6 +551,11 @@ const boxMenu = createBoxMenu({
   hideBox: () => {
     propBoxState = writePropBoxState({...propBoxState, visible: false});
     redraw = true;
+  },
+  configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
+  quit: () => {
+    saveAllPets();
+    invoke('quit_desktop').catch(console.error);
   }
 });
 
@@ -741,7 +727,6 @@ function finishPointer(event, phase) {
         boxMenu.close();
       } else {
         menu.close();
-        ballMenu.close();
         const pos = propBoxPos();
         if (pos) {
           boxMenu.open((pos.x - origin.x) / dpr, (pos.y - origin.y) / dpr, boundsFor(displayAt(pos.x, pos.y)));
@@ -804,25 +789,9 @@ canvas.addEventListener('pointerup', event => {
     const {x, y} = physical(event);
     for (const pet of frontToBack()) {
       if (!pet.contextAt(x, y)) continue;
-      ballMenu.close();
       boxMenu.close();
       menuSlot = pet.slot;
       menu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
-      return;
-    }
-    if (hitsYarn(x, y)) {
-      menu.close();
-      boxMenu.close();
-      ballMenuTargetId = null;
-      ballMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
-      return;
-    }
-    const extra = hitExtraBall(x, y);
-    if (extra) {
-      menu.close();
-      boxMenu.close();
-      ballMenuTargetId = extra.id;
-      ballMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
     }
     return;
@@ -1100,18 +1069,17 @@ async function tick(now) {
   const sendYarn = primary && frame.visible && now - lastYarnSent > 200;
   if (sendYarn) lastYarnSent = now;
   const activeMenuBounds = menu.visible ? menu.screenBounds(origin, dpr)
-    : ballMenu.visible ? ballMenu.screenBounds(origin, dpr)
     : boxMenu.visible ? boxMenu.screenBounds(origin, dpr) : null;
   const boxPos = propBoxState.visible && active ? propBoxPos() : null;
   const boxArea = boxPos ? propBoxHitArea(boxPos, displayAt(boxPos.x, boxPos.y).scale) : null;
   const circleArea = active ? screenToyHitArea() : null;
   const overlayPets = ordered.map(pet => ({...pet.areas(), point: points.get(pet.slot) ?? null}));
-  if (boxArea) overlayPets.push({slot: 98, grab: boxArea, context: boxArea, point: null});
+  if (boxArea) overlayPets.push({slot: 98, grab: boxArea, context: null, point: null});
   if (circleArea) overlayPets.push({slot: 99, grab: circleArea, context: null, point: null});
   extraBalls.forEach((ball, i) => {
     const r = 18 * displayAt(ball.toy.x, ball.toy.y).scale;
     const area = {x: ball.toy.x, y: ball.toy.y, rx: r, ry: r};
-    overlayPets.push({slot: 90 + i, grab: area, context: area, point: null});
+    overlayPets.push({slot: 90 + i, grab: area, context: null, point: null});
   });
   frame = await invoke('overlay_frame', {
     pets: overlayPets,
@@ -1125,7 +1093,6 @@ async function tick(now) {
   origin = {x: frame.overlay.left, y: frame.overlay.top};
   if (sampling) for (const pet of ordered) pet.receiveForeground(frame);
   if (menu.visible && (!frame.visible || frame.dismiss_menu)) menu.close();
-  if (ballMenu.visible && (!frame.visible || frame.dismiss_menu)) ballMenu.close();
   if (boxMenu.visible && (!frame.visible || frame.dismiss_menu)) {
     boxMenu.close();
     redraw = true;

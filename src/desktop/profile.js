@@ -112,6 +112,15 @@ export function setPlayZoneEnabled(enabled) {
   return writePlayZone(state.polygon, state.controls, Boolean(enabled));
 }
 
+export const DESKTOP_BALL_TYPES = ['yarn', 'soccer', 'tennis', 'baseball', 'bouncy'];
+
+export function randomDesktopBall(rng = Math.random) {
+  const idx = Math.min(DESKTOP_BALL_TYPES.length - 1, Math.max(0, Math.floor(rng() * DESKTOP_BALL_TYPES.length)));
+  const ballType = DESKTOP_BALL_TYPES[idx];
+  const colorIdx = ballType === 'bouncy' ? Math.min(4, Math.max(0, Math.floor(rng() * 5))) : 0;
+  return {ballType, colorIdx, visible: true};
+}
+
 export function readDesktopBall() {
   try {
     const saved = JSON.parse(localStorage.getItem(ballTypeKey));

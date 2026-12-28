@@ -4,7 +4,7 @@ import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/
 import {closestPreset, personalityPresets} from '../src/behavior/presets.js';
 import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
-import {readDesktopBall, readPetBehavior, readPetSessionState, readPlayZone, readPlayZoneState, readRoster, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from '../src/desktop/profile.js';
+import {DESKTOP_BALL_TYPES, randomDesktopBall, readDesktopBall, readPetBehavior, readPetSessionState, readPlayZone, readPlayZoneState, readRoster, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from '../src/desktop/profile.js';
 import {bounceBallInPlayZone, buildControlPoints, buildPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, playZoneCenter, pointInPolygon, removeControlPoint, zoneFromControls} from '../src/desktop/play-zone.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, hitsPropBox, readPropBoxState, writePropBoxState} from '../src/desktop/prop-box.js';
 import {pickDesktopBall} from '../src/desktop/ball-target.js';
@@ -1419,4 +1419,17 @@ test('Multi-ball target locking prioritizes fresh throws, yarn affinity, lock st
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;
   }
+});
+
+test('randomDesktopBall selects valid desktop ball types and bouncy colors', () => {
+  const seen = new Set();
+  for (let i = 0; i < DESKTOP_BALL_TYPES.length; i++) {
+    let calls = 0;
+    const spec = randomDesktopBall(() => (calls++ === 0 ? i / DESKTOP_BALL_TYPES.length : 0.6));
+    seen.add(spec.ballType);
+    assert.equal(spec.visible, true);
+    if (spec.ballType === 'bouncy') assert.equal(spec.colorIdx, 3);
+    else assert.equal(spec.colorIdx, 0);
+  }
+  assert.deepEqual([...seen].sort(), [...DESKTOP_BALL_TYPES].sort());
 });
