@@ -836,8 +836,8 @@ async function tick(now) {
   const boxArea = boxPos ? propBoxHitArea(boxPos, displayAt(boxPos.x, boxPos.y).scale) : null;
   const circleArea = active ? screenToyHitArea() : null;
   const overlayPets = ordered.map(pet => ({...pet.areas(), point: points.get(pet.slot) ?? null}));
-  if (boxArea) overlayPets.push({grab: boxArea, context: boxArea, point: null});
-  if (circleArea) overlayPets.push({grab: circleArea, context: null, point: null});
+  if (boxArea) overlayPets.push({slot: 98, grab: boxArea, context: boxArea, point: null});
+  if (circleArea) overlayPets.push({slot: 99, grab: circleArea, context: null, point: null});
   frame = await invoke('overlay_frame', {
     pets: overlayPets,
     yarn: sendYarn ? {...yarnState, play: null} : null,
