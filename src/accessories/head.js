@@ -86,25 +86,25 @@ function topHat(s, head, [body, ribbon], species, roll = 0.14) {
   oval(s, body, top, 0, 27.6*sc, 0, 20.6*sc, 2.4*sc, 19.4*sc);
 }
 
-// Western cowboy hat sculpted from smooth overlapping broad ellipsoids (no bumpy sphere chain).
+// Western cowboy hat with smooth upturned side brims (+sign tilt lifts outer edges up) and tall pinched crown.
 function cowboyHat(s, head, [body, band], species, roll = 0.08) {
   const cat = species === '猫', frog = species === '青蛙';
   const sc = cat ? 0.76 : frog ? 0.86 : 1;
-  const top = head.offset(0, frog ? 17.4 : cat ? 19.0 : 13.4, frog ? -2.2 : 0, 0, cat ? -0.30 : frog ? -0.26 : -0.19, cat ? 0.06 : roll);
-  // Smooth 3-piece swooping saddle brim: wide center oval + two broad upturned side wings
-  oval(s, body, top, 0, 0.2*sc, 0, 23.5*sc, 2.2*sc, (frog ? 25.5 : 29.0)*sc);
+  const top = head.offset(0, frog ? 17.6 : cat ? 19.0 : 13.4, frog ? -2.2 : 0, 0, cat ? -0.30 : frog ? -0.26 : -0.19, cat ? 0.06 : roll);
+  // Smooth 3-piece swooping saddle brim: wide flat-curved center + two broad upturned side wings
+  oval(s, body, top, 0, 0.2*sc, 0, 22.0*sc, 2.2*sc, (frog ? 25.0 : 28.5)*sc);
   for (const sign of [-1, 1]) {
-    const wing = top.offset(sign * 16.5 * sc, 3.6 * sc, 0, 0, 0, -sign * 0.34);
-    oval(s, body, wing, 0, 0, 0, 16.8*sc, 2.3*sc, (frog ? 22.5 : 26.2)*sc);
+    const wing = top.offset(sign * 18.2 * sc, 4.8 * sc, 0, 0, 0, sign * 0.46);
+    oval(s, body, wing, 0, 0, 0, 15.8*sc, 2.2*sc, (frog ? 21.0 : 25.0)*sc);
   }
   // Dark leather hatband wrapping cleanly around crown base
-  oval(s, band, top, 0, 3.6*sc, -0.4*sc, 18.4*sc, 2.8*sc, 18.4*sc);
-  // Smooth molded Western crown with subtle center crease
-  const plane = brimPlane(top, 1.5 * sc);
-  addOval(s, top.at(0, 7.6*sc, -0.6*sc), top.axes, 17.4*sc, 11.8*sc, 17.8*sc, body, null, plane);
+  oval(s, band, top, 0, 3.8*sc, -0.4*sc, 17.8*sc, 2.8*sc, 18.0*sc);
+  // Tall tapered Western crown with smooth center crease
+  const plane = brimPlane(top, 1.8 * sc);
+  addOval(s, top.at(0, 8.8*sc, -0.5*sc), top.axes, 16.5*sc, 13.8*sc, 17.0*sc, body, null, plane);
   for (const sign of [-1, 1]) {
-    const ridge = top.offset(sign * 4.6 * sc, 12.6 * sc, -0.8 * sc, 0, -0.06, -sign * 0.14);
-    oval(s, body, ridge, 0, 0, 0, 10.6*sc, 6.8*sc, 14.2*sc);
+    const ridge = top.offset(sign * 4.8 * sc, 15.2 * sc, -0.8 * sc, 0, -0.06, sign * 0.16);
+    oval(s, body, ridge, 0, 0, 0, 9.2*sc, 7.6*sc, 13.0*sc);
   }
 }
 

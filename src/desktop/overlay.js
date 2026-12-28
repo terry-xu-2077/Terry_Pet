@@ -1,9 +1,11 @@
 import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
-import {createPetMenu, createBallMenu, createBoxMenu, createBoxContextMenu} from './menu.js';
-import {buildControlPoints, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
+import {createPetMenu, createBallMenu, createBoxMenu} from './menu.js';
+import {buildControlPoints, bounceBallInPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
 import {ballTypeKey, playZoneKey, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
+import {desktopYarnBounds, desktopYarnOpenEdges} from './yarn-play.js';
+import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
 const MAX_PETS = 6;
@@ -28,6 +30,10 @@ let menuSlot = null;
 let yarnState = null;
 let yarnPointer = null;
 let yarnOverBox = false;
+let extraBalls = []; // [{id, toy, spec, dragOffset}]
+let extraBallSeq = 1;
+let extraBallPointer = null; // {pointerId, ballId}
+let ballMenuTargetId = null; // null = primary ball, number = extraBall.id
 let screenPointer = null;
 let lastYarnSent = 0;
 let ballSpec = readDesktopBall();
@@ -116,10 +122,7 @@ const menu = createPetMenu({
   getPropBoxVisible: () => propBoxState.visible,
   setPropBoxVisible: visible => {
     propBoxState = writePropBoxState({...propBoxState, visible});
-    if (!visible) {
-      boxMenu.close();
-      boxContextMenu.close();
-    }
+    if (!visible) boxMenu.close();
     redraw = true;
   },
   onUnmute: () => pets.get(menuSlot ?? 0)?.playVoice()
@@ -409,10 +412,51 @@ if (lassoCanvas) {
   });
 }
 
-function removeDesktopBall() {
+function removeDesktopBall(targetId = null) {
+  if (targetId !== null) {
+    extraBalls = extraBalls.filter(b => b.id !== targetId);
+    const spriteKey = 'extra-ball-' + targetId;
+    sprites.get(spriteKey)?.canvas.remove();
+    sprites.delete(spriteKey);
+    redraw = true;
+    return;
+  }
   ballSpec = writeDesktopBall({...ballSpec, visible: false});
   for (const pet of pets.values()) pet.removeBall?.();
   redraw = true;
+}
+
+function spawnExtraBall(spec, fromPoint, spreadIndex = 0) {
+  if (!fromPoint || extraBalls.length >= 6) return;
+  const display = displayAt(fromPoint.x, fromPoint.y);
+  const s = display.scale;
+  const area = desktopYarnBounds(display);
+  const dirX = fromPoint.x > (display.workLeft + display.workRight) * 0.5 ? -1 : 1;
+  const start = {
+    x: clamp(fromPoint.x + dirX * (38 + spreadIndex * 10) * s, area.leftX + area.ballMargin, area.leftX + area.width - area.ballMargin),
+    y: clamp(fromPoint.y - (6 + spreadIndex * 8) * s, area.topY, area.bottomY)
+  };
+  const landed = playZoneEnabled && playZone ? clampToPlayZone(start.x, start.y, playZone, 18 * s) : start;
+  const toy = createBall();
+  Object.assign(toy, {
+    x: landed.x, y: landed.y,
+    vx: dirX * (190 + spreadIndex * 32 + Math.random() * 70) * s,
+    vy: (-45 - spreadIndex * 18 - Math.random() * 55) * s,
+    spin: 0
+  });
+  extraBalls.push({id: extraBallSeq++, toy, spec: {...spec, visible: true}, dragOffset: null});
+  redraw = true;
+}
+
+function takeBallFromBox(next, spreadIndex = 0) {
+  const pos = propBoxPos();
+  if (ballSpec.visible === false) {
+    ballSpec = writeDesktopBall({...next, visible: true});
+    for (const pet of pets.values()) pet.spawnBall?.(ballSpec, pos);
+    redraw = true;
+    return;
+  }
+  spawnExtraBall(next, pos, spreadIndex);
 }
 
 function propBoxPos() {
@@ -441,29 +485,41 @@ function dropDesktopFood() {
 }
 
 const ballMenu = createBallMenu({
-  getBall: () => ballSpec,
+  getBall: () => {
+    if (ballMenuTargetId !== null) {
+      return extraBalls.find(b => b.id === ballMenuTargetId)?.spec ?? ballSpec;
+    }
+    return ballSpec;
+  },
   setBall: next => {
+    if (ballMenuTargetId !== null) {
+      const target = extraBalls.find(b => b.id === ballMenuTargetId);
+      if (target) target.spec = {...next, visible: true};
+      redraw = true;
+      return;
+    }
     ballSpec = writeDesktopBall(next);
     for (const pet of pets.values()) pet.setBallSpec?.(ballSpec);
     redraw = true;
   },
-  removeBall: removeDesktopBall
+  removeBall: () => removeDesktopBall(ballMenuTargetId)
 });
 
 const boxMenu = createBoxMenu({
   dropFood: dropDesktopFood,
   getBall: () => ballSpec,
-  spawnBall: next => {
-    ballSpec = writeDesktopBall({...next, visible: true});
-    const pos = propBoxPos();
-    for (const pet of pets.values()) pet.spawnBall?.(ballSpec, pos);
-    redraw = true;
-  }
-});
-
-const boxContextMenu = createBoxContextMenu({
+  spawnBall: next => takeBallFromBox(next, 0),
+  spawnAllBalls: list => {
+    const present = new Set();
+    if (ballSpec.visible !== false) present.add(ballSpec.ballType);
+    for (const b of extraBalls) present.add(b.spec.ballType);
+    let idx = 0;
+    for (const spec of list) {
+      if (present.has(spec.ballType)) continue;
+      takeBallFromBox(spec, idx++);
+    }
+  },
   hideBox: () => {
-    boxMenu.close();
     propBoxState = writePropBoxState({...propBoxState, visible: false});
     redraw = true;
   }
@@ -524,6 +580,15 @@ const hitsYarn = (x, y) => {
   return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
 };
 
+const hitExtraBall = (x, y) => {
+  for (let i = extraBalls.length - 1; i >= 0; i--) {
+    const b = extraBalls[i];
+    const r = 18 * displayAt(b.toy.x, b.toy.y).scale;
+    if (((x - b.toy.x) / r) ** 2 + ((y - b.toy.y) / r) ** 2 <= 1) return b;
+  }
+  return null;
+};
+
 const screenToyHitArea = () => {
   if (!screenProp) return null;
   return pets.get(screenProp.slot)?.screenToy?.hitArea?.() ?? null;
@@ -557,6 +622,17 @@ canvas.addEventListener('pointerdown', event => {
     primary.handleYarnEvent({phase: 'start', x, y});
     return;
   }
+  const hitExtra = extraBallPointer === null ? hitExtraBall(x, y) : null;
+  if (hitExtra) {
+    event.preventDefault();
+    extraBallPointer = {pointerId: event.pointerId, ballId: hitExtra.id};
+    yarnOverBox = false;
+    hitExtra.dragOffset = {x: hitExtra.toy.x - x, y: hitExtra.toy.y - y};
+    hitExtra.toy.dragTrail = [{x: hitExtra.toy.x, y: hitExtra.toy.y, t: performance.now()}];
+    hitExtra.toy.vx = hitExtra.toy.vy = 0;
+    canvas.setPointerCapture(event.pointerId);
+    return;
+  }
   if (screenProp && screenPointer === null && hitsScreenToy(x, y)) {
     const owner = pets.get(screenProp.slot);
     if (owner?.screenToy?.handlePointer?.({phase: 'start', x, y, now: performance.now()})) {
@@ -570,10 +646,10 @@ canvas.addEventListener('pointerdown', event => {
   const boxPos = propBoxState.visible ? propBoxPos() : null;
   if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale)) {
     event.preventDefault();
-    boxContextMenu.close();
     propBoxDrag = {
       pointerId: event.pointerId, startX: x, startY: y,
-      offsetX: boxPos.x - x, offsetY: boxPos.y - y, moved: false
+      offsetX: boxPos.x - x, offsetY: boxPos.y - y, moved: false,
+      wasOpen: boxMenu.visible
     };
     canvas.setPointerCapture(event.pointerId);
   }
@@ -588,7 +664,7 @@ function finishPointer(event, phase) {
     if (drag.moved) {
       propBoxState = writePropBoxState(propBoxState);
     } else if (phase === 'release') {
-      if (boxMenu.visible) {
+      if (drag.wasOpen) {
         boxMenu.close();
       } else {
         menu.close();
@@ -599,6 +675,24 @@ function finishPointer(event, phase) {
         }
       }
       redraw = true;
+    }
+    return;
+  }
+  if (extraBallPointer && event.pointerId === extraBallPointer.pointerId) {
+    const {ballId} = extraBallPointer;
+    extraBallPointer = null;
+    const droppedInBox = yarnOverBox && phase === 'release';
+    yarnOverBox = false;
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    if (droppedInBox) {
+      removeDesktopBall(ballId);
+      return;
+    }
+    const ball = extraBalls.find(b => b.id === ballId);
+    if (ball) {
+      ball.dragOffset = null;
+      if (phase === 'release') throwBall(ball.toy, performance.now());
+      else ball.toy.dragTrail = [];
     }
     return;
   }
@@ -632,7 +726,6 @@ canvas.addEventListener('pointerup', event => {
       if (!pet.contextAt(x, y)) continue;
       ballMenu.close();
       boxMenu.close();
-      boxContextMenu.close();
       menuSlot = pet.slot;
       menu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
@@ -640,17 +733,16 @@ canvas.addEventListener('pointerup', event => {
     if (hitsYarn(x, y)) {
       menu.close();
       boxMenu.close();
-      boxContextMenu.close();
+      ballMenuTargetId = null;
       ballMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
     }
-    const boxPos = propBoxState.visible ? propBoxPos() : null;
-    if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale)) {
+    const extra = hitExtraBall(x, y);
+    if (extra) {
       menu.close();
-      ballMenu.close();
       boxMenu.close();
-      boxContextMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
-      redraw = true;
+      ballMenuTargetId = extra.id;
+      ballMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
     }
     return;
@@ -678,6 +770,21 @@ canvas.addEventListener('pointermove', event => {
   if (screenPointer && event.pointerId === screenPointer.pointerId) {
     pets.get(screenPointer.slot)?.screenToy?.handlePointer?.({phase: 'move', x, y, now: performance.now()});
     redraw = true;
+  }
+  if (extraBallPointer && event.pointerId === extraBallPointer.pointerId) {
+    const ball = extraBalls.find(b => b.id === extraBallPointer.ballId);
+    if (ball) {
+      const tx = x + (ball.dragOffset?.x ?? 0), ty = y + (ball.dragOffset?.y ?? 0);
+      const display = displayAt(tx, ty);
+      const bounds = desktopYarnBounds(display);
+      const openEdges = desktopYarnOpenEdges(display, frame.displays, tx, ty);
+      dragBall(ball.toy, {...bounds, scale: display.scale, openEdges}, tx, ty, performance.now());
+      if (playZoneEnabled && playZone) Object.assign(ball.toy, clampToPlayZone(ball.toy.x, ball.toy.y, playZone));
+      const pos = propBoxState.visible ? propBoxPos() : null;
+      const over = Boolean(pos && hitsPropBox(x, y, pos, displayAt(pos.x, pos.y).scale));
+      if (over !== yarnOverBox) yarnOverBox = over;
+      redraw = true;
+    }
   }
   if (yarnPointer !== null && event.pointerId === yarnPointer) {
     const pos = propBoxState.visible ? propBoxPos() : null;
@@ -790,6 +897,14 @@ function render(now) {
       ctx => drawDesktopTreat(ctx, x, y, k, treat.remaining),
       {revision: `${Math.round(x)},${Math.round(y)},${k},${Math.round(treat.remaining * 20)}`});
   } else hide('treat');
+  for (const ball of extraBalls) {
+    const k = displayAt(ball.toy.x, ball.toy.y).scale / dpr;
+    const x = (ball.toy.x - origin.x) / dpr, y = (ball.toy.y - origin.y) / dpr;
+    const held = extraBallPointer?.ballId === ball.id;
+    renderSprite('extra-ball-' + ball.id, {x: x - 30 * k, y: y - 30 * k, w: 60 * k, h: 60 * k}, layer++,
+      ctx => drawDesktopYarn(ctx, x, y, k, ball.toy.spin, held, ball.spec),
+      {revision: `${x},${y},${k},${ball.toy.spin},${held},${ball.spec.ballType},${ball.spec.colorIdx}`});
+  }
   if (yarnState && !yarnState.hidden) {
     const k = displayAt(yarnState.x, yarnState.y).scale / dpr;
     const x = (yarnState.x - origin.x) / dpr, y = (yarnState.y - origin.y) / dpr;
@@ -831,27 +946,51 @@ async function tick(now) {
     if (treat.remaining <= 0) treat = null;
     redraw = true;
   }
+  for (const ball of extraBalls) {
+    if (extraBallPointer?.ballId === ball.id) continue;
+    const display = displayAt(ball.toy.x, ball.toy.y);
+    const bounds = desktopYarnBounds(display);
+    const openEdges = desktopYarnOpenEdges(display, frame.displays, ball.toy.x, ball.toy.y);
+    updateBall(ball.toy, {...bounds, scale: display.scale, openEdges, dragId: null, simTime: now / 1000}, dt);
+    if (playZoneEnabled && playZone) bounceBallInPlayZone(ball.toy, playZone);
+    // Let pets playfully nudge extra balls when walking into them.
+    for (const pet of ordered) {
+      const dx = ball.toy.x - pet.actor.x, dy = ball.toy.y - pet.actor.y;
+      const d = Math.hypot(dx, dy);
+      const minD = 32 * display.scale;
+      if (d > 0.5 && d < minD && pet.actor.speed > 15 * display.scale) {
+        const push = Math.max(140 * display.scale, pet.actor.speed * 1.4);
+        ball.toy.vx = (dx / d) * push;
+        ball.toy.vy = (dy / d) * push;
+      }
+    }
+  }
   if (!active && yarnPointer !== null) finishPointer({pointerId: yarnPointer, clientX: 0, clientY: 0}, 'cancel');
+  if (!active && extraBallPointer !== null) finishPointer({pointerId: extraBallPointer.pointerId, clientX: 0, clientY: 0}, 'cancel');
   const sampling = ordered.map(pet => pet.wantsForeground(now)).some(Boolean);
   const primary = pets.get(0);
   const sendYarn = primary && frame.visible && now - lastYarnSent > 200;
   if (sendYarn) lastYarnSent = now;
   const activeMenuBounds = menu.visible ? menu.screenBounds(origin, dpr)
     : ballMenu.visible ? ballMenu.screenBounds(origin, dpr)
-    : boxMenu.visible ? boxMenu.screenBounds(origin, dpr)
-    : boxContextMenu.visible ? boxContextMenu.screenBounds(origin, dpr) : null;
+    : boxMenu.visible ? boxMenu.screenBounds(origin, dpr) : null;
   const boxPos = propBoxState.visible && active ? propBoxPos() : null;
   const boxArea = boxPos ? propBoxHitArea(boxPos, displayAt(boxPos.x, boxPos.y).scale) : null;
   const circleArea = active ? screenToyHitArea() : null;
   const overlayPets = ordered.map(pet => ({...pet.areas(), point: points.get(pet.slot) ?? null}));
   if (boxArea) overlayPets.push({slot: 98, grab: boxArea, context: boxArea, point: null});
   if (circleArea) overlayPets.push({slot: 99, grab: circleArea, context: null, point: null});
+  extraBalls.forEach((ball, i) => {
+    const r = 18 * displayAt(ball.toy.x, ball.toy.y).scale;
+    const area = {x: ball.toy.x, y: ball.toy.y, rx: r, ry: r};
+    overlayPets.push({slot: 90 + i, grab: area, context: area, point: null});
+  });
   frame = await invoke('overlay_frame', {
     pets: overlayPets,
     yarn: sendYarn ? {...yarnState, play: null} : null,
     yarnArea: primary && active && !primary.yarnIsCarried() ? primary.yarnHitArea() : null,
     menuBounds: activeMenuBounds,
-    dragging: grabbers.size > 0 || yarnPointer !== null || screenPointer !== null || propBoxDrag !== null || lasso.mode !== 'off',
+    dragging: grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || lasso.mode !== 'off',
     sampleForeground: sampling
   });
   if (origin.x !== frame.overlay.left || origin.y !== frame.overlay.top) redraw = true;
@@ -863,10 +1002,9 @@ async function tick(now) {
     boxMenu.close();
     redraw = true;
   }
-  if (boxContextMenu.visible && (!frame.visible || frame.dismiss_menu)) boxContextMenu.close();
   canvas.classList.toggle('configurable', Boolean(frame.configurable));
   canvas.classList.toggle('grabbable', Boolean(frame.grabbable || frame.over_yarn));
-  canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null || screenPointer !== null || propBoxDrag !== null);
+  canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null);
   if (frame.visible && (!frame.paused || redraw)) {
     render(now);
     redraw = false;

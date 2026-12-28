@@ -182,7 +182,7 @@ export function createBallMenu({getBall, setBall, removeBall}) {
   };
 }
 
-export function createBoxMenu({dropFood, spawnBall, getBall}) {
+export function createBoxMenu({dropFood, spawnBall, spawnAllBalls, getBall, hideBox}) {
   const menu = document.getElementById('boxMenu');
   if (!menu) {
     return {open() {}, close() {}, get visible() { return false; }, screenBounds() { return null; }};
@@ -201,9 +201,21 @@ export function createBoxMenu({dropFood, spawnBall, getBall}) {
 
   const div1 = document.createElement('div');
   div1.className = 'menu-divider';
-  const ballTitle = document.createElement('div');
+
+  const ballHeader = document.createElement('div');
+  ballHeader.className = 'prop-drawer-header';
+  const ballTitle = document.createElement('span');
   ballTitle.className = 'prop-drawer-title';
   ballTitle.textContent = '取出玩具球';
+  const allBtn = document.createElement('button');
+  allBtn.type = 'button';
+  allBtn.className = 'prop-all-btn';
+  allBtn.textContent = '全部取出';
+  allBtn.onclick = () => {
+    close();
+    spawnAllBalls?.(DESKTOP_BALL_OPTIONS.map((o, i) => ({ballType: o.id, colorIdx: i % 5, visible: true})));
+  };
+  ballHeader.append(ballTitle, allBtn);
 
   const ballGrid = document.createElement('div');
   ballGrid.className = 'prop-ball-grid';
@@ -222,7 +234,18 @@ export function createBoxMenu({dropFood, spawnBall, getBall}) {
     ballGrid.appendChild(btn);
   }
 
-  menu.replaceChildren(foodBtn, div1, ballTitle, ballGrid);
+  const div2 = document.createElement('div');
+  div2.className = 'menu-divider';
+  const hideBtn = document.createElement('button');
+  hideBtn.type = 'button';
+  hideBtn.className = 'menu-quit';
+  hideBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>隐藏箱子';
+  hideBtn.onclick = () => {
+    close();
+    hideBox?.();
+  };
+
+  menu.replaceChildren(foodBtn, div1, ballHeader, ballGrid, div2, hideBtn);
 
   document.addEventListener('pointerdown', event => {
     if (!menu.contains(event.target)) close();
@@ -242,42 +265,6 @@ export function createBoxMenu({dropFood, spawnBall, getBall}) {
         : clamp(anchorY + 48, bounds.top + 8, Math.max(bounds.top + 8, bounds.bottom - height - 8));
       menu.style.left = left + 'px';
       menu.style.top = top + 'px';
-    },
-    close,
-    get visible() { return !menu.hidden; },
-    screenBounds(origin, dpr) {
-      return menuScreenBounds(menu, origin, dpr);
-    }
-  };
-}
-
-export function createBoxContextMenu({hideBox}) {
-  const menu = document.getElementById('boxContextMenu');
-  if (!menu) {
-    return {open() {}, close() {}, get visible() { return false; }, screenBounds() { return null; }};
-  }
-
-  function close() { menu.hidden = true; }
-
-  const hideBtn = document.createElement('button');
-  hideBtn.type = 'button';
-  hideBtn.className = 'menu-quit';
-  hideBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>隐藏箱子';
-  hideBtn.onclick = () => {
-    close();
-    hideBox?.();
-  };
-  menu.replaceChildren(hideBtn);
-
-  document.addEventListener('pointerdown', event => {
-    if (!menu.contains(event.target)) close();
-  });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
-
-  return {
-    open(x, y, bounds) {
-      menu.hidden = false;
-      positionMenu(menu, x, y, bounds, 152);
     },
     close,
     get visible() { return !menu.hidden; },
