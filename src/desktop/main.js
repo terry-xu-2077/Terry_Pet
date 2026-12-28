@@ -33,6 +33,7 @@ const pet = createPet({
 const petMenu = createPetMenu({
   quit: () => invoke('quit_desktop').catch(console.error),
   configure: () => invoke('open_settings').catch(console.error),
+  feed: () => pet.feed(),
   scan: enabled => pet.screenToy.setEnabled(enabled),
   getBehavior: () => pet.getBehaviorMode(),
   setBehavior: next => pet.setBehaviorMode(next),

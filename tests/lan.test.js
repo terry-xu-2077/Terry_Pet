@@ -5,6 +5,8 @@ import {getFacilities, hitFacility} from '../src/lan/facilities.js';
 import {ARENA_WORLD, crossedGoalLine, getGoalZone, isBallInGoal, getMovingSunspot} from '../src/lan/arena.js';
 import {buildPersonality} from '../src/lan/onboarding.js';
 import {planGoalShot} from '../src/lan/shot.js';
+import {createArenaBehavior} from '../src/lan/behavior.js';
+import {getBallSpec} from '../src/lan/balls.js';
 import {createPlayground} from '../src/playground/scene.js';
 import {animals} from '../src/animals/catalog.js';
 import {personalities} from '../src/animals/cat/personality.js';
@@ -255,4 +257,76 @@ test('Arena gameplay: goal scoring, scoreboard, soundwaves, props, and roomba sy
   } finally {
     await lan.stop();
   }
+});
+
+test('Arena behavior adapter connects pitch balls, teammates, fatigue rest, and mouse control to shared brain', () => {
+  const events = [];
+  const adapter = createArenaBehavior({random: () => 0.3, memory: {record: e => events.push(e)}});
+  const bounds = (x, y) => ({x: Math.max(80, Math.min(1360, x)), y: Math.max(180, Math.min(760, y))});
+  const actor = {x: 700, y: 450, yaw: 0, clip: 'idle', mode: 'follow', runFatigue: 0, runTired: false, ballInterest: 0};
+  const toy = {x: 700, y: 565, vx: 0, vy: -400};
+  const bold = buildPersonality({talkative: 0.7, playful: 0.8, lazy: 0.2, ballDrive: 0.8, curiosity: 0.8, agility: 1});
+  bold.shyness = 0.1;
+
+  // Teammate fast ball wakes the shared brain: first watch, then intercept.
+  adapter.noticeBall(0, 400, 'teammate-1');
+  const first = adapter.advance(1 / 60, {
+    time: 0, actor, toy, scale: 1, bounds, traits: bold, ballSpec: getBallSpec('yarn'), slot: 'self'
+  });
+  assert.equal(first.intent, 'watch');
+  assert.equal(first.faceBall, true);
+
+  let reacted = first;
+  for (let i = 1; i <= 10; i++) {
+    toy.y -= 400 / 60;
+    reacted = adapter.advance(1 / 60, {
+      time: i / 60, actor, toy, scale: 1, bounds, traits: bold, ballSpec: getBallSpec('yarn'), slot: 'self'
+    });
+    if (reacted.chasing) break;
+  }
+  assert.equal(reacted.intent, 'intercept');
+  assert.equal(reacted.chasing, true);
+  adapter.feedback('contact');
+  assert.ok(events.some(e => e.intent === 'intercept' && e.result === 'contact'));
+
+  // Shy pet sidesteps an incoming fast shot instead of intercepting.
+  const shyAdapter = createArenaBehavior({random: () => 0.3});
+  const shyActor = {...actor, ballInterest: 0};
+  const shyToy = {x: 700, y: 565, vx: 0, vy: -420};
+  const shyTraits = {...bold, shyness: 1};
+  shyAdapter.noticeBall(0, 420, 'teammate-1');
+  let evaded = null;
+  for (let i = 0; i <= 10; i++) {
+    evaded = shyAdapter.advance(1 / 60, {
+      time: i / 60, actor: shyActor, toy: shyToy, scale: 1, bounds, traits: shyTraits, ballSpec: getBallSpec('baseball'), slot: 'self'
+    });
+    if (evaded.intent === 'evade') break;
+  }
+  assert.equal(evaded.intent, 'evade');
+  assert.ok(evaded.evadeTarget && Math.abs(evaded.evadeTarget.x - shyActor.x) > 40);
+
+  // Fatigued pet with ball out of notice range chooses rest and asks arena to pick a rest destination.
+  const tiredActor = {...actor, runTired: true, runFatigue: 0.9, ballInterest: 0};
+  const farToy = {x: 1420, y: 760, vx: 0, vy: 0};
+  const tired = adapter.advance(1 / 60, {
+    time: 2, actor: tiredActor, toy: farToy, scale: 1, bounds, traits: bold, ballSpec: getBallSpec('soccer'), slot: 'self'
+  });
+  assert.equal(tired.intent, 'rest');
+  assert.equal(tired.shouldRest, true);
+
+  // Companion greeting invitation triggers social intent; mouseControl blocks autonomous decisions.
+  const peer = {slot: 'peer-1', x: 750, y: 450, scale: 1, moving: true, available: true, airborne: false, is_duck: false, greeting_to: 'self'};
+  const socialRes = adapter.advance(1 / 60, {
+    time: 3, actor: {...actor, runTired: false, runFatigue: 0}, toy: farToy, scale: 1, bounds,
+    traits: bold, ballSpec: getBallSpec('soccer'), companions: [peer], slot: 'self'
+  });
+  assert.equal(socialRes.intent, 'social');
+  assert.equal(socialRes.allowSocial, true);
+
+  const manual = adapter.advance(1 / 60, {
+    time: 3.1, actor, toy: farToy, scale: 1, bounds, traits: bold, mouseControl: true, companions: [peer], slot: 'self'
+  });
+  assert.equal(manual.intent, 'idle');
+  assert.equal(manual.decision.reason, 'blocked');
+  assert.equal(manual.allowSocial, false);
 });

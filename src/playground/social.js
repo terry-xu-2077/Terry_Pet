@@ -108,5 +108,23 @@ export function createPetSocial(slot, random = Math.random) {
       target: {x: actor.x + (peer.x - actor.x) * step, y: actor.y + (peer.y - actor.y) * step}};
   }
 
-  return {advance};
+  function peek(actor, peers, {scale, curiosity, preferCat = false}) {
+    const distance = peer => Math.hypot(peer.x - actor.x, peer.y - actor.y);
+    const invited = peers.some(peer => peer.greeting_to === slot && !answered.has(peer.slot) &&
+      distance(peer) <= petClearance(scale, peer) + 70 * scale);
+    const active = hold > 0 || Boolean(reply && invited) ||
+      Boolean(approach && peers.some(other => other.slot === approach.slot && other.available && !other.airborne));
+    const preferred = other => preferCat && other.is_duck === false;
+    const candidate = peers.find(other => (other.moving || preferred(other)) && other.available && !other.airborne &&
+      distance(other) <= (250 + 270 * curiosity + (preferred(other) ? 135 : 0)) * scale &&
+      distance(other) > petClearance(scale, other) * (preferred(other) ? 0.72 : 1));
+    return {
+      active,
+      invited,
+      candidate: Boolean(candidate),
+      preferred: Boolean(candidate && preferred(candidate))
+    };
+  }
+
+  return {advance, peek};
 }

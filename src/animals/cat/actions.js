@@ -2,7 +2,7 @@ import { addHeadShake } from './rest.js';
 import { IDLE_0 } from './locomotion.js';
 import { Pose } from './pose.js';
 import { buildSeq } from '../../engine/pose.js';
-import { TAU, DEG, clamp, mix, smoothstep, frac, cosC, win } from '../../engine/math.js';
+import { TAU, DEG, clamp, mix, smoothstep, frac, sinC, cosC, win } from '../../engine/math.js';
 const {sin, cos, max, PI, pow} = Math;
 
 function mirrorPose(p) {
@@ -255,4 +255,33 @@ export function clipRoll(q, direction = -1) {
   p.earL.pitch = p.earR.pitch = (10 + 55 * g) * DEG;
   p.root.y = 2.2 * g;
   return Pose.lerp(IDLE_0, p, smoothstep(0, 0.15, q) * (1 - smoothstep(0.82, 1, q)));
+}
+
+// 17. BEG: sits upright on haunches, looks up expectantly, and paddles front paws for treats
+export function clipBeg(q) {
+  const p = Pose.clone(IDLE_0);
+  const wave = sinC(q * 3);
+  const bob = 0.5 + 0.5 * sinC(q * 2);
+  p.pelvis.y = 14.5;
+  p.pelvis.z = -12.5;
+  p.chest.y = 29.5 + 1.4 * bob;
+  p.chest.z = 2.5;
+  p.head.y = 48.5 + 1.6 * bob;
+  p.head.z = 14.5;
+  p.head.pitch = (-17 - 4 * bob) * DEG;
+  p.head.roll = 5 * DEG * sinC(q);
+  p.earL.pitch = -6 * DEG;
+  p.earR.pitch = -6 * DEG;
+  p.legFL = {x: 8.5, y: 17.5 + 5.5 * wave, z: 16.5 + 2.5 * wave, curl: 0.65};
+  p.legFR = {x: -8.5, y: 17.5 - 5.5 * wave, z: 16.5 - 2.5 * wave, curl: 0.65};
+  p.legBL = {x: 10.5, y: 0, z: -8.5, curl: 0};
+  p.legBR = {x: -10.5, y: 0, z: -8.5, curl: 0};
+  p.tail.lift = (32 + 12 * bob) * DEG;
+  p.tail.side = 28 * DEG * sinC(q);
+  p.tail.curlUp = 44 * DEG;
+  p.tail.ground = 0.15;
+  p.eyes.open = 1.0;
+  p.mouth.open = 0.24 * (0.5 + 0.5 * sinC(q * 2 - 0.15));
+  p.mouth.blush = 0.35;
+  return p;
 }

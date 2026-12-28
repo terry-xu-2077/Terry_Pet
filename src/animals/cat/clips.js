@@ -1,7 +1,7 @@
 import { clipPounce, clipWash, clipKnead, clipPet } from './interaction.js';
 import {
   clipPawLeft, clipPawRight, clipPawBoth, clipStretch, clipMeow, clipPurr360,
-  clipSpinFall, clipRoll, clipDrink, clipEat
+  clipSpinFall, clipRoll, clipDrink, clipEat, clipBeg
 } from './actions.js';
 import { clipSit, clipLoading, clipLieDown, clipSleep, clipWake } from './rest.js';
 import { clipIdle, clipWalk, clipRun, WALK_CFG, RUN_CFG } from './locomotion.js';
@@ -29,5 +29,6 @@ export const CLIPS = {
   roll:     {label: '后滚',     duration: 0.75, loop: false, frames: 28, pose: clipRoll, next: 'idle'},
   rollForward: {label: '前滚', duration: 0.75, loop: false, frames: 28, pose: q => clipRoll(q, 1), next: 'idle'},
   drink:    {label: '喝水',     duration: 1.50, loop: true,  frames: 24, pose: clipDrink},
-  eat:      {label: '吃粮',     duration: 1.40, loop: true,  frames: 24, pose: clipEat}
+  eat:      {label: '吃粮',     duration: 1.40, loop: true,  frames: 24, pose: clipEat},
+  beg:      {label: '讨食',     duration: 2.20, loop: true,  frames: 32, pose: clipBeg}
 };

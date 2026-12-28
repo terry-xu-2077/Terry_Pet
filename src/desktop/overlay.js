@@ -90,6 +90,10 @@ const host = {
 const menu = createPetMenu({
   quit: () => invoke('quit_desktop').catch(console.error),
   configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
+  feed: () => {
+    const target = pets.find(pet => pet.slot === menuSlot) ?? pets[0];
+    target?.feed();
+  },
   scan: enabled => {
     menu.close();
     for (const pet of pets.values()) pet.screenToy.setEnabled(enabled, pet.slot === menuSlot);

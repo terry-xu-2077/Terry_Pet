@@ -17,6 +17,8 @@ import {
   spawnConfetti, updateAndDrawConfetti
 } from './arena.js';
 import {planGoalShot} from './shot.js';
+import {createArenaBehavior} from './behavior.js';
+import {createCareStore} from '../behavior/care.js';
 import {loadSavedProfile, saveProfile, createOnboarding, buildPersonality} from './onboarding.js';
 import {sfx} from './sfx.js';
 
@@ -57,6 +59,8 @@ const {world} = scene;
 const {toy} = world;
 
 let profile = loadSavedProfile(profileStorageKey);
+let care = createCareStore(profile?.uuid || (solo ? 'solo' : 'lan'));
+let arenaBehavior = createArenaBehavior({care});
 let localLayer = null;
 let facilities = [];
 let goalZone = null;
@@ -106,11 +110,8 @@ let mouseControl = solo;
 let soloPaused = false;
 let floorDragId = null;    // active pointer guiding the pet in 鼠标操作 mode
 let roomEpoch = Date.now();
-let watchCharge = 0;       // 0..1 progressive ball-interest buildup
-let ballStillFor = 5;
-let chasePhase = 'none';   // 'none' | 'watching' | 'stalking' | 'chasing'
-let chaseCooldown = 0;     // simTime cooldown after collision or disruption
-let wasAutoPlaying = false;
+let chasePhase = 'none';   // 'none' | 'watching' | 'stalking' | 'chasing' | 'evading'
+let prevArenaIntent = 'idle';
 let lastBallTouchUuid = null;
 let ballRound = 0;
 let remotePlay = null;
@@ -335,90 +336,80 @@ function applyPeerState(peer, st) {
 }
 
 // =========================================================
-// Core Mechanic 1: Progressive Ball Interest State Machine
+// Core Mechanic 1: Shared Arena Behavior Application
 // =========================================================
-function updateProgressiveBallInterest(dt) {
-  if (!profile || mouseControl) return;
+function applyArenaDecision(decision, dt) {
+  if (!decision || !profile || mouseControl) return;
   const a = scene.actor;
-  const sc = max(0.6, world.scale);
+  const prev = prevArenaIntent;
+  prevArenaIntent = decision.intent;
 
-  // Detect fatigue exit from autoPlay -> stroll to a corner facility or warm sunspot to rest!
-  if (wasAutoPlaying && !a.autoPlay && a.mode !== 'tennis' && !a.grabbed) {
-    wasAutoPlaying = false;
-    chasePhase = 'none';
-    watchCharge = 0;
-    chaseCooldown = world.simTime + 4.5;
+  if (decision.shouldRest) {
+    a.autoPlay = false;
+    a.returning = false;
+    world.pursuit = undefined;
+    world.speedFactor = 1;
+    arenaBehavior.coolDown(world.simTime + 4.5);
     pickRestDestination();
     return;
   }
-  wasAutoPlaying = Boolean(a.autoPlay);
 
-  if (a.grabbed || world.dragId !== null || a.mode === 'tennis' || a.autoPlay || celebrateTimer > 0) {
-    if (a.autoPlay || a.mode === 'tennis') chasePhase = 'chasing';
-    return;
-  }
+  if (a.grabbed || world.dragId !== null || a.mode === 'tennis' || celebrateTimer > 0) return;
 
-  const ballSpd = hypot(toy.vx, toy.vy);
-  const distToBall = hypot(toy.x - a.x, toy.y - a.y);
-  const p = profile.personality || buildPersonality({});
-  const spec = getBallSpec(ballType);
-
-  if (ballSpd > 0) {
-    // Progressive buildup: faster & closer ball + ball type interest multiplier raises interest smoothly
-    const prox = clamp(1 - distToBall / (500 * sc), 0.10, 1);
-    const spdFactor = 0.10 + clamp(ballSpd / (260 * sc), 0, 1.4);
-    const drive = (0.42 + p.playful * 0.45 + p.ballDrive * 0.35) * spec.interestMul;
-    watchCharge = min(1, watchCharge + dt * drive * prox * spdFactor * 0.62);
-  } else if (ballStillFor >= 5 - 1e-8) {
-    if (watchCharge < 0.22 && (chasePhase === 'watching' || chasePhase === 'stalking')) {
-      chasePhase = 'none';
-      world.speedFactor = 1;
-      world.pointer = null;
-      if (a.mode === 'sit') scene.selectMode('follow');
-    }
-  }
-  if (world.simTime < chaseCooldown) return;
-
-  if (watchCharge >= 1.0) {
-    // Threshold full -> launch into active ball chase!
-    activeFacility = null;
-    syncFacilityButtons();
-    world.pointer = null;
-    world.speedFactor = 1;
-    chasePhase = 'chasing';
-    watchCharge = 0;
-    a.homeX = a.x;
-    a.homeY = a.y;
-    a.ballInterest = max(a.ballInterest ?? 0.72, 0.92);
-    a.autoPlay = true;
+  if (decision.evadeTarget) {
+    if (activeFacility) { activeFacility = null; syncFacilityButtons(); }
+    a.autoPlay = false;
     a.returning = false;
-    if (a.mode === 'sleep' || a.mode === 'sit') a.mode = 'follow';
-  } else if (watchCharge >= 0.66) {
-    // Stalking phase: slowly creep closer while locked onto the ball
-    if (chasePhase !== 'stalking') {
-      chasePhase = 'stalking';
-      activeFacility = null;
-      syncFacilityButtons();
-      scene.selectMode('follow');
-    }
-    world.speedFactor = 0.48;
-    const dx = toy.x - a.x, dy = toy.y - a.y;
-    const d = max(1, hypot(dx, dy));
-    world.pointer = {x: a.x + (dx / d) * min(d * 0.5, 95 * sc), y: a.y + (dy / d) * min(d * 0.5, 95 * sc)};
-  } else if (watchCharge >= 0.34) {
-    // Watching phase: sit & intently track the rolling ball with gaze
-    if (chasePhase !== 'watching') {
-      chasePhase = 'watching';
-      activeFacility = null;
-      syncFacilityButtons();
-      world.pointer = null;
+    world.speedFactor = 1;
+    world.pursuit = 1;
+    world.pointer = decision.evadeTarget;
+    world.directMove = true;
+    if (a.mode !== 'follow') scene.selectMode('follow');
+    if (prev !== 'evade') popBubble('💦');
+  } else if (decision.faceBall) {
+    if (activeFacility) { activeFacility = null; syncFacilityButtons(); }
+    a.autoPlay = false;
+    a.returning = false;
+    world.speedFactor = 1;
+    world.pursuit = undefined;
+    world.pointer = null;
+    if (prev !== 'watch') {
       scene.selectMode('sit');
       popBubble('👀');
     }
     const desired = atan2(toy.x - a.x, toy.y - a.y);
     a.yaw = wrapAngle(a.yaw + wrapAngle(desired - a.yaw) * min(1, dt * 7));
+  } else if (decision.chasing) {
+    if (activeFacility) { activeFacility = null; syncFacilityButtons(); }
+    world.pointer = null;
+    world.speedFactor = 1;
+    world.pursuit = decision.pursuit;
+    if (!a.autoPlay) {
+      a.homeX = a.x;
+      a.homeY = a.y;
+    }
+    a.autoPlay = true;
+    a.returning = false;
+    if (a.mode === 'sleep' || a.mode === 'sit') a.mode = 'follow';
+  } else if (decision.begging) {
+    if (activeFacility) { activeFacility = null; syncFacilityButtons(); }
+    a.autoPlay = false;
+    a.returning = false;
+    world.speedFactor = 1;
+    world.pursuit = undefined;
+    world.pointer = null;
+    if (a.mode !== 'beg') scene.selectMode('beg');
+    if (prev !== 'beg') popBubble('🍖');
   } else {
     world.speedFactor = 1;
+    world.pursuit = undefined;
+    if (a.autoPlay) {
+      a.autoPlay = false;
+      a.returning = false;
+    }
+    if ((prev === 'watch' || prev === 'evade' || prev === 'beg') && (a.mode === 'sit' || a.mode === 'beg')) {
+      scene.selectMode('follow');
+    }
   }
 }
 
@@ -458,9 +449,8 @@ function updatePetCollisions() {
         a.y = bounce.y;
         a.autoPlay = false;
         a.ballInterest = max(0.15, (a.ballInterest ?? 0.5) - 0.35);
-        watchCharge = 0;
         chasePhase = 'none';
-        chaseCooldown = world.simTime + 3.2;
+        arenaBehavior.coolDown(world.simTime + 3.2);
         world.speedFactor = 1;
         scene.selectMode('follow');
         world.pointer = world.bounds(a.x + nx * 64 * sc, a.y + ny * 48 * sc);
@@ -534,6 +524,7 @@ function collideBallWithPets() {
 // =========================================================
 function handleGoalScored(msg) {
   scene.stopBallPlay();
+  arenaBehavior.resetRound();
   remotePlay = null;
   publishingPlay = false;
   sfx.playConfirm();
@@ -607,7 +598,6 @@ function goToFacility(facId, announce = true) {
     scene.actor.autoPlay = false;
     scene.actor.returning = false;
     chasePhase = 'none';
-    watchCharge = 0;
     world.speedFactor = 1;
     scene.selectMode('follow');
     syncFacilityButtons();
@@ -619,7 +609,6 @@ function goToFacility(facId, announce = true) {
   scene.actor.autoPlay = false;
   scene.actor.returning = false;
   chasePhase = 'none';
-  watchCharge = 0;
   world.speedFactor = 1;
   scene.selectMode('follow');
   world.pointer = {x: fac.spotX, y: fac.spotY};
@@ -738,6 +727,8 @@ function updateFacilityLogic(dt, sunspot) {
         scene.selectMode('follow');
       } else if (isBowl && activeFacility.timer > 4.5) {
         a.ballInterest = clamp((a.ballInterest ?? 0.6) + 0.18, 0, 1);
+        care.feed(fac.action === 'eat' ? 0.45 : 0.22);
+        arenaBehavior.feedback('fed');
         activeFacility = null;
         scene.selectMode('follow');
         syncFacilityButtons();
@@ -818,8 +809,8 @@ function updateRoomba(dt) {
     activeFacility = null;
     syncFacilityButtons();
     a.autoPlay = false;
-    watchCharge = 0;
     chasePhase = 'none';
+    arenaBehavior.coolDown(world.simTime + 1.8);
     world.speedFactor = 1;
     scene.selectMode('follow');
     const nx = pDist > 1 ? pdx / pDist : 0;
@@ -846,9 +837,8 @@ function handleIncomingSoundwave(msg) {
   if (hypot(pos.x - a.x, pos.y - a.y) < 230 * sc) {
     // Interrupt watching / stalking / resting and turn toward the caller!
     if (chasePhase === 'watching' || chasePhase === 'stalking') {
-      watchCharge = 0;
       chasePhase = 'none';
-      chaseCooldown = world.simTime + 2.4;
+      arenaBehavior.coolDown(world.simTime + 2.4);
       world.speedFactor = 1;
       world.pointer = null;
       scene.selectMode('follow');
@@ -882,7 +872,6 @@ function handleSpawnedProp(prop) {
     activeFacility = null;
     syncFacilityButtons();
     chasePhase = 'none';
-    watchCharge = 0;
     world.speedFactor = 1;
     scene.selectMode('follow');
     world.pointer = world.bounds(pos.x, pos.y);
@@ -942,7 +931,7 @@ function connectLan() {
       // Clear any stale locomotion/facility state on reconnect after a server restart
       activeFacility = null;
       chasePhase = 'none';
-      watchCharge = 0;
+      arenaBehavior.resetRound();
       world.speedFactor = 1;
       world.pointer = null;
       syncFacilityButtons();
@@ -1004,12 +993,10 @@ function connectLan() {
       lastBallVx = toy.vx;
       lastBallVy = toy.vy;
       lastRemoteBallTs = performance.now();
-      // Fast ball nudges progressive interest upward smoothly
-      if (b.fast) {
-        sfx.playPawHit(0.5);
-        if (world.simTime >= chaseCooldown) {
-          watchCharge = min(1, watchCharge + 0.38);
-        }
+      // Fast ball or teammate pass wakes the shared decision loop immediately
+      if (b.fast || b.play?.partner === profile?.uuid) {
+        if (b.fast) sfx.playPawHit(0.5);
+        arenaBehavior.noticeBall(world.simTime, hypot(toy.vx, toy.vy) / max(0.6, world.scale), b.hitterUuid ?? null);
       }
     } else if (msg.type === 'goal_scored') {
       handleGoalScored(msg);
@@ -1090,7 +1077,6 @@ if (controlModeBtn) {
     mouseControl = !mouseControl;
     activeFacility = null;
     chasePhase = 'none';
-    watchCharge = 0;
     world.speedFactor = 1;
     if (!mouseControl) {
       world.pointer = null;
@@ -1121,7 +1107,6 @@ function rebuildActionBar() {
         mouseControl = !mouseControl;
         activeFacility = null;
         chasePhase = 'none';
-        watchCharge = 0;
         world.speedFactor = 1;
         syncFacilityButtons();
         if (!mouseControl) {
@@ -1943,7 +1928,7 @@ function loop(ts) {
     available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
     greeting_to:peer.greetingTo, approaching:peer.approaching
   }));
-  const landmarks = !mouseControl && !activeFacility && chasePhase === 'none' ? [
+  const arenaLandmarks = [
     ...activeProps.map(prop => {
       const focus = fromNorm(prop.nx, prop.ny);
       const dx = scene.actor.x - focus.x, dy = scene.actor.y - focus.y;
@@ -1952,16 +1937,47 @@ function loop(ts) {
     }),
     {x:world.width * 0.22,y:world.bottomY - 50 * world.scale,kind:'edge',interest:0.58},
     {x:world.width * 0.82,y:world.topY + 70 * world.scale,kind:'edge',interest:0.52}
-  ] : undefined;
+  ];
+  const arenaDecision = profile ? arenaBehavior.advance(dt, {
+    time: world.simTime,
+    actor: scene.actor,
+    toy,
+    scale: world.scale,
+    bounds: world.bounds,
+    traits: profile.personality || buildPersonality({}),
+    species: scene.animal.species,
+    ballSpec: getBallSpec(ballType),
+    mouseControl,
+    held: world.grabId !== null || Boolean(scene.actor.grabbed) || (scene.actor.lift || 0) > 0,
+    dragBall: world.dragId !== null,
+    napping: scene.napping,
+    celebrating: celebrateTimer > 0,
+    facility: activeFacility,
+    play: remoteJob ?? scene.localPlay,
+    encounter: scene.encounter,
+    companions,
+    hasLandmarks: arenaLandmarks.length > 0,
+    slot: profile.uuid ?? 0,
+    care
+  }) : null;
+  care.advance(dt, {
+    resting: scene.napping || activeFacility?.action === 'sleep' || activeFacility?.action === 'sun',
+    playing: Boolean(scene.actor.autoPlay || scene.play),
+    active: scene.actor.speed > 15 * world.scale
+  });
+  chasePhase = arenaDecision?.chasePhase ?? 'none';
+  if (arenaDecision && !remoteJob && !scene.localPlay && !scene.encounter.active && !scene.napping) {
+    applyArenaDecision(arenaDecision, dt);
+  }
+  const landmarks = arenaDecision?.allowExplore ? arenaLandmarks : undefined;
   passBallBtn.hidden = !companions.length;
   scene.advance(dt, {
     slot:profile?.uuid ?? 0, companions, remotePlay:remoteJob,
     allowBallPlay:!activeFacility && celebrateTimer === 0 && floorDragId === null,
     facilitySleep:activeFacility?.phase === 'using', landmarks,
-    socializing:!mouseControl && !activeFacility && chasePhase === 'none' && celebrateTimer === 0
+    socializing:Boolean(arenaDecision?.allowSocial)
   });
-  ballStillFor = toy.vx !== 0 || toy.vy !== 0 ? 0 : ballStillFor + dt;
-  if (ballStillFor >= 5 - 1e-8) watchCharge = 0;
+  if (scene.encounter.greet) arenaBehavior.feedback('greeted');
   fetchBallBtn.disabled = passBallBtn.disabled = Boolean(scene.play);
   if (scene.localPlay && (scene.playedBall || ts - lastPlaySync >= 100)) {
     broadcastBall(false, null, scene.localPlay);
@@ -1988,7 +2004,6 @@ function loop(ts) {
   }
   if (!scene.play) {
     updateRoomba(dt);
-    if (!scene.encounter.active && !scene.napping) updateProgressiveBallInterest(dt);
   }
   updatePetCollisions();
   if (!scene.napping && !scene.play && !scene.encounter.active) updateFacilityLogic(dt, sunspot);
@@ -2037,6 +2052,7 @@ function loop(ts) {
     toy.vy = vy;
     const fast = hypot(toy.vx, toy.vy) > 190 * sc;
     sfx.playPawHit(clamp(hypot(toy.vx, toy.vy) / maxSpd, 0.25, 1));
+    arenaBehavior.feedback('contact');
     broadcastBall(fast, profile?.uuid || null);
     lastBallSend = ts;
   } else if (world.dragId === null && !scene.play && curSpd > 8) {
@@ -2150,7 +2166,9 @@ window.__terryLan = {
   get goalZone() { return goalZone; },
   get scene() { return scene; },
   get camera() { return camera; },
-  get watchCharge() { return watchCharge; },
+  get decision() { return arenaBehavior.decision; },
+  get care() { return care; },
+  get watchCharge() { return arenaBehavior.ballInterest; },
   get chasePhase() { return chasePhase; },
   goToFacility
 };

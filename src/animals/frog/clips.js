@@ -212,6 +212,24 @@ function clip(label, duration, frames, pose, loop = false) {
   return {label, duration, frames, pose, loop, next: loop ? undefined : 'idle'};
 }
 
+function beg(q) {
+  const p = frogPose.rest();
+  const bob = 0.5 + 0.5 * sinC(q * 2);
+  const wave = sinC(q * 3);
+  p.body.y += 3.2 + 1.5 * bob;
+  p.body.pitch = -0.22 - 0.05 * bob;
+  p.head.y += 3.0 + 1.2 * bob;
+  p.head.pitch -= 0.24 + 0.05 * bob;
+  p.head.roll = 0.08 * sinC(q);
+  p.face.puff = 0.24 * bob;
+  for (const [side, d] of sides) {
+    p[side + 'Hand'].x = d * 15;
+    p[side + 'Hand'].y += 13 + 3.8 * d * wave;
+    p[side + 'Hand'].z += 11 + 2.5 * bob;
+  }
+  return p;
+}
+
 export const frogClips = {
   idle: clip('待机', 3.1, 48, idle, true),
   walk: {...clip('爬行', 0.64, 32, crawl, true), stride:crawlStride},
@@ -235,5 +253,6 @@ export const frogClips = {
     p.face.puff = 0.26 * sip * (1 + sinC(q * 3));
     return p;
   }, true),
-  sleep: clip('趴睡', 3.8, 48, q => rest(q, true), true)
+  sleep: clip('趴睡', 3.8, 48, q => rest(q, true), true),
+  beg: clip('讨食', 1.75, 32, beg, true)
 };

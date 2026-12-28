@@ -20,12 +20,19 @@ const labels = {
   paw: '拍爪', pawLeft: '左爪', pawRight: '右爪', pawBoth: '双爪',
   pounce: '扑跃', roll: '翻滚', tap: '拍地', tilt: '歪头', croak: '鼓腮', peck: '啄', meow: '喵叫', quack: '嘎嘎叫',
   loading: '活动', dance: '摇摆', stretch: '伸懒腰', wash: '洗脸', knead: '踩奶',
-  flap: '拍翅', wag: '摆尾', march: '踏步', pet: '被抚摸'
+  flap: '拍翅', wag: '摆尾', march: '踏步', pet: '被抚摸', eat: '吃粮', drink: '喝水', beg: '讨食'
 };
 
-const intents = {idle:'自由活动', watch:'看球', chase:'追球', intercept:'迎击', evade:'让开'};
-const reasons = {idle:'等待机会', watch:'观察球路', chase:'有兴趣继续玩', intercept:'来球在可及范围内',
-  evade:'避开来球路径', blocked:'当前动作优先', committed:'动作进行中', reacting:'察觉来球'};
+const intents = {
+  idle:'自由活动', watch:'看球', chase:'追球', intercept:'迎击', evade:'让开',
+  accompany:'陪伴', rest:'休息', explore:'探索', social:'社交', beg:'讨食'
+};
+const reasons = {
+  idle:'等待机会', watch:'观察球路', chase:'有兴趣继续玩', intercept:'来球在可及范围内',
+  evade:'避开来球路径', accompany:'留在主人身边', rest:'体力恢复中', sleep:'安稳小憩',
+  explore:'巡视好奇目标', social:'主动靠近同伴', greet:'回应同伴打招呼', hungry:'肚子饿了想吃粮',
+  blocked:'当前动作优先', committed:'动作进行中', reacting:'察觉来球'
+};
 const phases = {pounce:'扑球', swat:'准备击球', recover:'收势', lift:'叼起', carry:'带回', drop:'放下', offer:'等待'};
 
 const budgetGroups = [

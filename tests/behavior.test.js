@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {animals} from '../src/animals/catalog.js';
 import {createBrain} from '../src/behavior/brain.js';
+import {createCareStore, careKey} from '../src/behavior/care.js';
 import {readBall} from '../src/behavior/ball.js';
 import {createPlayground} from '../src/playground/scene.js';
 import {createPet} from '../src/desktop/pet-instance.js';
@@ -191,4 +192,171 @@ test('Missing caret falls back to the mouse, picking up immediately stops typing
   run(dt, 4);
   assert.equal(pet.typing, false);
   assert.equal(pet.decision.reason, 'blocked');
+});
+
+test('Brain scores rest, explore, and social by traits, state, and priority', () => {
+  const events = [];
+  const brain = createBrain({
+    preference: intent => (intent === 'explore' ? 0.5 : 0),
+    record: event => events.push(event)
+  });
+  const base = {
+    actor: {ballInterest: 0, runFatigue: 0, runTired: false},
+    toy: {x: 500, y: 500, vx: 0, vy: 0},
+    scale: 1,
+    nearby: false,
+    engaged: false
+  };
+  // Curious, rested pet chooses explore when ready (and memory bias is clamped to +0.08).
+  const exploring = brain.decide({
+    ...base, time: 0, traits: {curiosity: 0.8, lazy: 0.2, shyness: 0.2},
+    explore: {available: true, active: false, ready: true, interest: 0.6}
+  });
+  assert.equal(exploring.intent, 'explore');
+  assert.ok(exploring.scores.explore > 0.35 && exploring.scores.explore < 0.6);
+
+  // A direct greeting invitation preempts exploration.
+  const greeting = brain.decide({
+    ...base, time: 0.3, traits: {curiosity: 0.7, talkative: 0.7, shyness: 0.2},
+    explore: {available: true, active: true, ready: false, interest: 0.6},
+    social: {available: true, active: false, invited: true, candidate: false, preferred: false}
+  });
+  assert.equal(greeting.intent, 'social');
+  assert.equal(greeting.reason, 'greet');
+
+  // Entering sleep overrides social and records the switch.
+  const sleeping = brain.decide({
+    ...base, time: 0.6, traits: {curiosity: 0.7, lazy: 0.6},
+    social: {available: true, active: true, invited: false, candidate: false, preferred: false},
+    rest: {active: false, enter: true, wake: false, canRest: true}
+  });
+  assert.equal(sleeping.intent, 'rest');
+  assert.equal(sleeping.reason, 'sleep');
+
+  // Tired pet prefers rest over explore.
+  const tired = brain.decide({
+    ...base, time: 1.0,
+    actor: {ballInterest: 0, runFatigue: 0.85, runTired: true},
+    traits: {curiosity: 0.6, lazy: 0.5},
+    rest: {active: false, enter: false, wake: false, canRest: true},
+    explore: {available: true, active: false, ready: true, interest: 0.6}
+  });
+  assert.equal(tired.intent, 'rest');
+  assert.equal(tired.reason, 'rest');
+
+  // Very shy, low-curiosity pet stays idle instead of approaching a peer candidate.
+  const shyBrain = createBrain();
+  const shy = shyBrain.decide({
+    ...base, time: 0, traits: {curiosity: 0.1, talkative: 0.1, shyness: 1},
+    social: {available: true, active: false, invited: false, candidate: true, preferred: false}
+  });
+  assert.equal(shy.intent, 'idle');
+  assert.ok(events.some(e => e.intent === 'explore' && e.result === 'switched'));
+});
+
+test('Playground migrates rest/wake, explore, and social into brain decisions with feedback', () => {
+  const events = [];
+  const scene = createPlayground({autonomous: true, random: () => 0.2, memory: {record: e => events.push(e)}});
+  scene.resize(1000, 800, 1, 80, 700);
+  scene.selectMode('follow');
+  scene.setPersonality({...animals[0].personality, curiosity: 0.9, talkative: 0.8, lazy: 0.2, shyness: 0.1});
+  Object.assign(scene.world.toy, {x: 920, y: 650, vx: 0, vy: 0});
+  const landmarks = [{x: 220, y: 600, kind: 'edge', interest: 0.8}];
+
+  // Advance until the curious pet chooses explore and completes inspection.
+  let sawExplore = false;
+  for (let i = 0; i < 1200; i++) {
+    scene.advance(dt, {landmarks});
+    if (scene.decision.intent === 'explore') sawExplore = true;
+    if (events.some(e => e.intent === 'explore' && e.result === 'explored')) break;
+  }
+  assert.equal(sawExplore, true);
+  assert.ok(events.some(e => e.intent === 'explore' && e.result === 'explored'));
+
+  // Place a moving companion nearby; the friendly pet chooses social and greets it.
+  const peer = {
+    slot: 1, x: scene.actor.x + 150, y: scene.actor.y, yaw: 0, scale: 1,
+    moving: true, available: true, airborne: false, is_duck: false
+  };
+  let sawSocial = false;
+  for (let i = 0; i < 600; i++) {
+    scene.advance(dt, {companions: [peer], socializing: true});
+    if (scene.decision.intent === 'social') sawSocial = true;
+    if (events.some(e => e.intent === 'social' && e.result === 'greeted')) break;
+  }
+  assert.equal(sawSocial, true);
+  assert.ok(events.some(e => e.intent === 'social' && e.result === 'greeted'));
+
+  // Let greeting hold finish, then gently stroke the pet to sleep -> intent becomes rest (sleep),
+  // then bump with ball -> wakes & records feedback.
+  for (let i = 0; i < 200; i++) scene.advance(dt);
+  const {actor} = scene;
+  scene.move(actor.x, actor.y - 30, 100, 1);
+  for (let i = 1; i <= 200; i++) {
+    const t = i * dt * 1000 + 100;
+    scene.move(actor.x + (i % 2 === 0 ? -3 : 3), actor.y - 30, t, 1);
+    scene.advance(dt);
+    if (scene.napping) break;
+  }
+  assert.equal(scene.napping, true);
+  assert.equal(scene.decision.intent, 'rest');
+  assert.equal(scene.decision.reason, 'sleep');
+
+  Object.assign(scene.world.toy, {x: actor.x - 10, y: actor.y, vx: 120, vy: 0});
+  scene.advance(dt);
+  assert.equal(scene.napping, false);
+  assert.ok(events.some(e => e.intent === 'rest' && e.result === 'woke'));
+});
+
+test('All species provide a valid beg clip and persistent care drives beg, feed, memory, and offline progression', () => {
+  for (const id of ['siamese', 'duckling', 'frog']) {
+    const animal = animals.find(a => a.id === id);
+    assert.ok(animal.clips.beg, `${id} missing beg clip`);
+    for (const q of [0, 0.25, 0.5, 0.75]) {
+      const pose = animal.sample('beg', q, 0.4);
+      const rig = animal.solve(pose);
+      assert.ok(rig && Number.isFinite(rig.joints.head.y), `${id} beg pose invalid at ${q}`);
+    }
+  }
+
+  // Persistent care store with controlled clock & storage.
+  const bag = new Map();
+  const storage = {getItem: k => bag.get(k) ?? null, setItem: (k, v) => bag.set(k, String(v))};
+  let clock = 1_700_000_000_000;
+  const care = createCareStore('pet-alpha', {storage, now: () => clock});
+  assert.ok(care.hunger > 0.7 && care.energy > 0.7);
+  care.record({intent: 'chase', result: 'contact', since: 0});
+  assert.ok(care.preference('chase') > 0);
+  const afterContact = care.preference('chase');
+  // Switching without completion must not auto-inflate preference weight.
+  care.record({intent: 'chase', result: 'switched', since: 1});
+  assert.equal(care.preference('chase'), afterContact);
+  // Repeated reinforcement stays strictly bounded by ±0.08.
+  for (let i = 0; i < 30; i++) care.record({intent: 'chase', result: 'contact', since: i});
+  assert.ok(care.preference('chase') <= 0.08);
+  assert.ok(bag.has(careKey('pet-alpha')));
+
+  // Simulate 10 hours offline -> reloading restores energy, drops hunger to floor, decays preference.
+  clock += 10 * 3600 * 1000;
+  const reloaded = createCareStore('pet-alpha', {storage, now: () => clock});
+  assert.equal(reloaded.energy, 1);
+  assert.ok(reloaded.hunger >= 0.18 && reloaded.hunger < 0.35);
+  assert.ok(reloaded.preference('chase') < 0.08);
+
+  // Hungry pet in Playground begs, then feeding plays eat and satisfies hunger.
+  const scene = createPlayground({autonomous: true, random: () => 0.4, care: reloaded});
+  scene.resize(1000, 800, 1, 80, 700);
+  scene.selectMode('follow');
+  Object.assign(scene.world.toy, {x: 920, y: 650, vx: 0, vy: 0});
+  for (let i = 0; i < 20; i++) scene.advance(dt);
+  assert.equal(scene.decision.intent, 'beg');
+  assert.equal(scene.decision.reason, 'hungry');
+  assert.equal(scene.actor.mode, 'beg');
+
+  const beforeAffinity = reloaded.affinity;
+  assert.equal(scene.feed(0.5), true);
+  assert.ok(reloaded.hunger >= 0.65);
+  assert.ok(reloaded.affinity > beforeAffinity);
+  scene.advance(dt);
+  assert.equal(scene.actor.mode, 'eat');
 });

@@ -261,7 +261,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
   return {advance, finish};
 }
 
-export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35) {
+export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35, takeoffPhase = 0.46) {
   const elapsed = job.elapsed;
   const lead = ballTravel(Math.max(0, pounceImpact - elapsed));
   const aim = {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead};
@@ -269,7 +269,7 @@ export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35) {
   if (elapsed < pounceImpact) {
     actor.yaw = wrapAngle(actor.yaw + clamp(wrapAngle(angle - actor.yaw), -6 * dt, 6 * dt));
   }
-  if (elapsed < 0.46 * pounceDuration || elapsed > pounceImpact + 0.04) return;
+  if (elapsed < takeoffPhase * pounceDuration || elapsed > pounceImpact + 0.04) return;
   const gap = distance(actor, aim) - reach * scale;
   if (gap <= 0) return;
   const step = Math.min(gap, 1040 * dt * scale, gap * dt / Math.max(0.035, pounceImpact - elapsed));

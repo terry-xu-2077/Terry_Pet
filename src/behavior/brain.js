@@ -1,4 +1,5 @@
 import {clamp} from '../engine/math.js';
+import {scoreActivities} from './activities.js';
 import {readBall, scoreBall} from './ball.js';
 
 // One per pet. A scene supplies facts, owns its clock and executes the chosen intent.
@@ -6,6 +7,7 @@ export function createBrain(memory) {
   const scores = {};
   const state = {intent: 'idle', since: 0, scores, reason: 'idle', target: null, eta: null};
   let next = 0, noticed, wasIncoming = false, wasEngaged, wasWorking, wasTired, wasNearby;
+  let wasResting = false, wasInvited = false, wasSocialActive = false, wasExploring = false, wasHungry = false;
   let lastCue, reported = false;
 
   function feedback(result) {
@@ -28,10 +30,11 @@ export function createBrain(memory) {
 
   function decide(facts) {
     const {time, actor, toy, scale, traits, engaged, nearby, cue, working = false,
-      blocked = false, committed = false, cling = 0, nearOwner = false} = facts;
+      blocked = false, committed = false, cling = 0, nearOwner = false,
+      rest = null, social = null, explore = null, care = null} = facts;
     if (blocked) {
       noticed = undefined;
-      wasIncoming = wasEngaged = wasWorking = false;
+      wasIncoming = wasEngaged = wasWorking = wasResting = wasInvited = wasSocialActive = wasExploring = wasHungry = false;
       state.eta = null;
       next = 0;
       for (const name in scores) scores[name] = 0;
@@ -51,14 +54,27 @@ export function createBrain(memory) {
     if (fresh) lastCue = cue;
     state.eta = incoming ? ball.eta : null;
     if (state.intent === 'evade' && time - state.since < 0.52) return state;
+    const resting = Boolean(rest?.active);
+    const invited = Boolean(social?.invited);
+    const socialActive = Boolean(social?.active);
+    const exploring = Boolean(explore?.active);
+    const hungry = Boolean(care?.canBeg && (care.hunger ?? 1) < 0.36);
     const urgent = fresh || incoming !== wasIncoming || engaged !== wasEngaged ||
-      working !== wasWorking || actor.runTired !== wasTired || nearby !== wasNearby;
+      working !== wasWorking || actor.runTired !== wasTired || nearby !== wasNearby ||
+      resting !== wasResting || Boolean(rest?.enter) || Boolean(rest?.wake) ||
+      invited !== wasInvited || socialActive !== wasSocialActive || exploring !== wasExploring ||
+      hungry !== wasHungry;
     if (!urgent && time < next) return state;
     wasIncoming = incoming;
     wasNearby = nearby;
     wasEngaged = engaged;
     wasWorking = working;
     wasTired = actor.runTired;
+    wasResting = resting;
+    wasInvited = invited;
+    wasSocialActive = socialActive;
+    wasExploring = exploring;
+    wasHungry = hungry;
     next = time + (incoming ? 0.05 : 0.20);
 
     const moving = Boolean(ball);
@@ -69,7 +85,9 @@ export function createBrain(memory) {
     if (reacting) next = Math.min(next, time + delay);
     scores.idle = 0.25;
     const escape = scoreBall(scores, ball, facts, reacting);
-    scores.accompany = working ? 0.04 + 0.96 * cling ** 1.5 + (nearOwner ? 0.26 : 0) : 0;
+    const affinityBoost = care && Number.isFinite(care.affinity) ? 0.08 * clamp(care.affinity) : 0;
+    scores.accompany = working ? 0.04 + 0.96 * cling ** 1.5 + (nearOwner ? 0.26 : 0) + affinityBoost : 0;
+    scoreActivities(scores, facts);
 
     let best = 'idle';
     for (const name in scores) {
@@ -80,8 +98,11 @@ export function createBrain(memory) {
     const current = state.intent;
     if (!urgent && state.reason !== 'reacting' && scores[current] && best !== current && current !== 'idle' &&
         (time - state.since < 0.14 || scores[best] < scores[current] + 0.06)) return state;
-    return select(best, time, best === 'watch' && reacting ? 'reacting' : best,
-      best === 'evade' ? escape : null);
+    const reason = best === 'watch' && reacting ? 'reacting' :
+      best === 'rest' && (rest?.active || rest?.enter) ? 'sleep' :
+      best === 'social' && social?.invited ? 'greet' :
+      best === 'beg' ? 'hungry' : best;
+    return select(best, time, reason, best === 'evade' ? escape : null);
   }
   return {decide, state, feedback};
 }

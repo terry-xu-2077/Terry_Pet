@@ -1,5 +1,6 @@
 import {duckClips} from '../animals/duckling/clips.js';
 import {LANDING, TAKEOFF} from '../animals/duckling/locomotion.js';
+import {takeoff as frogTakeoff} from '../animals/frog/clips.js';
 import {clamp, smoothstep, wrapAngle} from '../engine/math.js';
 import {ballTravel} from '../toys/ball.js';
 import {createYarnPlay, moveYarnPounce, yarnPlayPose} from '../toys/yarn-play.js';
@@ -28,7 +29,8 @@ export function createBallPlay(random = Math.random) {
 
 export function moveAerial(animal, job, actor, toy, scale, dt, bounds) {
   if (animal.species !== '鸭') {
-    moveYarnPounce(job, actor, toy, scale, dt, bounds, animal.ballReach);
+    moveYarnPounce(job, actor, toy, scale, dt, bounds, animal.ballReach,
+      animal.species === '青蛙' ? frogTakeoff : 0.46);
     return;
   }
   const elapsed = job.elapsed;

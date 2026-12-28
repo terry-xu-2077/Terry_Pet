@@ -19,8 +19,9 @@ function menuScreenBounds(menu, origin, dpr) {
     right: Math.ceil(origin.x + rect.right * dpr), bottom: Math.ceil(origin.y + rect.bottom * dpr)};
 }
 
-export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, setBehavior, openZone}) {
+export function createPetMenu({configure, feed, scan, onUnmute, quit, getBehavior, setBehavior, openZone}) {
   const menu = document.getElementById('petMenu');
+  const feedBtn = document.getElementById('menuFeed');
   const mute = document.getElementById('menuMute');
   const stay = document.getElementById('menuStay');
   const follow = document.getElementById('menuFollow');
@@ -41,6 +42,7 @@ export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, set
     if (zoneBtn) zoneBtn.hidden = !openZone;
   }
 
+  if (feedBtn) feedBtn.onclick = () => { close(); feed?.(); };
   document.getElementById('menuSettings').onclick = () => { close(); configure(); };
   document.getElementById('menuQuit').onclick = () => { close(); quit(); };
   if (zoneBtn) zoneBtn.onclick = () => { close(); openZone?.(); };
