@@ -7,6 +7,7 @@ import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {clamp, follow, mix, smoothstep, TAU, wrapAngle} from '../engine/math.js';
 import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
+import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopBall} from './toy-render.js';
 import {inPetGrabArea, petGrabArea, userFacingYaw} from '../playground/pet-grab.js';
 import {createDesktopActions} from './actions.js';
@@ -305,13 +306,14 @@ export function createPet(host, slot) {
     const speed = Math.hypot(toy.vx, toy.vy);
     if (speed === 0) yarnThrown = false;
     if (world.dragId !== null || speed === 0) return;
+    const spec = getBallSpec(ballSpec.ballType);
     if (!yarnThrown) {
-      const roll = Math.min(1, 230 * scale / speed) * Math.exp(-0.55 * dt);
+      const roll = Math.min(1, 230 * (spec.inertia ?? 1) * scale / speed) * Math.exp(-0.55 * (spec.dragMul ?? 1) * dt);
       toy.vx *= roll;
       toy.vy *= roll;
     }
     const openEdges = desktopYarnOpenEdges(display, frame.displays, toy.x, toy.y);
-    updateBall(toy, {...world, scale, openEdges}, dt);
+    updateBall(toy, {...world, scale, openEdges, ballDragMul: spec.dragMul, ballBounce: spec.bounce}, dt);
     if (playZone) bounceBallInPlayZone(toy, playZone);
   }
 
@@ -352,7 +354,7 @@ export function createPet(host, slot) {
     } else if (world.dragId === 'yarn') {
       if (phase === 'release') moveHeldYarn(x, y, now);
       else toy.dragTrail = [];
-      throwBall(toy, now);
+      throwBall(toy, now, getBallSpec(ballSpec.ballType));
       world.dragId = null;
       yarnOffset = null;
       yarnThrown = toy.vx !== 0 || toy.vy !== 0;

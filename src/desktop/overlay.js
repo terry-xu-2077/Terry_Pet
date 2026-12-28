@@ -6,6 +6,7 @@ import {ballTypeKey, playZoneKey, readDesktopBall, readPetBehavior, readPlayZone
 import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
 import {desktopYarnBounds, desktopYarnOpenEdges} from './yarn-play.js';
 import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
+import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
 const MAX_PETS = 6;
@@ -39,6 +40,7 @@ let lastYarnSent = 0;
 let ballSpec = readDesktopBall();
 let propBoxState = readPropBoxState();
 let propBoxDrag = null;
+let foodDrag = null; // {pointerId, startX, startY, x, y, moved}
 let treat = null;
 let playZoneState = readPlayZoneState();
 let playZone = playZoneState?.polygon ?? null;
@@ -469,19 +471,34 @@ function propBoxPos() {
   return clampPropBoxPosition(propBoxState.x, propBoxState.y, display, display.scale);
 }
 
-function dropDesktopFood() {
-  const pos = propBoxPos();
+function dropDesktopFood(atPoint = null) {
+  const pos = atPoint ?? propBoxPos();
   if (!pos) return;
   const display = displayAt(pos.x, pos.y);
   const s = display.scale;
-  const dirX = pos.x > (display.workLeft + display.workRight) * 0.5 ? -1 : 1;
-  let fx = clamp(pos.x + dirX * 64 * s, display.workLeft + 44 * s, display.workRight - 44 * s);
-  let fy = clamp(pos.y + 8 * s, display.workTop + 44 * s, display.workBottom - 26 * s);
+  let fx, fy;
+  if (atPoint) {
+    fx = clamp(pos.x, display.workLeft + 36 * s, display.workRight - 36 * s);
+    fy = clamp(pos.y, display.workTop + 36 * s, display.workBottom - 26 * s);
+  } else {
+    const dirX = pos.x > (display.workLeft + display.workRight) * 0.5 ? -1 : 1;
+    fx = clamp(pos.x + dirX * 76 * s, display.workLeft + 44 * s, display.workRight - 44 * s);
+    fy = clamp(pos.y + 8 * s, display.workTop + 44 * s, display.workBottom - 26 * s);
+  }
   if (playZoneEnabled && playZone) {
     ({x: fx, y: fy} = clampToPlayZone(fx, fy, playZone, 24 * s));
   }
   treat = {x: fx, y: fy, remaining: 1};
   redraw = true;
+}
+
+function petAtFoodDrop(x, y) {
+  for (const pet of frontToBack()) {
+    const s = displayAt(pet.actor.x, pet.actor.y).scale;
+    const dx = x - pet.actor.x, dy = y - (pet.actor.y - 32 * s);
+    if (pet.contextAt(x, y) || Math.hypot(dx, dy) <= 68 * s) return pet;
+  }
+  return null;
 }
 
 const ballMenu = createBallMenu({
@@ -506,7 +523,12 @@ const ballMenu = createBallMenu({
 });
 
 const boxMenu = createBoxMenu({
-  dropFood: dropDesktopFood,
+  dropFood: () => dropDesktopFood(),
+  startFoodDrag: event => {
+    const {x, y} = physical(event);
+    foodDrag = {pointerId: event.pointerId, startX: x, startY: y, x, y, moved: false};
+    canvas.setPointerCapture(event.pointerId);
+  },
   getBall: () => ballSpec,
   spawnBall: next => takeBallFromBox(next, 0),
   spawnAllBalls: list => {
@@ -657,6 +679,24 @@ canvas.addEventListener('pointerdown', event => {
 
 function finishPointer(event, phase) {
   grabbers.get(event.pointerId)?.releaseGrab();
+  if (foodDrag && event.pointerId === foodDrag.pointerId) {
+    const drag = foodDrag;
+    foodDrag = null;
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    boxMenu.close();
+    if (phase === 'release') {
+      if (!drag.moved) {
+        dropDesktopFood();
+      } else {
+        const {x, y} = physical(event);
+        const targetPet = petAtFoodDrop(x, y);
+        if (targetPet) targetPet.feed(0.45);
+        else dropDesktopFood({x, y});
+      }
+    }
+    redraw = true;
+    return;
+  }
   if (propBoxDrag && event.pointerId === propBoxDrag.pointerId) {
     const drag = propBoxDrag;
     propBoxDrag = null;
@@ -691,7 +731,7 @@ function finishPointer(event, phase) {
     const ball = extraBalls.find(b => b.id === ballId);
     if (ball) {
       ball.dragOffset = null;
-      if (phase === 'release') throwBall(ball.toy, performance.now());
+      if (phase === 'release') throwBall(ball.toy, performance.now(), getBallSpec(ball.spec.ballType));
       else ball.toy.dragTrail = [];
     }
     return;
@@ -755,6 +795,15 @@ for (const type of ['pointercancel', 'lostpointercapture']) {
 canvas.addEventListener('pointermove', event => {
   if ((event.buttons & 1) === 0) grabbers.get(event.pointerId)?.releaseGrab();
   const {x, y} = physical(event);
+  if (foodDrag && event.pointerId === foodDrag.pointerId) {
+    if (!foodDrag.moved && Math.hypot(x - foodDrag.startX, y - foodDrag.startY) > 6 * dpr) {
+      foodDrag.moved = true;
+      boxMenu.close();
+    }
+    foodDrag.x = x;
+    foodDrag.y = y;
+    redraw = true;
+  }
   if (propBoxDrag && event.pointerId === propBoxDrag.pointerId) {
     if (!propBoxDrag.moved && Math.hypot(x - propBoxDrag.startX, y - propBoxDrag.startY) > 5 * dpr) {
       propBoxDrag.moved = true;
@@ -890,6 +939,13 @@ function render(now) {
       ctx => drawPropBox(ctx, x, y, k, {open, dropHighlight: yarnOverBox}),
       {revision: `${Math.round(x)},${Math.round(y)},${k},${open},${yarnOverBox}`});
   } else hide('propbox');
+  if (foodDrag?.moved) {
+    const k = displayAt(foodDrag.x, foodDrag.y).scale / dpr;
+    const x = (foodDrag.x - origin.x) / dpr, y = (foodDrag.y - origin.y) / dpr;
+    renderSprite('food-drag', {x: x - 26 * k, y: y - 18 * k, w: 52 * k, h: 36 * k}, layer + 20,
+      ctx => drawDesktopTreat(ctx, x, y, k, 1),
+      {revision: `${Math.round(x)},${Math.round(y)},${k}`});
+  } else hide('food-drag');
   if (treat && treat.remaining > 0) {
     const k = displayAt(treat.x, treat.y).scale / dpr;
     const x = (treat.x - origin.x) / dpr, y = (treat.y - origin.y) / dpr;
@@ -951,7 +1007,8 @@ async function tick(now) {
     const display = displayAt(ball.toy.x, ball.toy.y);
     const bounds = desktopYarnBounds(display);
     const openEdges = desktopYarnOpenEdges(display, frame.displays, ball.toy.x, ball.toy.y);
-    updateBall(ball.toy, {...bounds, scale: display.scale, openEdges, dragId: null, simTime: now / 1000}, dt);
+    const spec = getBallSpec(ball.spec.ballType);
+    updateBall(ball.toy, {...bounds, scale: display.scale, openEdges, dragId: null, simTime: now / 1000, ballDragMul: spec.dragMul, ballBounce: spec.bounce}, dt);
     if (playZoneEnabled && playZone) bounceBallInPlayZone(ball.toy, playZone);
     // Let pets playfully nudge extra balls when walking into them.
     for (const pet of ordered) {
@@ -990,7 +1047,7 @@ async function tick(now) {
     yarn: sendYarn ? {...yarnState, play: null} : null,
     yarnArea: primary && active && !primary.yarnIsCarried() ? primary.yarnHitArea() : null,
     menuBounds: activeMenuBounds,
-    dragging: grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || lasso.mode !== 'off',
+    dragging: grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || foodDrag !== null || lasso.mode !== 'off',
     sampleForeground: sampling
   });
   if (origin.x !== frame.overlay.left || origin.y !== frame.overlay.top) redraw = true;
@@ -1004,7 +1061,7 @@ async function tick(now) {
   }
   canvas.classList.toggle('configurable', Boolean(frame.configurable));
   canvas.classList.toggle('grabbable', Boolean(frame.grabbable || frame.over_yarn));
-  canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null);
+  canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || Boolean(foodDrag?.moved));
   if (frame.visible && (!frame.paused || redraw)) {
     render(now);
     redraw = false;

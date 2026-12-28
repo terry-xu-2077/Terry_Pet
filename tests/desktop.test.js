@@ -28,6 +28,7 @@ import {steer} from '../src/engine/motion.js';
 import {createPlayer, createPoseLayer} from '../src/engine/runtime.js';
 import {createPlayground} from '../src/playground/scene.js';
 import {createBall, dragBall, grabTime, throwBall, updateBall} from '../src/toys/ball.js';
+import {BALL_TYPES, getBallSpec} from '../src/lan/balls.js';
 
 test('Legacy pet sizes migrate to one global scale from the first enabled pet', () => {
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -1331,4 +1332,24 @@ test('Desktop pet remembers its last position, ball position, and resting behavi
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;
   }
+});
+
+test('Ball physics scale upward from yarn baseline with yarn having the highest friction and lowest inertia', () => {
+  const yarn = getBallSpec('yarn');
+  assert.equal(yarn.dragMul, 1);
+  assert.equal(yarn.inertia, 1);
+  for (const id of ['soccer', 'tennis', 'bouncy', 'baseball']) {
+    const spec = getBallSpec(id);
+    assert.ok(spec.dragMul < yarn.dragMul, `${id} dragMul should be lower than yarn`);
+    assert.ok(spec.inertia > yarn.inertia, `${id} inertia should be higher than yarn`);
+  }
+  // Same initial speed rolls farther for baseball than yarn.
+  const worldBase = {width: 4000, leftX: 0, topY: 0, bottomY: 1000, scale: 1, dragId: null, simTime: 0};
+  const bYarn = {...createBall(), x: 200, y: 500, vx: 400, vy: 0};
+  const bBase = {...createBall(), x: 200, y: 500, vx: 400, vy: 0};
+  for (let i = 0; i < 60; i++) {
+    updateBall(bYarn, {...worldBase, ballDragMul: yarn.dragMul, ballBounce: yarn.bounce}, 1 / 60);
+    updateBall(bBase, {...worldBase, ballDragMul: BALL_TYPES.baseball.dragMul, ballBounce: BALL_TYPES.baseball.bounce}, 1 / 60);
+  }
+  assert.ok(bBase.x > bYarn.x + 50 && bBase.vx > bYarn.vx);
 });

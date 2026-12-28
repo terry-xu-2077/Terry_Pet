@@ -27,17 +27,18 @@ export function updateBall(toy, world, dt) {
     const spd = hypot(toy.vx, toy.vy);
     const spinDir = abs(toy.vx) > 4 ? Math.sign(toy.vx) : (toy.vy >= 0 ? 1 : -1);
     toy.spin += spinDir * spd * dt / max(10, 22 * bScale);
-    const damp = Math.exp(-DRAG * dt);
+    const damp = Math.exp(-DRAG * (world.ballDragMul ?? 1) * dt);
     toy.vx *= damp; toy.vy *= damp;
     if (spd < 4) { toy.vx = 0; toy.vy = 0; }
     const m = min(width / 3, world.ballMargin ?? 96 * scale);
     const minY = topY;
     const open = world.openEdges;
+    const bounce = clamp(world.ballBounce ?? 0.78, 0.4, 0.94);
     let bounced = false;
-    if (!open?.left && toy.x < leftX + m)         { toy.x = leftX + m;         toy.vx = abs(toy.vx) * 0.78;  bounced = true; }
-    if (!open?.right && toy.x > leftX + width - m) { toy.x = leftX + width - m; toy.vx = -abs(toy.vx) * 0.78; bounced = true; }
-    if (!open?.top && toy.y < minY)      { toy.y = minY;      toy.vy = abs(toy.vy) * 0.78;  bounced = true; }
-    if (!open?.bottom && toy.y > bottomY)   { toy.y = bottomY;   toy.vy = -abs(toy.vy) * 0.78; bounced = true; }
+    if (!open?.left && toy.x < leftX + m)         { toy.x = leftX + m;         toy.vx = abs(toy.vx) * bounce;  bounced = true; }
+    if (!open?.right && toy.x > leftX + width - m) { toy.x = leftX + width - m; toy.vx = -abs(toy.vx) * bounce; bounced = true; }
+    if (!open?.top && toy.y < minY)      { toy.y = minY;      toy.vy = abs(toy.vy) * bounce;  bounced = true; }
+    if (!open?.bottom && toy.y > bottomY)   { toy.y = bottomY;   toy.vy = -abs(toy.vy) * bounce; bounced = true; }
     if (bounced && spd > 140) world.ripple = {x: toy.x, y: toy.y, t: simTime};
   }
 }
@@ -93,16 +94,17 @@ export function dragBall(toy, world, x, y, now) {
   while (toy.dragTrail.length > 8 && now - toy.dragTrail[0].t > 120) toy.dragTrail.shift();
 }
 
-export function throwBall(toy, now) {
+export function throwBall(toy, now, spec = null) {
   const trail = toy.dragTrail.filter(pt => now - pt.t <= 95);
   toy.vx = toy.vy = 0;
   if (trail.length >= 2) {
     const first = trail[0], last = trail[trail.length - 1];
     const dt = max(0.012, (last.t - first.t) / 1000);
-    let vx = (last.x - first.x) / dt;
-    let vy = (last.y - first.y) / dt;
+    const inertia = spec?.inertia ?? 1;
+    let vx = ((last.x - first.x) / dt) * inertia;
+    let vy = ((last.y - first.y) / dt) * inertia;
     const spd = hypot(vx, vy);
-    const maxThrow = 1280;
+    const maxThrow = 1280 * inertia;
     if (spd > maxThrow) { vx = vx / spd * maxThrow; vy = vy / spd * maxThrow; }
     toy.vx = spd > 35 ? vx : 0;
     toy.vy = spd > 35 ? vy : 0;

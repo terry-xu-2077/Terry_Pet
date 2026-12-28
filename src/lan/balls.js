@@ -2,56 +2,63 @@ import {TAU, clamp} from '../engine/math.js';
 import {drawTennisBall} from '../toys/tennis-draw.js';
 const {sin, cos} = Math;
 
+// Yarn ball has the highest friction (dragMul: 1.0) and baseline inertia (1.0);
+// all other balls scale upward with lower rolling drag and higher momentum.
 export const BALL_TYPES = {
+  yarn: {
+    id: 'yarn',
+    label: '毛线球',
+    desc: '猫咪超爱，阻力最大易停下',
+    interestMul: 1.48,
+    speedMul: 0.88,
+    bounce: 0.72,
+    dragMul: 1.0,
+    inertia: 1.0,
+    zigzag: 0
+  },
   soccer: {
     id: 'soccer',
     label: '足球',
-    desc: '经典均衡弹跳',
+    desc: '经典均衡滚远弹跳',
     interestMul: 1.0,
     speedMul: 1.0,
-    bounce: 1.0,
-    dragMul: 1.0,
+    bounce: 0.80,
+    dragMul: 0.78,
+    inertia: 1.12,
     zigzag: 0
   },
   tennis: {
     id: 'tennis',
     label: '网球',
-    desc: '弹性十足，更吸猫',
+    desc: '轻快高弹，更吸猫',
     interestMul: 1.22,
-    speedMul: 1.06,
-    bounce: 1.22,
-    dragMul: 0.96,
-    zigzag: 0
-  },
-  baseball: {
-    id: 'baseball',
-    label: '棒球',
-    desc: '直球高速滑行',
-    interestMul: 1.08,
-    speedMul: 1.28,
-    bounce: 0.95,
-    dragMul: 0.82,
-    zigzag: 0
-  },
-  yarn: {
-    id: 'yarn',
-    label: '毛线球',
-    desc: '猫咪超爱，容易扎堆',
-    interestMul: 1.48,
-    speedMul: 0.84,
-    bounce: 0.82,
-    dragMul: 1.18,
+    speedMul: 1.08,
+    bounce: 0.86,
+    dragMul: 0.72,
+    inertia: 1.16,
     zigzag: 0
   },
   bouncy: {
     id: 'bouncy',
     label: '彩色弹球',
-    desc: '超强弹跳与随机变向',
+    desc: '低阻超强弹跳与随机变向',
     interestMul: 1.30,
-    speedMul: 1.15,
-    bounce: 1.45,
-    dragMul: 0.88,
+    speedMul: 1.16,
+    bounce: 0.92,
+    dragMul: 0.62,
+    inertia: 1.22,
     zigzag: 0.36
+  },
+  baseball: {
+    id: 'baseball',
+    label: '棒球',
+    desc: '大惯性低阻力，直球滑行最远',
+    interestMul: 1.08,
+    speedMul: 1.28,
+    bounce: 0.76,
+    dragMul: 0.54,
+    inertia: 1.32,
+    zigzag: 0
   }
 };
 

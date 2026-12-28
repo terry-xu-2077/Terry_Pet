@@ -155,7 +155,7 @@ export function createBallMenu({getBall, setBall, removeBall}) {
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'menu-quit';
-    removeBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>移除玩具球';
+    removeBtn.innerHTML = `<svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6h11"/><path d="M8 6V4.4h4V6"/><path d="M6.2 6l.7 9.6a1 1 0 0 0 1 .9h4.2a1 1 0 0 0 1-.9L13.8 6"/></svg>移除玩具球`;
     removeBtn.onclick = () => {
       close();
       removeBall();
@@ -182,7 +182,7 @@ export function createBallMenu({getBall, setBall, removeBall}) {
   };
 }
 
-export function createBoxMenu({dropFood, spawnBall, spawnAllBalls, getBall, hideBox}) {
+export function createBoxMenu({dropFood, startFoodDrag, spawnBall, spawnAllBalls, getBall, hideBox}) {
   const menu = document.getElementById('boxMenu');
   if (!menu) {
     return {open() {}, close() {}, get visible() { return false; }, screenBounds() { return null; }};
@@ -194,7 +194,13 @@ export function createBoxMenu({dropFood, spawnBall, spawnAllBalls, getBall, hide
   foodBtn.type = 'button';
   foodBtn.className = 'prop-food-btn';
   foodBtn.innerHTML = `<svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11.5h13l-1.4 4.5H4.9z"/><path d="M6.5 9.5c.4-1.6 1.8-2.5 3.5-2.5s3.1.9 3.5 2.5"/></svg>投放美食`;
+  foodBtn.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || !startFoodDrag) return;
+    event.preventDefault();
+    startFoodDrag(event);
+  });
   foodBtn.onclick = () => {
+    if (startFoodDrag) return;
     close();
     dropFood?.();
   };
@@ -210,7 +216,7 @@ export function createBoxMenu({dropFood, spawnBall, spawnAllBalls, getBall, hide
   const allBtn = document.createElement('button');
   allBtn.type = 'button';
   allBtn.className = 'prop-all-btn';
-  allBtn.textContent = '全部取出';
+  allBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="13.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="13.5" r="2.5"/><circle cx="13.5" cy="13.5" r="2.5"/></svg>全部取出`;
   allBtn.onclick = () => {
     close();
     spawnAllBalls?.(DESKTOP_BALL_OPTIONS.map((o, i) => ({ballType: o.id, colorIdx: i % 5, visible: true})));
@@ -239,7 +245,7 @@ export function createBoxMenu({dropFood, spawnBall, spawnAllBalls, getBall, hide
   const hideBtn = document.createElement('button');
   hideBtn.type = 'button';
   hideBtn.className = 'menu-quit';
-  hideBtn.innerHTML = '<span class="menu-icon" aria-hidden="true">✕</span>隐藏箱子';
+  hideBtn.innerHTML = `<svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10s2.8-4.5 7-4.5S17 10 17 10s-2.8 4.5-7 4.5S3 10 3 10z"/><path d="M4 16 16 4"/></svg>隐藏箱子`;
   hideBtn.onclick = () => {
     close();
     hideBox?.();
