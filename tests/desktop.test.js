@@ -7,6 +7,7 @@ import {createDesktopRoutine} from '../src/desktop/routine.js';
 import {readDesktopBall, readPetBehavior, readPetSessionState, readPlayZone, readPlayZoneState, readRoster, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from '../src/desktop/profile.js';
 import {bounceBallInPlayZone, buildControlPoints, buildPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, playZoneCenter, pointInPolygon, removeControlPoint, zoneFromControls} from '../src/desktop/play-zone.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, hitsPropBox, readPropBoxState, writePropBoxState} from '../src/desktop/prop-box.js';
+import {pickDesktopBall} from '../src/desktop/ball-target.js';
 import {createPet} from '../src/desktop/pet-instance.js';
 import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnOpenEdges, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from '../src/desktop/yarn-play.js';
 import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/yarn-interest.js';
@@ -1352,4 +1353,70 @@ test('Ball physics scale upward from yarn baseline with yarn having the highest 
     updateBall(bBase, {...worldBase, ballDragMul: BALL_TYPES.baseball.dragMul, ballBounce: BALL_TYPES.baseball.bounce}, 1 / 60);
   }
   assert.ok(bBase.x > bYarn.x + 50 && bBase.vx > bYarn.vx);
+});
+
+test('Multi-ball target locking prioritizes fresh throws, yarn affinity, lock stickiness, and multi-pet spread', () => {
+  const actor = {x: 400, y: 400, yaw: 0};
+  const traits = {playful: 0.7, agility: 0.5};
+  // Equidistant stationary yarn vs soccer -> yarn wins via higher interestMul.
+  const yarn = {id: 'primary', x: 520, y: 400, vx: 0, vy: 0, ballType: 'yarn', freshCue: false};
+  const soccer = {id: 1, x: 280, y: 400, vx: 0, vy: 0, ballType: 'soccer', freshCue: false};
+  const first = pickDesktopBall(actor, [yarn, soccer], {scale: 1, time: 1, traits});
+  assert.equal(first.ball.id, 'primary');
+
+  // Lock stickiness keeps primary even if soccer is slightly closer during min lock window.
+  const sticky = pickDesktopBall(actor, [yarn, {...soccer, x: 310}], {
+    scale: 1, time: 1.5, currentId: first.ball.id, lockedUntil: first.lockedUntil, traits
+  });
+  assert.equal(sticky.ball.id, 'primary');
+
+  // Freshly thrown soccer ball overrides the lock immediately.
+  const thrown = pickDesktopBall(actor, [yarn, {...soccer, vx: 220, freshCue: true}], {
+    scale: 1, time: 1.6, currentId: first.ball.id, lockedUntil: first.lockedUntil, traits
+  });
+  assert.equal(thrown.ball.id, 1);
+
+  // Multi-pet spread: when a peer is already right next to the yarn ball, pet picks the open tennis ball.
+  const tennis = {id: 2, x: 290, y: 400, vx: 0, vy: 0, ballType: 'tennis', freshCue: false};
+  const peerAtYarn = [{x: 515, y: 400, airborne: false}];
+  const spread = pickDesktopBall(actor, [yarn, tennis], {scale: 1, time: 5, peers: peerAtYarn, traits});
+  assert.equal(spread.ball.id, 2);
+
+  // Desktop pet locks onto an extra ball when primary is removed, chases it, and produces a strike impulse.
+  const bag = new Map();
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: k => bag.get(k) ?? null,
+      setItem: (k, v) => bag.set(k, String(v)),
+      removeItem: k => bag.delete(k)
+    }
+  });
+  try {
+    writeDesktopBall({ballType: 'yarn', colorIdx: 0, visible: false});
+    const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const pet = createPet(host, 0);
+    const frame = {
+      ready:true, visible:true, paused:false, displays:[display], cursor_x:200, cursor_y:200,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[],
+      extra_balls: []
+    };
+    pet.init(frame);
+    frame.extra_balls = [{
+      id: 7, x: pet.actor.x + 85, y: pet.actor.y, vx: 40, vy: 0,
+      ballType: 'bouncy', colorIdx: 0, held: false, hidden: false, freshCue: true, cueId: 'extra-1'
+    }];
+    let hit = null;
+    for (let i = 0; i < 180 && !hit; i++) {
+      pet.update(frame, 1 / 60, false);
+      hit = pet.consumeExtraBallHit();
+    }
+    assert.equal(pet.lockedBallId, 7);
+    assert.ok(hit && hit.id === 7 && Math.hypot(hit.vx, hit.vy) > 100);
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
 });

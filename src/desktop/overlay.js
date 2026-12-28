@@ -31,8 +31,9 @@ let menuSlot = null;
 let yarnState = null;
 let yarnPointer = null;
 let yarnOverBox = false;
-let extraBalls = []; // [{id, toy, spec, dragOffset}]
+let extraBalls = []; // [{id, toy, spec, dragOffset, cueId, cueUntil}]
 let extraBallSeq = 1;
+let extraCueSeq = 1;
 let extraBallPointer = null; // {pointerId, ballId}
 let ballMenuTargetId = null; // null = primary ball, number = extraBall.id
 let screenPointer = null;
@@ -446,7 +447,10 @@ function spawnExtraBall(spec, fromPoint, spreadIndex = 0) {
     vy: (-45 - spreadIndex * 18 - Math.random() * 55) * s,
     spin: 0
   });
-  extraBalls.push({id: extraBallSeq++, toy, spec: {...spec, visible: true}, dragOffset: null});
+  extraBalls.push({
+    id: extraBallSeq++, toy, spec: {...spec, visible: true}, dragOffset: null,
+    cueId: `extra-${extraCueSeq++}`, cueUntil: performance.now() + 2000
+  });
   redraw = true;
 }
 
@@ -607,7 +611,14 @@ function syncRoster() {
 function frameFor(pet) {
   const peers = [];
   for (const [slot, point] of points) if (slot !== pet.slot && pets.has(slot)) peers.push({slot, ...point});
-  return {...frame, peers, yarn_motion: pet.primary ? null : yarnState, treat};
+  const nowMs = performance.now();
+  const extra_balls = extraBalls.map(b => ({
+    id: b.id, x: b.toy.x, y: b.toy.y, vx: b.toy.vx, vy: b.toy.vy,
+    ballType: b.spec.ballType, colorIdx: b.spec.colorIdx,
+    held: extraBallPointer?.ballId === b.id, hidden: false,
+    freshCue: nowMs < (b.cueUntil ?? 0), cueId: b.cueId
+  }));
+  return {...frame, peers, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
 }
 
 const boundsFor = display => ({
@@ -753,8 +764,15 @@ function finishPointer(event, phase) {
     const ball = extraBalls.find(b => b.id === ballId);
     if (ball) {
       ball.dragOffset = null;
-      if (phase === 'release') throwBall(ball.toy, performance.now(), getBallSpec(ball.spec.ballType));
-      else ball.toy.dragTrail = [];
+      if (phase === 'release') {
+        throwBall(ball.toy, performance.now(), getBallSpec(ball.spec.ballType));
+        if (Math.hypot(ball.toy.vx, ball.toy.vy) > 40) {
+          ball.cueId = `extra-${extraCueSeq++}`;
+          ball.cueUntil = performance.now() + 2000;
+        }
+      } else {
+        ball.toy.dragTrail = [];
+      }
     }
     return;
   }
@@ -1020,6 +1038,27 @@ async function tick(now) {
       }
     }
     if (pet.eatingTreat) eaters++;
+    const extraHit = pet.consumeExtraBallHit?.();
+    if (extraHit) {
+      const target = extraBalls.find(b => b.id === extraHit.id);
+      if (target && extraBallPointer?.ballId !== target.id) {
+        const spec = getBallSpec(target.spec.ballType);
+        let vx = extraHit.vx, vy = extraHit.vy;
+        if (spec.zigzag > 0) {
+          const ang = (Math.random() - 0.5) * spec.zigzag;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          [vx, vy] = [vx * ca - vy * sa, vx * sa + vy * ca];
+        }
+        target.toy.vx = vx;
+        target.toy.vy = vy;
+        target.cueId = `extra-${extraCueSeq++}`;
+        target.cueUntil = now + 1800;
+        if (target.spec.ballType === 'bouncy') {
+          target.spec = {...target.spec, colorIdx: ((target.spec.colorIdx ?? 0) + 1) % 5};
+        }
+        redraw = true;
+      }
+    }
     const point = pet.petPoint();
     if (point) points.set(pet.slot, point);
     else points.delete(pet.slot);
