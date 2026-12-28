@@ -1,4 +1,4 @@
-import {drawYarnBall} from '../lan/balls.js';
+import {drawArenaBall, drawYarnBall} from '../lan/balls.js';
 import {clamp, mix} from '../engine/math.js';
 import {screenToyCracks} from './screen-toy.js';
 
@@ -103,7 +103,13 @@ export function drawScreenToy(ctx, x, y, visual, texture, dpr) {
   ctx.restore();
 }
 
-export function drawDesktopYarn(ctx, x, y, scale, spin, held) {
+export function drawDesktopBall(ctx, x, y, scale, spin, ball) {
+  const ballType = ball?.ballType ?? 'yarn';
+  if (ballType === 'yarn') drawYarnBall(ctx, x, y, scale, spin, false);
+  else drawArenaBall(ctx, x, y, scale, spin, ballType, ball?.colorIdx ?? 0);
+}
+
+export function drawDesktopYarn(ctx, x, y, scale, spin, held, ball) {
   ctx.save();
   ctx.translate(x, y + 14 * scale);
   ctx.scale(17 * scale, 6 * scale);
@@ -113,5 +119,5 @@ export function drawDesktopYarn(ctx, x, y, scale, spin, held) {
   ctx.fillStyle = shadow;
   ctx.fillRect(-1, -1, 2, 2);
   ctx.restore();
-  drawYarnBall(ctx, x, y - (held ? 4 * scale : 0), 0.72 * scale, spin, false);
+  drawDesktopBall(ctx, x, y - (held ? 4 * scale : 0), 0.72 * scale, spin, ball);
 }

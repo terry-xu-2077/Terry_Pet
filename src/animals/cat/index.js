@@ -5,7 +5,7 @@ import {fur} from './material.js';
 import {buildCatSurface} from './geometry.js';
 import {CLIPS} from './clips.js';
 import {Pose} from './pose.js';
-import {british, silver, ragdoll, ginger, tuxedo, golden, lihua} from './coats.js';
+import {british, silver, ragdoll, ginger, tuxedo, golden, lihua, whiteCat} from './coats.js';
 import {coatPalette} from '../coat-colors.js';
 import {blend32} from '../../engine/render/color.js';
 import {smoothstep} from '../../engine/math.js';
@@ -41,5 +41,6 @@ export const cats = [
   cat('ragdoll', '布偶猫', ragdoll),
   cat('tuxedo', '奶牛猫', tuxedo),
   cat('golden', '金黄虎斑', golden),
-  cat('lihua', '狸花猫', lihua)
+  cat('lihua', '狸花猫', lihua),
+  cat('whiteCat', '白色异瞳猫', whiteCat)
 ];

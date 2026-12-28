@@ -1,5 +1,6 @@
 import {createPlayer} from '../../engine/runtime.js';
-import {clamp, follow, mix, smoothstep, wrapAngle} from '../../engine/math.js';
+import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamics.js';
+import {DEG, bump, clamp, follow, mix, smoothstep, TAU, wrapAngle} from '../../engine/math.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {hitBall, strikePhase} from '../../toys/ball.js';
 import {takeoff, landing} from './clips.js';
@@ -7,8 +8,16 @@ import {aimTongue, ballReach} from './tongue.js';
 
 export function createFrogBehavior(animal, world, random = Math.random) {
   let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null, contact = null;
+  const blink = createOrganicBlink(random);
+  const landSpring = createSpring();
+  const recoilSpring = createSpring();
+  let blinkValue = 0, bankRoll = 0, turnLead = 0;
+  let throatPhase = 0, flutterTimer = 0, nextFlutter = 1.8 + random() * 2.8;
+  let headCock = 0, headCockTarget = 0, nextHeadCock = 2.6 + random() * 4.0;
+  let kickPhase = 0;
   const player = createPlayer(animal, {
-    onEnd() {
+    onEnd(name) {
+      if (name === 'jump' || name === 'roll') landSpring.vel -= 4.2;
       if (actor.mode !== 'tennis') actor.mode = 'follow';
       actor.restTime = 0;
     }
@@ -16,8 +25,57 @@ export function createFrogBehavior(animal, world, random = Math.random) {
   const actor = Object.assign(player.state, {
     x:0, y:0, yaw:0, turnRate:0, speed:0, mode:'follow', following:false, restTime:0,
     ballInterest:0.72, autoPlay:false, returning:false, runTired:false, runFatigue:0,
-    grabbed:false, lift:0, liftTarget:0, liftVel:0
+    grabbed:false, lift:0, liftTarget:0, liftVel:0,
+    swingX:0, swingZ:0, swingVx:0, swingVz:0, prevVx:0, prevVz:0, travelVx:0, travelVz:0
   });
+
+  function updatePendulum(dt) {
+    const ax = clamp((actor.travelVx - actor.prevVx) / Math.max(0.016, dt), -2400, 2400);
+    const az = clamp((actor.travelVz - actor.prevVz) / Math.max(0.016, dt), -2400, 2400);
+    actor.prevVx = actor.travelVx;
+    actor.prevVz = actor.travelVz;
+    if (actor.grabbed || actor.lift > 0.5) {
+      actor.swingVx += (-ax * 0.018 - actor.travelVx * 0.06 - actor.swingX * 52 - actor.swingVx * 6.2) * dt;
+      actor.swingVz += (-az * 0.018 - actor.travelVz * 0.06 - actor.swingZ * 52 - actor.swingVz * 6.2) * dt;
+      actor.swingX = clamp(actor.swingX + actor.swingVx * dt, -1.2, 1.2);
+      actor.swingZ = clamp(actor.swingZ + actor.swingVz * dt, -1.2, 1.2);
+      const energy = clamp(Math.hypot(actor.travelVx, actor.travelVz) / 380, 0, 1);
+      kickPhase += dt * (11 + 12 * energy);
+    } else {
+      const dec = follow(12, dt);
+      actor.swingX = mix(actor.swingX, 0, dec);
+      actor.swingZ = mix(actor.swingZ, 0, dec);
+      actor.swingVx *= 0.8;
+      actor.swingVz *= 0.8;
+    }
+  }
+
+  function stepMicroLife(dt, yawErr = 0) {
+    stepSpring(landSpring, 0, 195, 10.2, dt, 0.9);
+    stepSpring(recoilSpring, 0, 180, 11.5, dt, 0.7);
+    bankRoll = mix(bankRoll, clamp(actor.turnRate / 8.6, -1, 1), follow(10, dt));
+    const wantLead = clamp(yawErr * 0.42 + actor.turnRate * 0.032, -0.44, 0.44) *
+      smoothstep(0.16, 1.35, Math.abs(actor.turnRate) + Math.abs(yawErr) * 1.5);
+    turnLead = mix(turnLead, wantLead, follow(12, dt));
+    const calm = actor.clip === 'idle' || actor.clip === 'sit';
+    blinkValue = actor.clip === 'sleep' ? 0 : blink.advance(dt, calm);
+    throatPhase += dt * (calm ? 2.4 : 4.2);
+    if (calm && actor.lift <= 0) {
+      flutterTimer += dt;
+      if (flutterTimer >= nextFlutter + 0.65) {
+        flutterTimer = 0;
+        nextFlutter = 1.9 + random() * 3.4;
+      }
+      nextHeadCock -= dt;
+      if (nextHeadCock <= 0) {
+        nextHeadCock = 2.6 + random() * 4.2;
+        headCockTarget = random() < 0.48 ? 0 : (random() < 0.5 ? 1 : -1) * (0.06 + random() * 0.09);
+      }
+    } else {
+      headCockTarget = 0;
+    }
+    headCock = mix(headCock, headCockTarget, follow(6, dt));
+  }
 
   function selectMode(mode) {
     if (actor.grabbed) return;
@@ -49,7 +107,11 @@ export function createFrogBehavior(animal, world, random = Math.random) {
     selectMode('follow');
     actor.grabbed = true;
     actor.liftVel = 0;
+    actor.turnRate = 0;
+    actor.travelVx = actor.travelVz = 0;
     drag(x, y);
+    actor._gx = actor.x;
+    actor._gy = actor.y;
   }
 
   function drop() {
@@ -62,17 +124,48 @@ export function createFrogBehavior(animal, world, random = Math.random) {
     const {bounds, toy, simTime, scale, speedFactor, directMove} = world;
     const personality = world.petPersonality ?? traits;
     const previous = actor.clipTime;
+    const prevX = actor.x, prevY = actor.y, prevYaw = actor.yaw;
     player.advance(dt);
     if (actor.grabbed) {
       actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
+      const invScale = 1 / Math.max(0.35, scale);
+      actor.travelVx = ((actor.x - (actor._gx ?? actor.x)) * invScale) / Math.max(0.008, dt);
+      actor.travelVz = ((actor.y - (actor._gy ?? actor.y)) * invScale) / Math.max(0.008, dt);
+      actor._gx = actor.x;
+      actor._gy = actor.y;
+      const dragSpeed = Math.hypot(actor.travelVx, actor.travelVz);
+      if (dragSpeed > 35) {
+        const err = wrapAngle(Math.atan2(actor.travelVx, actor.travelVz) - actor.yaw);
+        const gain = clamp(dragSpeed / 260, 0.35, 1.8);
+        const targetRate = clamp(err * (6.5 + 5 * gain), -640 * DEG, 640 * DEG);
+        actor.turnRate = mix(actor.turnRate, targetRate, follow(9, dt));
+      } else {
+        actor.turnRate *= Math.exp(-6.5 * dt);
+      }
+      actor.yaw = wrapAngle(actor.yaw + actor.turnRate * dt);
+      updatePendulum(dt);
+      stepMicroLife(dt);
       return;
     }
+    actor._gx = actor.x;
+    actor._gy = actor.y;
     if (actor.lift > 0) {
       actor.liftVel -= 490 * dt;
       actor.lift = Math.max(0, actor.lift + actor.liftVel * dt);
+      actor.turnRate *= Math.exp(-6.5 * dt);
+      actor.yaw = wrapAngle(actor.yaw + actor.turnRate * dt);
+      if (actor.lift === 0) landSpring.vel -= 5.4;
+      updatePendulum(dt);
+      stepMicroLife(dt);
       return;
     }
-    if (actor.mode !== 'follow' && actor.mode !== 'tennis') return;
+    if (actor.mode !== 'follow' && actor.mode !== 'tennis') {
+      actor.turnRate = 0;
+      actor.travelVx = actor.travelVz = 0;
+      updatePendulum(dt);
+      stepMicroLife(dt);
+      return;
+    }
     advanceRunFatigue(actor, dt, actor.clip === 'run' && actor.speed > 95 * scale, personality.endurance);
     if (!world.managedBallInterest && world.dragId === null) {
       const decay = personality.ballDecay ?? 0.085;
@@ -86,9 +179,23 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       const progress = clamp((t - takeoff) / (landing - takeoff));
       const step = (progress - leap.progress) * leap.length;
       leap.progress = progress;
+      // Allow subtle aiming during the pre-takeoff squat so jumps feel intentional.
+      if (t < takeoff && leap.target) {
+        const aim = wrapAngle(Math.atan2(leap.target.x - actor.x, leap.target.y - actor.y) - actor.yaw);
+        actor.yaw = wrapAngle(actor.yaw + clamp(aim, -dt * 6.5, dt * 6.5));
+      }
       Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * step, actor.y + Math.cos(actor.yaw) * step));
-      if (t < 0.98) return;
-      leap = null;
+      actor.turnRate = wrapAngle(actor.yaw - prevYaw) / Math.max(dt, 0.008);
+      const invScale = 1 / Math.max(0.35, scale);
+      actor.travelVx = ((actor.x - prevX) * invScale) / Math.max(0.008, dt);
+      actor.travelVz = ((actor.y - prevY) * invScale) / Math.max(0.008, dt);
+      updatePendulum(dt);
+      if (t >= 0.98) {
+        landSpring.vel -= leap.big ? 5.6 : 3.6;
+        leap = null;
+      }
+      stepMicroLife(dt);
+      if (leap) return;
     }
     actor.speed = 0;
     const playing = actor.mode === 'tennis' || actor.autoPlay;
@@ -101,11 +208,17 @@ export function createFrogBehavior(animal, world, random = Math.random) {
 
     if (actor.clip === 'tap') {
       const impact = animal.clips.tap.duration * strikePhase;
-      if (!contact && actor.clipTime >= impact) contact = {x:toy.x, y:toy.y};
+      if (!contact && actor.clipTime >= impact) {
+        contact = {x:toy.x, y:toy.y};
+        recoilSpring.vel -= 3.2;
+      }
       if (playing && world.dragId === null && previous < impact && actor.clipTime >= impact &&
           (shot ? shot.ready : dist < (ballReach + 12) * scale)) {
         hitBall(toy, world, actor, shot?.power ?? (0.7 + 0.22 * random()), random, shot?.aim);
       }
+      actor.turnRate = 0;
+      updatePendulum(dt);
+      stepMicroLife(dt, turn);
       return;
     }
 
@@ -114,35 +227,49 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       actor.yaw = wrapAngle(actor.yaw + clamp(turn, -dt * 8.6, dt * 8.6));
       actor.restTime = 0;
     }
+    actor.turnRate = wrapAngle(actor.yaw - prevYaw) / Math.max(dt, 0.008);
     if (playing && world.dragId === null && simTime - lastHit > 0.68 &&
         (shot ? shot.ready : dist < (ballReach + 8) * scale) && (Math.abs(turn) < 0.47 || dist < 9 * scale)) {
       lastHit = simTime;
       contact = null;
       player.play('tap', 0.07);
+      updatePendulum(dt);
+      stepMicroLife(dt, turn);
       return;
     }
-    if (actor.following && Math.abs(turn) < 0.16) {
-      const remaining = (dist - stop) / scale;
-      if (remaining <= 44 || world.pursuit === 0 || actor.runTired) {
+    const remaining = (dist - stop) / scale;
+    const eager = (world.pursuit ?? 0) > 0.65;
+    const crawlMode = remaining <= (eager ? 34 : 44) || world.pursuit === 0 || actor.runTired;
+    // Allow crawling while curving into turns instead of spinning in place first.
+    if (actor.following && Math.abs(turn) < (crawlMode ? 1.15 : 0.42)) {
+      if (crawlMode) {
         const {duration, stride} = animal.clips.walk;
-        const step = Math.min(remaining, stride * speedFactor * dt / duration);
+        const turnSlow = Math.max(0.38, Math.cos(turn));
+        const step = Math.min(remaining, stride * speedFactor * turnSlow * dt / duration);
         const before = actor.clip === 'walk' ? previous : 0;
         player.play('walk', 0.1);
         actor.clipTime = before + step * duration / stride;
         actor.speed = step * scale / Math.max(dt, 1e-6);
         Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * step * scale,
           actor.y + Math.cos(actor.yaw) * step * scale));
+        const invScale = 1 / Math.max(0.35, scale);
+        actor.travelVx = ((actor.x - prevX) * invScale) / Math.max(0.008, dt);
+        actor.travelVz = ((actor.y - prevY) * invScale) / Math.max(0.008, dt);
+        updatePendulum(dt);
+        stepMicroLife(dt, turn);
         return;
       }
-      const run = remaining > 86;
+      const run = remaining > (eager ? 66 : 86);
       const clip = run ? 'run' : 'jog';
       const duration = animal.clips[clip].duration;
       const stride = run ? 114 * (world.pursuit ?? 1) : 35;
       const length = Math.min(dist - stop, stride * scale * speedFactor);
-      leap = {duration, length, progress:0, elapsed:0};
+      leap = {duration, length, progress:0, elapsed:0, big:run, target};
       actor.speed = length / duration;
       player.play(clip, 0.06);
       actor.clipTime = 0;
+      updatePendulum(dt);
+      stepMicroLife(dt, turn);
       return;
     }
     if (!actor.following && !playing) {
@@ -156,25 +283,67 @@ export function createFrogBehavior(animal, world, random = Math.random) {
         } else {
           selectMode(random() < personality.talkative ? 'croak' : 'tilt');
         }
+        updatePendulum(dt);
+        stepMicroLife(dt, turn);
         return;
       }
     }
     player.play(actor.restTime > 2.5 ? 'sit' : 'idle', 0.16);
+    actor.travelVx = actor.travelVz = 0;
+    updatePendulum(dt);
+    stepMicroLife(dt, turn);
   }
 
   function evaluate() {
     const p = player.current();
     p.root.yaw = actor.yaw;
     if (actor.clip === 'tap' && actor.mode !== 'tap') aimTongue(p, actor, contact ?? world.toy, world.scale);
+    // Secondary dynamics: landing squash/rebound, turn lead/bank, tongue recoil, irregular throat flutter & blinks.
+    if (actor.clip !== 'sleep' && actor.lift <= 0.01) {
+      if (Math.abs(landSpring.value) > 0.005) {
+        p.body.y += landSpring.value * 4.8;
+        p.head.y += landSpring.value * 2.8;
+        p.head.pitch -= landSpring.value * 0.14;
+      }
+      if (Math.abs(recoilSpring.value) > 0.005) {
+        p.body.z += recoilSpring.value * 2.4;
+        p.head.pitch -= recoilSpring.value * 0.12;
+      }
+      if (actor.clip === 'idle' || actor.clip === 'sit' || actor.clip === 'walk') {
+        p.body.roll += bankRoll * 0.12;
+        p.head.yaw += turnLead * 0.55;
+        p.head.roll += turnLead * 0.18 + headCock;
+      }
+      // Natural irregular frog throat-sac breathing + micro-flutter bursts.
+      const breath = 0.055 * (1 - Math.cos(throatPhase));
+      let flutter = 0;
+      if ((actor.clip === 'idle' || actor.clip === 'sit') && flutterTimer >= nextFlutter) {
+        const u = clamp((flutterTimer - nextFlutter) / 0.65);
+        flutter = 0.16 * bump(u, 0.5, 0.5) * (0.5 + 0.5 * Math.sin(u * TAU * 5.5));
+      }
+      p.face.puff = Math.max(p.face.puff, breath + flutter);
+      if (blinkValue > 0.01) p.face.blink = Math.max(p.face.blink, blinkValue);
+    }
     if (actor.lift > 0) {
       p.root.y += actor.lift;
       const air = smoothstep(0, 16, actor.lift);
-      const kick = Math.sin(world.simTime * 13);
+      const cy = Math.cos(actor.yaw), sy = Math.sin(actor.yaw);
+      const swFwd = actor.swingX * sy + actor.swingZ * cy;
+      const swSide = actor.swingX * cy - actor.swingZ * sy;
+      const kick = Math.sin(kickPhase);
+      p.body.roll += (0.06 * kick + swSide * 0.24) * air;
+      p.body.pitch += swFwd * 0.16 * air;
+      p.head.roll += swSide * 0.14 * air;
       p.leftFoot.y -= (8 + 3 * kick) * air;
       p.rightFoot.y -= (8 - 3 * kick) * air;
+      p.leftFoot.x += swSide * 9 * air;
+      p.rightFoot.x += swSide * 9 * air;
+      p.leftFoot.z += swFwd * 8 * air;
+      p.rightFoot.z += swFwd * 8 * air;
       p.leftHand.y -= (4 - 2 * kick) * air;
       p.rightHand.y -= (4 + 2 * kick) * air;
-      p.body.roll += 0.06 * kick * air;
+      p.leftHand.x += swSide * 7 * air;
+      p.rightHand.x += swSide * 7 * air;
     }
     return p;
   }

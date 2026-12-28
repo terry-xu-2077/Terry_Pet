@@ -11,10 +11,13 @@ const SOFTEN_R_MODEL = 1.75;
 const gpuPools = new WeakMap();
 
 export const CAT_COAT_IDS = {
-  siamese: 0, british: 1, ragdoll: 2, silver: 3, ginger: 4, tuxedo: 5, golden: 6, lihua: 7
+  siamese: 0, british: 1, ragdoll: 2, silver: 3, ginger: 4, tuxedo: 5, golden: 6, lihua: 7, whiteCat: 8
 };
 export const DUCK_PLUMAGE_IDS = {
   duckling: 0, whiteDuck: 1, mallard: 2
+};
+export const FROG_COAT_IDS = {
+  frog: 0, naiwaFrog: 1, orangeFrog: 2
 };
 
 // --- Pass 1: Instanced analytic ellipsoid rasterizer (hardware depth test) ---
@@ -199,7 +202,7 @@ vec3 velvet(vec3 col, float shade, float rim) {
 bool samePlushGroup(int a, int b) {
   if (a == b) return true;
   if (a >= 128 || b >= 128) return false;
-  if (uKind == 2) return a <= 3 && b <= 3;
+  if (uKind == 2) return (a <= 3 && b <= 3) || ((a == 7 || a == 8) && b == 10) || (a == 10 && (b == 7 || b == 8));
   if (uKind == 1) return false; // duck: only same part
   // Cat:
   if (a >= 16 && b >= 16) return true;
@@ -210,7 +213,7 @@ bool samePlushGroup(int a, int b) {
 
 bool castsCrease(int id) {
   if (id >= 128) return true;
-  if (uKind == 2) return id == 7 || id == 8;
+  if (uKind == 2) return id == 7 || id == 8 || id == 10;
   if (uKind == 1) return id == 2 || id == 5 || id == 3; // duck: HEAD, WING, BILL
   return id != 1 && id != 3 && id != 4; // cat: not TRUNK, EAR_L, EAR_R
 }
@@ -221,7 +224,10 @@ float creaseWeight(int id, int nb, float dz) {
     float str = id >= 144 ? 0.18 : (id >= 128 && nb >= 128) ? 0.4 : 0.83;
     return str * smoothstep(0.5, 3.2, dz);
   }
-  if (uKind == 2) return 0.74 * smoothstep(3.0, 9.0, dz);
+  if (uKind == 2) {
+    if (((id == 7 || id == 8) && nb == 10) || (id == 10 && (nb == 7 || nb == 8))) return 0.0;
+    return 0.74 * smoothstep(3.0, 9.0, dz);
+  }
   if (uKind == 1) return rampf(dz, 2.0, 6.0);
   // Cat:
   if (id == 3 || id == 4 || nb == 3 || nb == 4) return 0.0;
@@ -315,6 +321,7 @@ vec3 catCoatHead(int v, float x, float y, float z) {
     vec3 base = mix(tawny, oat, max(chin, smoothstep(-6.0, -14.0, y)));
     return mix(base, umber, max(brow, stripe));
   }
+  if (v == 8) return uCoat[0];
   // 0 = siamese
   vec3 col = COL_FUR;
   if (z > 0.6) {
@@ -369,6 +376,7 @@ vec3 catCoatBody(int v, float u, float h, float x) {
     vec3 base = mix(tawny, oat, smoothstep(-6.0, -14.0, h));
     return mix(base, umber, max(ridge, ribStripes(u, h, x, 3.8)));
   }
+  if (v == 8) return uCoat[0];
   float saddle = smoothstep(-4.0, 13.5, h) * smoothstep(1.12, 0.28, u) * smoothstep(-0.22, 0.22, u);
   return mix(COL_FUR, COL_SADDLE, saddle * 0.42);
 }
@@ -393,6 +401,7 @@ vec3 catCoatLeg(int v, float h, float sitS, int legIdx) {
     float bands = fadef(1.2 - min(abs(h - 8.0), abs(h - 14.0)));
     return mix(tawny, umber, max(bands, 0.44 * smoothstep(5.0, 0.0, h)));
   }
+  if (v == 8) return uCoat[0];
   float sockCore = legIdx < 2 ? mix(4.6, 5.0, sitS) : mix(4.8, 3.2, sitS);
   float sockFade = legIdx < 2 ? mix(10.8, 10.6, sitS) : mix(11.2, 7.6, sitS);
   float fMid = smoothstep(sockFade, sockCore, h);
@@ -422,7 +431,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
     float ez = dot(d, uEarNose[ei]);
     vec3 col = mix(COL_TAIL_ROOT, COL_POINT, smoothstep(-1.2, 5.2, ey));
     if (v == 2) col = uCoat[4];
-    else if (v == 5 || v == 6) col = uCoat[0];
+    else if (v == 5 || v == 6 || v == 8) col = uCoat[0];
     else if (v != 0) col = uCoat[1];
     if (ez > 0.20 && ey > 0.6 && ey < 13.0) {
       float vv = (12.6 - ey) / 11.2;
@@ -434,7 +443,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
           float innerWarm = smoothstep(0.4, 2.3, dEdge) * smoothstep(0.15, 0.85, vv);
           vec3 inCol = mix(COL_EARIN, COL_EARIN_WARM, innerWarm * 0.58);
           if (v == 1) inCol = vec3(196.0, 147.0, 150.0) / 255.0;
-          else if (v == 2) inCol = vec3(248.0, 186.0, 196.0) / 255.0;
+          else if (v == 2 || v == 8) inCol = vec3(248.0, 186.0, 196.0) / 255.0;
           else if (v == 3 || v == 4) inCol = vec3(234.0, 163.0, 150.0) / 255.0;
           else if (v == 5) inCol = vec3(180.0, 130.0, 132.0) / 255.0;
           else if (v == 6) inCol = vec3(230.0, 137.0, 100.0) / 255.0;
@@ -465,8 +474,11 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
       float ey0 = 1.25 + uEyeParam1.y;
       float u = (tx - eye.x) * eye.z + (tz - eye.y) * eye.w;
       float ev = ty - ey0;
-      bool hasIris = (v == 2 || v == 5);
-      vec3 irisCol = (v == 2) ? vec3(124.0, 184.0, 228.0) / 255.0 : vec3(188.0, 168.0, 123.0) / 255.0;
+      bool hasIris = (v == 2 || v == 5 || v == 8);
+      bool closedUsesIris = (v == 2 || v == 5);
+      vec3 irisCol = (v == 8) ? (eyeSide > 0.0 ? uCoat[1] : uCoat[2])
+        : ((v == 2) ? vec3(124.0, 184.0, 228.0) / 255.0 : vec3(188.0, 168.0, 123.0) / 255.0);
+      float irisR = (v == 8) ? 1.48 : 1.36;
       if (abs(u) < 4.6 && abs(ev) < 4.6) {
         float openV = uEyeParam1.z, happyV = uEyeParam1.w, dizzyV = uEyeParam2.x;
         float rEye = 2.58, invREye = 1.0 / rEye, aaN = aa * invREye;
@@ -476,7 +488,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
             float dd = sqrt(d2);
             float wave = cos(atan(ev, u) * eyeSide - dd * 2.8 + uEyeParam2.w);
             float fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, dd);
-            col = mix(col, hasIris ? irisCol : COL_EYE, fE);
+            col = mix(col, closedUsesIris ? irisCol : COL_EYE, fE);
           }
         } else if (openV < 0.30 || happyV > 0.72) {
           float dirSign = happyV > 0.45 ? 1.0 : -1.0;
@@ -486,14 +498,14 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
             float arcY = dirSign * (0.80 - 1.42 * un * un);
             float dArc = length(vec2(max(0.0, abs(u) - spanW), ev - arcY));
             float fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
-            col = mix(col, hasIris ? irisCol : COL_EYE, fE);
+            col = mix(col, closedUsesIris ? irisCol : COL_EYE, fE);
           }
         } else {
           float openK = clamp(openV, 0.35, 1.08);
           float nu = u * invREye, nv = ev / (rEye * openK);
           float rNorm2 = nu * nu + nv * nv;
           float rNorm = sqrt(rNorm2);
-          if (hasIris) col = mix(col, irisCol, smoothstep(1.36 + aaN, 1.36 - aaN, rNorm));
+          if (hasIris) col = mix(col, irisCol, smoothstep(irisR + aaN, irisR - aaN, rNorm));
           if (rNorm < 1.0 + aaN * 1.3) {
             float fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
             float nzEye = sqrt(max(0.0, 1.0 - min(1.0, rNorm2)));
@@ -527,7 +539,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
           col = mix(col, COL_EYE, smoothstep(0.58 + aa, 0.58 - aa, dMouth));
         }
         float dNose = length(vec2(tx * uFaceGeom2.w, (ty + 1.55) / 0.85));
-        vec3 noseCol = (v == 5) ? vec3(199.0, 111.0, 113.0) / 255.0 : COL_EYE;
+        vec3 noseCol = (v == 8) ? vec3(235.0, 146.0, 152.0) / 255.0 : ((v == 5) ? vec3(199.0, 111.0, 113.0) / 255.0 : COL_EYE);
         col = mix(col, noseCol, smoothstep(1.0 + aa * 0.7, 1.0 - aa * 0.7, dNose));
       }
     }
@@ -561,18 +573,26 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
 // onto the back or onto the hands passing in front of the mouth.
 vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
   vec3 ink = vec3(33.0, 24.0, 19.0) / 255.0;
+  vec3 eyeWhite = vec3(252.0, 250.0, 244.0) / 255.0;
+  vec3 amberIris = vec3(236.0, 192.0, 92.0) / 255.0;
+  bool naiwa = (uVariant == 1);
+  bool orange = (uVariant == 2);
   if (id == 4) return ink;
   if (id == 9) return velvet(vec3(249.0,111.0,135.0)/255.0, shade, rim);
   vec3 col = uCoat[0];
   if (id == 6) col = uCoat[1];
-  if (id == 5) col = mix(uCoat[1], uCoat[0], 0.15);
+  if (id == 5) col = naiwa ? mix(uCoat[3], eyeWhite, 0.35) : (orange ? mix(amberIris, uCoat[1], 0.22) : mix(eyeWhite, uCoat[1], 0.18));
+  if (id == 10) col = naiwa ? uCoat[2] : uCoat[0];
   if (id == 1) {
     vec3 body = q - uBodyFramePos;
-    float h = dot(body, uBodyFrameUp), across = abs(dot(body, uBodyFrameSide));
-    float band = dot(body, uBodyFrameNose) + 0.009 * across * across;
-    float width = 3.0 * smoothstep(-2.0, 13.0, h);
-    float dist = min(abs(band - 2.0), min(abs(band + 8.0), abs(band + 18.0)));
-    col = mix(col, uCoat[3], (1.0 - smoothstep(-0.38, 1.25, dist - width)) * smoothstep(0.0, 1.0, width));
+    float h = dot(body, uBodyFrameUp);
+    if (!naiwa) {
+      float across = abs(dot(body, uBodyFrameSide));
+      float band = dot(body, uBodyFrameNose) + 0.009 * across * across;
+      float width = 3.0 * smoothstep(-2.0, 13.0, h);
+      float dist = min(abs(band - 2.0), min(abs(band + 8.0), abs(band + 18.0)));
+      col = mix(col, uCoat[3], (1.0 - smoothstep(-0.38, 1.25, dist - width)) * smoothstep(0.0, 1.0, width));
+    }
     vec3 d = q - uHeadPos;
     float front = smoothstep(-4.0, 4.0, dot(d,uFaceNose)) *
       (1.0 - smoothstep(10.0, 23.0, abs(dot(d,uFaceSide)))) * (1.0 - smoothstep(-13.0, -4.0, dot(d,uFaceUp)));
@@ -584,13 +604,17 @@ vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
     float smile = uEyeParam2.w;
     float line = v - uEyeParam2.z - uEyeParam2.x * u*u;
     float edge = u - 16.7 - 0.12 * min(0.0, line);
-    float tip = min(u - 2.35, abs(u - 6.1) - 1.5);
-    float taper = smoothstep(u < 3.8 ? 9.5 : 12.5, 16.6, v);
-    col = mix(col, uCoat[3], (1.0 - smoothstep(-0.55, 0.8, tip + 1.5 * (1.0 - taper))) * taper * smoothstep(-8.0, 4.0, w));
+    if (!naiwa) {
+      float tip = min(u - 2.35, abs(u - 6.1) - 1.5);
+      float taper = smoothstep(u < 3.8 ? 9.5 : 12.5, 16.6, v);
+      col = mix(col, uCoat[3], (1.0 - smoothstep(-0.55, 0.8, tip + 1.5 * (1.0 - taper))) * taper * smoothstep(-8.0, 4.0, w));
+    }
     if (w <= 1.0) return velvet(col, shade, rim);
     col = mix(col, uCoat[1], (1.0 - smoothstep(-6.0, 6.0, edge)) * (1.0 - smoothstep(-2.8, 2.8, line)));
-    vec2 cheek = (vec2(u,v) - vec2(20.3, 5.65)) / vec2(5.3, 3.35);
-    col = mix(col, uCoat[2], 0.84 * (1.0 - smoothstep(0.14, 1.15, dot(cheek, cheek))));
+    if (!naiwa) {
+      vec2 cheek = (vec2(u,v) - vec2(20.3, 5.65)) / vec2(5.3, 3.35);
+      col = mix(col, uCoat[2], 0.84 * (1.0 - smoothstep(0.14, 1.15, dot(cheek, cheek))));
+    }
     float gap = uEyeParam2.y * 3.0 * (1.0 - smoothstep(0.0, smile - 3.3, u));
     float dist = abs(line) - gap;
     col = mix(col, ink, (1.0 - smoothstep(0.27, 1.18, dist)) * (1.0 - smoothstep(smile - 1.4, smile, u)));

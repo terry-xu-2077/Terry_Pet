@@ -61,10 +61,10 @@ function crown(s, head, [gold, lining], species) {
   }
 }
 
-function headphones(s, head, [shell, cushion, star], width = 20.7) {
+function headphones(s, head, [shell, cushion, star], width = 20.7, arch = width > 24 ? 14 : 22) {
   for (let i = 0; i <= 32; i++) {
     const t = Math.PI * i / 32;
-    addBall(s, head.at((width + 2) * Math.cos(t), 1 + (width > 24 ? 14 : 22) * Math.sin(t), -1), 2.5, shell);
+    addBall(s, head.at((width + 2) * Math.cos(t), 1 + arch * Math.sin(t), -1), 2.5, shell);
   }
   for (const d of [-1, 1]) {
     const ear = head.offset(d * width, 0.4, 1.5, d * 1.19);
@@ -83,7 +83,12 @@ export function buildHead(s, rig, choice, colors, pet) {
   const mount = rig.hat;
   const head = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
   if (choice === 'crown') return crown(s, frame(rig.joints.head, rig.axes.head), colors, pet.species);
-  if (choice === 'headphones') return headphones(s, head, colors, mount?.width);
+  if (choice === 'headphones') {
+    if (pet.species === '青蛙') {
+      return headphones(s, frame(rig.joints.head, rig.axes.head).offset(0, -1, -1), colors, 25.5, 20.5);
+    }
+    return headphones(s, head, colors, mount?.width);
+  }
   const hat = mount ? head.offset(0, mount.brimRise, mount.brimForward, 0, mount.brimPitch) : head;
   if (choice === 'cap') cap(s, hat, colors);
   if (choice === 'straw') straw(s, hat, colors, mount?.strawRoll);

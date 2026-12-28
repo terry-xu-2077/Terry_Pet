@@ -147,3 +147,12 @@ export const lihua = ([tawny, umber, oat]) => ({
   },
   tail: u => blend32(tawny, umber, Math.max(smoothstep(-0.1, 0.6, Math.cos(TAU * u * 5)), fade((u - 0.86) * 30)))
 });
+
+export const whiteCat = ([fur, irisL, irisR]) => ({
+  bodyWidth: 1.05, cheeks: 1.04, earHeight: 0.96, tailWidth: 1.24,
+  ear: fur, inner: ragEarPink, irisL, irisR, nose: rgb(235, 146, 152),
+  head: () => fur,
+  body: () => fur,
+  leg: () => fur,
+  tail: () => fur
+});

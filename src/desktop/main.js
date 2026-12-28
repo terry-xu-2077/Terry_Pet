@@ -34,6 +34,8 @@ const petMenu = createPetMenu({
   quit: () => invoke('quit_desktop').catch(console.error),
   configure: () => invoke('open_settings').catch(console.error),
   scan: enabled => pet.screenToy.setEnabled(enabled),
+  getBehavior: () => pet.getBehaviorMode(),
+  setBehavior: next => pet.setBehaviorMode(next),
   onUnmute: pet.playVoice
 });
 function view() {

@@ -2,8 +2,9 @@ import {animals} from '../animals/catalog.js';
 import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {createPlayground} from '../playground/scene.js';
-import {carriedBallScale, yarnCarryWeight, yarnInMouth, yarnPlayPose} from '../toys/yarn-play.js';
+import {carriedBallScale, createYarnPoseLayer, yarnCarryWeight, yarnInMouth} from '../toys/yarn-play.js';
 import {aimTongue} from '../animals/frog/tongue.js';
+import {createPoseLayer} from '../engine/runtime.js';
 import {drawArenaBall, getBallSpec, pickRandomBall} from './balls.js';
 import {TAU, clamp, follow, mix, wrapAngle} from '../engine/math.js';
 import {
@@ -1391,6 +1392,18 @@ function drawPeerAnimal(ctx, peer, x, y, scale, rp, nowMs, budget) {
   );
 }
 
+function samplePeerPose(peer, clip, dt, scale, play, toy) {
+  peer.clipPose ??= createPoseLayer();
+  peer.yarnPose ??= createYarnPoseLayer();
+  const base = peer.animal.pose.rest();
+  base.root.yaw = peer.yaw;
+  const pose = peer.clipPose.apply(peer.animal, base, dt, clip,
+    () => aimTongue(peer.animal.sample(clip, peer.progress || 0, peer.yaw), peer, play?.contact ?? toy, scale));
+  if (peer.lift > 0.5 && 'lift' in pose) pose.lift = peer.lift;
+  return peer.yarnPose(peer.animal, pose, dt, peer, scale, play?.slot === peer.uuid ? play : null,
+    play?.struck === peer.uuid ? play.strike_elapsed : null, play?.contact ?? toy);
+}
+
 function renderAll(nowSec, dt, sunspot) {
   const {screenW, screenH, dpr, scale} = viewport;
   const frameMs = nowSec * 1000;
@@ -1496,7 +1509,7 @@ function renderAll(nowSec, dt, sunspot) {
       const hy = catHouse ? catHouse.y + 46 * catHouse.scale : peer.y;
       if (!isPointInView(hx, hy, 140 * scale, 160 * scale)) continue;
       const clipName = peer.animal.clips[peer.clip] ? peer.clip : 'sit';
-      const rp = peer.animal.sample(clipName, peer.progress, peer.yaw);
+      const rp = samplePeerPose(peer, clipName, dt, scale, null, toy);
       drawInCave(() => {
         drawPeerAnimal(ctx, peer, hx, hy, scale, rp, frameMs, peerRasterBudget);
       });
@@ -1564,12 +1577,8 @@ function renderAll(nowSec, dt, sunspot) {
         const clipName = peer.renderClip && peer.animal.clips[peer.renderClip]
           ? peer.renderClip
           : (peer.animal.clips[peer.clip] ? peer.clip : 'idle');
-        let rp = peer.animal.sample(clipName, peer.progress || 0, peer.yaw);
-        if (peer.lift > 0.5 && 'lift' in rp) rp.lift = peer.lift;
         const play = scene.play;
-        rp = yarnPlayPose(peer.animal, rp, play?.slot === peer.uuid ? play : null,
-          play?.struck === peer.uuid ? play.strike_elapsed : null);
-        aimTongue(rp, peer, play?.contact ?? toy, scale);
+        const rp = samplePeerPose(peer, clipName, dt, scale, play, toy);
         const drawPet = () => drawPeerAnimal(ctx, peer, peer.x, peer.y, scale, rp, frameMs, peerRasterBudget);
         if (carried !== null && play?.slot === peer.uuid) drawCarriedBall(peer.animal, rp, peer, drawPet);
         else drawPet();

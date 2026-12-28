@@ -1,7 +1,7 @@
 import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
-import {createPetMenu} from './menu.js';
-import {readRoster, rosterKey} from './profile.js';
+import {createPetMenu, createBallMenu} from './menu.js';
+import {ballTypeKey, readDesktopBall, readPetBehavior, readRoster, rosterKey, writeDesktopBall, writePetBehavior} from './profile.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
 const MAX_PETS = 6;
@@ -26,6 +26,7 @@ let menuSlot = null;
 let yarnState = null;
 let yarnPointer = null;
 let lastYarnSent = 0;
+let ballSpec = readDesktopBall();
 
 const host = {
   invoke,
@@ -77,7 +78,21 @@ const menu = createPetMenu({
     menu.close();
     for (const pet of pets.values()) pet.screenToy.setEnabled(enabled, pet.slot === menuSlot);
   },
+  getBehavior: () => readPetBehavior(),
+  setBehavior: next => {
+    const mode = writePetBehavior(next);
+    for (const pet of pets.values()) pet.setBehaviorMode(mode);
+  },
   onUnmute: () => pets.get(menuSlot ?? 0)?.playVoice()
+});
+
+const ballMenu = createBallMenu({
+  getBall: () => ballSpec,
+  setBall: next => {
+    ballSpec = writeDesktopBall(next);
+    for (const pet of pets.values()) pet.setBallSpec?.(ballSpec);
+    redraw = true;
+  }
 });
 
 function displayAt(x, y) {
@@ -163,16 +178,22 @@ canvas.addEventListener('pointerup', event => {
   if (event.button === 2) {
     if (!frame?.visible || grabbers.size) return;
     const {x, y} = physical(event);
+    const boundsFor = display => ({
+      left: Math.max(0, (display.workLeft - origin.x) / dpr),
+      top: Math.max(0, (display.workTop - origin.y) / dpr),
+      right: Math.min(canvas.clientWidth, (display.workRight - origin.x) / dpr),
+      bottom: Math.min(canvas.clientHeight, (display.workBottom - origin.y) / dpr)
+    });
     for (const pet of frontToBack()) {
       if (!pet.contextAt(x, y)) continue;
-      const display = displayAt(x, y);
+      ballMenu.close();
       menuSlot = pet.slot;
-      menu.open(event.clientX, event.clientY, {
-        left: Math.max(0, (display.workLeft - origin.x) / dpr),
-        top: Math.max(0, (display.workTop - origin.y) / dpr),
-        right: Math.min(canvas.clientWidth, (display.workRight - origin.x) / dpr),
-        bottom: Math.min(canvas.clientHeight, (display.workBottom - origin.y) / dpr)
-      });
+      menu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
+      return;
+    }
+    if (hitsYarn(x, y)) {
+      menu.close();
+      ballMenu.open(event.clientX, event.clientY, boundsFor(displayAt(x, y)));
       return;
     }
     return;
@@ -189,6 +210,7 @@ canvas.addEventListener('pointermove', event => {
 window.addEventListener('storage', event => {
   if (!frame?.ready) return;
   if (event.key === rosterKey) syncRoster();
+  if (event.key === ballTypeKey) ballSpec = readDesktopBall();
   for (const pet of pets.values()) pet.onStorage(event);
   redraw = true;
 });
@@ -267,8 +289,8 @@ function render(now) {
     const x = (yarnState.x - origin.x) / dpr, y = (yarnState.y - origin.y) / dpr;
     const held = yarnPointer !== null;
     renderSprite('yarn', {x: x - 30 * k, y: y - 30 * k, w: 60 * k, h: 60 * k}, layer++,
-      ctx => drawDesktopYarn(ctx, x, y, k, yarnState.spin, held),
-      {revision: `${x},${y},${k},${yarnState.spin},${held}`});
+      ctx => drawDesktopYarn(ctx, x, y, k, yarnState.spin, held, ballSpec),
+      {revision: `${x},${y},${k},${yarnState.spin},${held},${ballSpec.ballType},${ballSpec.colorIdx}`});
   } else hide('yarn');
   for (const pet of ordered) {
     if (!pet.canRender()) {
@@ -301,11 +323,13 @@ async function tick(now) {
   const primary = pets.get(0);
   const sendYarn = primary && frame.visible && now - lastYarnSent > 200;
   if (sendYarn) lastYarnSent = now;
+  const activeMenuBounds = menu.visible ? menu.screenBounds(origin, dpr)
+    : ballMenu.visible ? ballMenu.screenBounds(origin, dpr) : null;
   frame = await invoke('overlay_frame', {
     pets: ordered.map(pet => ({...pet.areas(), point: points.get(pet.slot) ?? null})),
     yarn: sendYarn ? {...yarnState, play: null} : null,
     yarnArea: primary && active && !primary.yarnIsCarried() ? primary.yarnHitArea() : null,
-    menuBounds: menu.visible ? menu.screenBounds(origin, dpr) : null,
+    menuBounds: activeMenuBounds,
     dragging: grabbers.size > 0 || yarnPointer !== null,
     sampleForeground: sampling
   });
@@ -313,6 +337,7 @@ async function tick(now) {
   origin = {x: frame.overlay.left, y: frame.overlay.top};
   if (sampling) for (const pet of ordered) pet.receiveForeground(frame);
   if (menu.visible && (!frame.visible || frame.dismiss_menu)) menu.close();
+  if (ballMenu.visible && (!frame.visible || frame.dismiss_menu)) ballMenu.close();
   canvas.classList.toggle('configurable', Boolean(frame.configurable));
   canvas.classList.toggle('grabbable', Boolean(frame.grabbable || frame.over_yarn));
   canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null);

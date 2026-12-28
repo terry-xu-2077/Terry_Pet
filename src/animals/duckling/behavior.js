@@ -1,8 +1,9 @@
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
-import {createPlayer} from '../../engine/runtime.js';
+import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamics.js';
+import {createPlayer, createPoseLayer} from '../../engine/runtime.js';
 import {steer} from '../../engine/motion.js';
-import {DEG, clamp, follow, frac, mix, smoothstep, wrapAngle, bump, win} from '../../engine/math.js';
+import {DEG, TAU, clamp, follow, frac, mix, smoothstep, wrapAngle, bump, win} from '../../engine/math.js';
 import {advanceFlight, travelTarget} from './flight.js';
 import {wings} from './pose.js';
 import {hitBall} from '../../toys/ball.js';
@@ -15,9 +16,18 @@ const dash = {...motion, near: 10, far: 74};
 const gaits = ['walk', 'jog', 'run'];
 
 export function createDuckBehavior(animal, world, random = Math.random) {
+  const gazePose = createPoseLayer();
+  const blink = createOrganicBlink(random);
+  const wingSpring = createSpring();
+  const tailSpring = createSpring();
+  const tailPitchSpring = createSpring();
+  const landSpring = createSpring();
   let flyOnNextChance = true;
   let phase = 0, gait = 0, lastHit = -1, nextFlight = 0, gaze = 0;
   let flightRunUp = 0;
+  let prevSpeed = 0, brakeTilt = 0, bankRoll = 0, turnLead = 0, blinkValue = 0;
+  let tailShakeTimer = 0, nextTailShake = 2.8 + random() * 4.5;
+  let headCock = 0, headCockTarget = 0, nextHeadCock = 2.2 + random() * 3.5;
   const strides = gaits.map(name => animal.clips[name]);
   const player = createPlayer(animal, {
     sampleLive(name) {
@@ -27,6 +37,10 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       }
     },
     onEnd(name) {
+      if (name === 'fly' || name === 'jump') {
+        landSpring.vel -= 4.2;
+        wingSpring.vel += 2.6;
+      }
       if (name === 'fly') {
         gait = 0;
         actor.speed = 0;
@@ -228,6 +242,8 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       actor.flapSpeed = mix(actor.flapSpeed, 28, follow(10, dt));
       actor.flapPhase += dt * actor.flapSpeed;
       if (actor.lift === 0) {
+        landSpring.vel -= 4.8;
+        wingSpring.vel += 3.0;
         actor.liftVel = 0; actor.throwVx = 0; actor.throwVz = 0; actor.restTime = 0;
       }
       updatePendulum(dt);
@@ -290,6 +306,38 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     actor.travelVx = ((actor.x - x) * invScale) / Math.max(0.008, dt);
     actor.travelVz = ((actor.y - y) * invScale) / Math.max(0.008, dt);
     updatePendulum(dt);
+    // Secondary dynamics: turn banking, brake dip, wing/tail springs, organic blinks & idle tail-feather shake.
+    const decel = Math.max(0, (prevSpeed - actor.speed) / Math.max(dt, 0.001));
+    const accel = (actor.speed - prevSpeed) / Math.max(dt, 0.008);
+    prevSpeed = actor.speed;
+    brakeTilt = mix(brakeTilt, clamp(decel / (1400 * scale), 0, 1), follow(12, dt));
+    bankRoll = mix(bankRoll, clamp(actor.turnRate / motion.maxTurn, -1, 1), follow(10, dt));
+    const yawErr = active ? wrapAngle(heading - actor.yaw) : 0;
+    const wantLead = clamp(yawErr * 0.42 + actor.turnRate * 0.035, -0.45, 0.45) *
+      smoothstep(0.18, 1.4, Math.abs(actor.turnRate) + Math.abs(yawErr) * 1.6);
+    turnLead = mix(turnLead, wantLead, follow(13, dt));
+    const accelNorm = clamp(accel / (1200 * Math.max(0.4, scale)), -1, 1);
+    stepSpring(wingSpring, brakeTilt * 0.42 + Math.max(0, accelNorm) * 0.24, 150, 10.5, dt, 0.75);
+    stepSpring(tailSpring, -actor.turnRate * 0.09 + bankRoll * 0.18, 130, 8.5, dt, 0.65);
+    stepSpring(tailPitchSpring, brakeTilt * 0.26 - accelNorm * 0.18, 145, 9.5, dt, 0.55);
+    stepSpring(landSpring, 0, 190, 11.5, dt, 0.85);
+    const calm = actor.clip === 'idle' || actor.clip === 'sit';
+    blinkValue = actor.clip === 'sleep' ? 0 : blink.advance(dt, calm);
+    if (calm && actor.speed < 5 * scale && actor.lift <= 0) {
+      tailShakeTimer += dt;
+      if (tailShakeTimer >= nextTailShake + 0.36) {
+        tailShakeTimer = 0;
+        nextTailShake = 3.5 + random() * 5.5;
+      }
+      nextHeadCock -= dt;
+      if (nextHeadCock <= 0) {
+        nextHeadCock = 2.4 + random() * 3.8;
+        headCockTarget = random() < 0.45 ? 0 : (random() < 0.5 ? 1 : -1) * (0.08 + random() * 0.11);
+      }
+    } else {
+      headCockTarget = 0;
+    }
+    headCock = mix(headCock, headCockTarget, follow(6, dt));
     if (!active) return;
     const error = wrapAngle(heading - actor.yaw);
     gaze = mix(gaze, clamp(error, -0.56, 0.56), follow(9, dt));
@@ -377,10 +425,46 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     }
   }
 
-  function evaluate() {
-    const pose = player.current();
+  function evaluate(dt = 0) {
+    let pose = player.current();
     pose.root.yaw = wrapAngle(pose.root.yaw + actor.yaw);
-    if (actor.clip === 'idle' || gaits.includes(actor.clip)) pose.head.yaw += gaze;
+    const canLook = actor.clip === 'idle' || gaits.includes(actor.clip);
+    pose = gazePose.apply(animal, pose, dt, canLook ? 'gaze' : null, base => {
+      base.head.yaw += gaze;
+      return base;
+    });
+    // Secondary dynamics: turn lead, body banking, brake dip, landing squash & wing/tail spring follow-through.
+    if (actor.clip !== 'sleep' && actor.lift <= 0.01) {
+      const loco = canLook ? 1 : 0;
+      if (loco) {
+        pose.body.roll += bankRoll * 0.14;
+        pose.head.yaw += turnLead * 0.45;
+        pose.head.roll += turnLead * 0.16 + headCock;
+        pose.body.pitch += brakeTilt * 0.14;
+        pose.body.y -= brakeTilt * 1.8;
+        pose.head.pitch -= brakeTilt * 0.08;
+      }
+      if (Math.abs(landSpring.value) > 0.005) {
+        pose.body.y += landSpring.value * 5.2;
+        pose.head.y += landSpring.value * 2.8;
+        pose.head.pitch -= landSpring.value * 0.14;
+      }
+      if (actor.clip !== 'fly' && actor.clip !== 'flap') {
+        const wFlare = wingSpring.value;
+        pose.leftWing.roll += wFlare * 0.55;
+        pose.rightWing.roll -= wFlare * 0.55;
+      }
+      pose.tail.yaw += tailSpring.value * 0.55;
+      pose.tail.pitch += tailPitchSpring.value * 0.45;
+      // Quick signature duck tail-feather shake during calm idle/sit.
+      if ((actor.clip === 'idle' || actor.clip === 'sit') && tailShakeTimer >= nextTailShake) {
+        const u = clamp((tailShakeTimer - nextTailShake) / 0.36);
+        const env = bump(u, 0.45, 0.45);
+        pose.tail.yaw += Math.sin(u * TAU * 4.5) * 0.52 * env;
+        pose.body.roll += Math.sin(u * TAU * 4.5) * 0.045 * env;
+      }
+      if (blinkValue > 0.01) pose.face.blink = Math.max(pose.face.blink, blinkValue);
+    }
     // Airborne tuck & speed-reactive wing flutter while grabbed (duck feet stay tucked, never droop like cat legs).
     if (actor.lift > 0.01) {
       const air = smoothstep(0, 16, actor.lift);

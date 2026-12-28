@@ -196,10 +196,12 @@ function prepare(rig, aa, coat, palette, tailCols) {
             const nu = u * invREye, nv = v * invRyEye;
             const rNorm2 = nu * nu + nv * nv;
             const rNorm = sqrt(rNorm2);
-            // A narrow iris keeps the pupil readable on nearly black fur.
-            if (coat?.iris) {
-              const iris = smoothstep(1.36 + aaN, 1.36 - aaN, rNorm);
-              col = blend32(col, coat.iris, iris);
+            // A narrow iris keeps the pupil readable on nearly black fur, or highlights odd eyes.
+            const iris = eyeSide > 0 ? (coat?.irisL ?? coat?.iris) : (coat?.irisR ?? coat?.iris);
+            if (iris) {
+              const irisRadius = coat?.irisL != null ? 1.48 : 1.36;
+              const ring = smoothstep(irisRadius + aaN, irisRadius - aaN, rNorm);
+              col = blend32(col, iris, ring);
             }
             if (rNorm < 1.0 + aaN * 1.3) {
               const fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);

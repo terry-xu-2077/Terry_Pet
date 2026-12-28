@@ -17,7 +17,7 @@ export function steer(actor, dt, config, input) {
   const maxRun  = run * scale * speedFactor;
   const runFactor = smoothstep(near * scale, far * scale, dist);
   const speedCap = runTired ? maxWalk : pursuit == null ? mix(maxWalk, maxRun, runFactor) :
-    mix(maxWalk * 0.83, run * scale * 0.90, pursuit * smoothstep(40 * scale, 102 * scale, dist));
+    mix(maxWalk * 0.85, run * scale * 0.92, pursuit * smoothstep(20 * scale, 54 * scale, dist));
   const gap = max(0, dist - stopDist);
   const brakeLimit = sqrt(2 * brake * scale * gap);
   const align = max(0, cos(yawErr));

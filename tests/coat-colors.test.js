@@ -24,7 +24,8 @@ test('Natural palettes remain species-specific, even after a free-form manual ed
       assert.deepEqual(readCoat(id, result), result);
       variants.add(result.join());
       if (pet.species !== '猫') continue;
-      for (const hex of result) {
+      for (const [index, hex] of result.entries()) {
+        if (fields[index].endsWith('眼')) continue;
         const [r, g, b] = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16));
         assert.ok(g <= r + 15 && b <= r + 30 && r - g <= 105, id + ' ' + hex);
       }

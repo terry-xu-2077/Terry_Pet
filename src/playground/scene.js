@@ -2,15 +2,15 @@ import {createBrain} from '../behavior/brain.js';
 import {createYarnCue, createYarnInterest} from '../behavior/interest.js';
 import {createBallPlay, moveAerial, ballPlayPose, pursuitSpeed} from '../behavior/play.js';
 import {animals} from '../animals/catalog.js';
-import {aimTongue} from '../animals/frog/tongue.js';
 import { createBall, updateBall, dragBall, throwBall } from '../toys/ball.js';
 import { clamp, wrapAngle } from '../engine/math.js';
 import {inPetGrabArea, petGrabArea, userFacingYaw} from './pet-grab.js';
 import {createDuckPetting} from './duck-petting.js';
+import {createFrogPetting} from './frog-petting.js';
 import {chooseInterestPoint} from './curiosity.js';
 import {createPetNap, yarnTouchesPet} from './nap.js';
 import {createPetSocial} from './social.js';
-import {createYarnPlay, yarnNoticeRadius, yarnCarryWeight, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
+import {createYarnPlay, createYarnPoseLayer, yarnNoticeRadius, yarnCarryWeight, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
 const {min, max, hypot} = Math;
 
 // The world is owned by one playground. Resizing and drawing never advance a clock.
@@ -28,6 +28,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
   let pose = behavior.evaluate(0);
   const nap = createPetNap(random);
   const duckPetting = createDuckPetting();
+  const frogPetting = createFrogPetting();
+  const yarnPose = createYarnPoseLayer();
   let ballPlay = autonomous ? createBallPlay(random) : createYarnPlay(random);
   let brain = createBrain(memory), interest = createYarnInterest(random);
   const cue = createYarnCue();
@@ -188,7 +190,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       });
       const chase = choice.intent === 'chase' || choice.intent === 'intercept';
       reacting = choice.intent === 'watch' || choice.intent === 'evade';
-      Object.assign(self, {play_available:available, running:!actor.runTired && actor.clip === 'run' && actor.speed > 95 * scale,
+      Object.assign(self, {play_available:available, running:!actor.runTired && actor.clip === 'run' && actor.speed > 80 * scale,
         agility:traits.agility, intercept:choice.intent === 'intercept',
         ball_interest:interest.value, want_yarn:chase && nearby, keeps_yarn:chase && status.engaged});
     }
@@ -214,19 +216,23 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     const duckEnjoying = duckPetting.advance(dt, actor, rawCursor, scale, animal.species === '鸭' &&
       !napping && !activePlay && !held && !actor.autoPlay && world.dragId === null &&
       ['idle','sit','walk','wag','flap','dance','march','spin'].includes(actor.clip));
-    if (duckEnjoying && !duckWasEnjoying) {
+    const frogEnjoying = frogPetting.advance(dt, actor, rawCursor, scale, animal.species === '青蛙' &&
+      !napping && !activePlay && !held && !actor.autoPlay && world.dragId === null &&
+      ['idle','sit','walk','tilt','croak'].includes(actor.clip));
+    const petEnjoying = duckEnjoying || frogEnjoying;
+    if (petEnjoying && !duckWasEnjoying) {
       behavior.selectMode('sit');
       investigation = null;
     }
-    duckWasEnjoying = duckEnjoying;
+    duckWasEnjoying = petEnjoying;
     if (socialSlot !== slot) {
       socialSlot = slot;
       social = createPetSocial(slot, random);
     }
-    const socialBlocked = !socializing || !self.play_available || Boolean(play) || reacting || duckEnjoying ||
+    const socialBlocked = !socializing || !self.play_available || Boolean(play) || reacting || petEnjoying ||
       actor.autoPlay || actor.mode === 'tennis';
     encounter = social.advance(dt, actor, companions, {
-      available: !socialBlocked, interrupt: !socializing || held || napping || Boolean(play) || reacting || duckEnjoying,
+      available: !socialBlocked, interrupt: !socializing || held || napping || Boolean(play) || reacting || petEnjoying,
       ready: actor.speed <= 1.5 && actor.blend >= 1 && ['idle','sit'].includes(actor.clip), scale, curiosity,
       preferCat: animal.species === '鸭'
     });
@@ -242,7 +248,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       actor.yaw = wrapAngle(actor.yaw + clamp(angle, -dt * rate, dt * rate));
     };
     const wasDirect = world.directMove;
-    if (!landmarks || world.simTime - lastUserMove < 1.6 || napping || held || activePlay || duckEnjoying || actor.autoPlay) {
+    if (!landmarks || world.simTime - lastUserMove < 1.6 || napping || held || activePlay || petEnjoying || actor.autoPlay) {
       investigation = null;
     }
     const parked = !world.pointer || hypot(world.pointer.x - actor.x, world.pointer.y - actor.y) < 52 * scale;
@@ -269,7 +275,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
         if (behavior.playAction) behavior.playAction('meow');
         else behavior.selectMode(animal.call);
       }
-    } else if (napping || duckEnjoying) {
+    } else if (napping || petEnjoying) {
       world.pointer = null;
       faceUser(napping ? 0.85 : 3.5);
     } else if (investigation) {
@@ -309,10 +315,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
         !held && actor.speed < 5 * scale && ['idle','sit'].includes(actor.clip))) faceUser(2.5);
     pose = behavior.evaluate(dt);
     if (animal.species === '鸭') duckPetting.apply(pose, world.simTime);
-    if (activePlay) {
-      pose = (managed ? ballPlayPose : yarnPlayPose)(animal, pose, ownPlay, strike);
-      aimTongue(pose, actor, play?.contact ?? toy, scale);
-    }
+    else if (animal.species === '青蛙') frogPetting.apply(pose, world.simTime);
+    pose = yarnPose(animal, pose, dt, actor, scale, ownPlay, strike, play?.contact ?? toy, managed ? ballPlayPose : yarnPlayPose);
   }
 
   function switchAnimal(entry) {

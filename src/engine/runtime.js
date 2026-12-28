@@ -3,6 +3,7 @@ import { drawRig } from './render/draw.js';
 import { createFootwork } from './footwork.js';
 import { clamp, smoothstep, frac, wrapAngle } from './math.js';
 const {min, floor} = Math;
+const transitionDuration = 0.18;
 
 // Definitions are shared. Playback clocks, transitions and feet are instance-local.
 export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 'idle'}) {
@@ -41,23 +42,19 @@ export function createPlayer(animal, {sampleLive, onEnd} = {}) {
   };
   let outgoingPose;
 
-  function play(name, duration = 0.18) {
+  function play(name, duration = transitionDuration) {
     if (!Object.hasOwn(clips, name)) throw Error('Unknown clip: ' + name);
     if (name === state.clip) return;
     const old = clips[state.clip], next = clips[name];
-    if (next.sync && next.sync === old.sync) {
-      state.clipTime *= next.duration / old.duration;
-      state.clip = name;
-      return;
-    }
+    const synchronized = next.sync && next.sync === old.sync;
     outgoingPose = duration > 0 && state.blend < 1 ? current() : undefined;
     state.prevClip = state.clip;
     state.prevTime = state.clipTime;
     state.clip = name;
-    state.clipTime = 0;
+    state.clipTime = synchronized ? state.clipTime * next.duration / old.duration : 0;
     state.blend = duration > 0 ? 0 : 1;
     state.blendDur = duration;
-    feet.reset();
+    if (!synchronized) feet.reset();
   }
 
   function advance(dt) {
@@ -89,6 +86,45 @@ export function createPlayer(animal, {sampleLive, onEnd} = {}) {
   }
 
   return {state, feet, play, advance, current};
+}
+
+// Blend the change a layer makes to the live pose, so an interrupted layer
+// can fade out while the pet underneath keeps moving and turning.
+export function createPoseLayer(duration = transitionDuration) {
+  let poseOps, key, lastDelta, outgoing;
+  let elapsed, weight = 0, fromWeight = 0;
+
+  function apply(animal, base, dt, nextKey, sample) {
+    if (poseOps !== animal.pose) {
+      poseOps = animal.pose;
+      reset();
+    }
+    if (key !== nextKey) {
+      key = nextKey;
+      outgoing = lastDelta;
+      fromWeight = weight;
+      elapsed = 0;
+    }
+    if (key == null && !outgoing) return base;
+    elapsed = min(duration, elapsed + dt);
+    const amount = smoothstep(0, duration, elapsed);
+    const target = key == null ? base : sample(poseOps.clone(base));
+    const result = amount === 1 ? target :
+      poseOps.lerp(outgoing ? poseOps.offset(base, outgoing) : base, target, amount);
+    if (amount === 1) outgoing = undefined;
+    weight = fromWeight + ((key == null ? 0 : 1) - fromWeight) * amount;
+    lastDelta = key == null && amount === 1 ? undefined : poseOps.difference(base, result);
+    return result;
+  }
+
+  function reset() {
+    key = null;
+    outgoing = lastDelta = undefined;
+    elapsed = duration;
+    weight = fromWeight = 0;
+  }
+
+  return {apply, reset, get weight() { return weight; }};
 }
 
 export function frameProgress(clip, i) {

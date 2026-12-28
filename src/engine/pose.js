@@ -7,7 +7,11 @@ export function createPose(rest, angles = [], delayedGroup = null) {
     rest() { return Pose.clone(rest); },
     clone(p) {
       const out = {};
-      for (const k in p) out[k] = Object.assign({}, p[k]);
+      for (const k in p) {
+        const group = p[k], copy = {};
+        for (const f in group) copy[f] = Array.isArray(group[f]) ? group[f].slice() : group[f];
+        out[k] = copy;
+      }
       return out;
     },
     merge(dst, src) {
@@ -17,6 +21,32 @@ export function createPose(rest, angles = [], delayedGroup = null) {
     },
     make(spec) { return Pose.merge(Pose.rest(), spec); },
     over(base, spec) { return Pose.merge(Pose.clone(base), spec); },
+    difference(base, pose) {
+      const delta = {};
+      for (const group in base) {
+        for (const field in base[group]) {
+          const from = base[group][field], to = pose[group]?.[field];
+          if (from === to) continue;
+          const value = Array.isArray(from) ? from.map((item, i) => (to?.[i] ?? 0) - item) :
+            wrapped.has(group + '.' + field) ? wrapAngle((to ?? 0) - from) : (to ?? 0) - from;
+          if (Array.isArray(value) ? value.some(item => item !== 0) : value !== 0) {
+            (delta[group] ??= {})[field] = value;
+          }
+        }
+      }
+      return delta;
+    },
+    offset(base, delta) {
+      const out = Pose.clone(base);
+      for (const group in delta) {
+        for (const field in delta[group]) {
+          const value = delta[group][field];
+          const from = base[group]?.[field];
+          out[group][field] = Array.isArray(value) ? value.map((v, i) => (from?.[i] ?? 0) + v) : (from ?? 0) + value;
+        }
+      }
+      return out;
+    },
     lerp(a, b, t, delayedT = t) {
       const out = {};
       for (const k in a) {

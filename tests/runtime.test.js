@@ -4,6 +4,7 @@ import {siamese, cats} from '../src/animals/cat/index.js';
 import {desktopTypingPose} from '../src/desktop/typing.js';
 import {frog} from '../src/animals/frog/index.js';
 import {tongueTip} from '../src/animals/frog/tongue.js';
+import {strikePhase, pouncePhase, grabTime, pickupDuration} from '../src/toys/ball.js';
 import {yarnCarryWeight, yarnInMouth} from '../src/toys/yarn-play.js';
 import {animals} from '../src/animals/catalog.js';
 import {duckling, ducks} from '../src/animals/duckling/index.js';
@@ -336,7 +337,7 @@ function seeded(seed = 1337) {
 
 test('Cat breed personalities drive idle meow, stretch, autonomous ball play and fatigue return', () => {
   const catBreeds = animals.filter(a => a.species === '猫');
-  assert.equal(catBreeds.length, 8);
+  assert.equal(catBreeds.length, 9);
   for (const pet of catBreeds) {
     assert.ok(pet.personality && typeof pet.personality.label === 'string', pet.id);
     assert.ok(pet.personality.ballThreshold > 0 && pet.personality.ballThreshold < 1, pet.id);
@@ -505,6 +506,16 @@ test('Frog crawls on diagonal pairs at close range, then hops at medium range', 
   assert.equal(b.actor.clip, 'jog');
 });
 
+test('Frog tongue snaps out and retracts quickly without moving the contact frame', () => {
+  for (const [name, impact, before, after] of [['tap', strikePhase, 0.12, 0.15], ['pounce', pouncePhase, 0.055, 0.07]]) {
+    assert.equal(frog.sample(name, impact - before).tongue.extend, 0);
+    assert.equal(frog.sample(name, impact).tongue.extend, 1);
+    assert.equal(frog.sample(name, impact + after).tongue.extend, 0);
+  }
+  assert.equal(frog.sample('pickup', 0.22 / pickupDuration).tongue.extend, 0);
+  assert.equal(frog.sample('pickup', grabTime / pickupDuration).tongue.extend, 1);
+});
+
 test('Frog strikes on tongue contact and reels a fetched ball to the mouth', () => {
   for (const mode of ['solo', 'tennis', 'fetch']) {
     const scene = createPlayground({random:() => 0.42});
@@ -567,6 +578,58 @@ test('Frog advances in the air, plants on landing and abandons its hop when lift
   world.pointer = null;
   for (let i = 0; i < 60; i++) step(1 / 60);
   assert.deepEqual([b.actor.x, b.actor.y, b.actor.lift], [30, 115, 0]);
+});
+
+test('Pose.clone deep-copies array channels without mutating the source pose', () => {
+  const pose = siamese.pose.rest();
+  pose.tail.wave = [1, 2, 3];
+  const copy = siamese.pose.clone(pose);
+  copy.tail.wave[0] = 99;
+  assert.deepEqual(pose.tail.wave, [1, 2, 3]);
+});
+
+test('White odd-eyed cat and new frog variants are registered with expected coats', () => {
+  const white = animals.find(a => a.id === 'whiteCat');
+  const naiwa = animals.find(a => a.id === 'naiwaFrog');
+  const orange = animals.find(a => a.id === 'orangeFrog');
+  assert.equal(white?.species, '猫');
+  assert.equal(naiwa?.species, '青蛙');
+  assert.equal(orange?.species, '青蛙');
+  assert.equal(white.createSkin().gpuSpec.variant, 8);
+  assert.equal(naiwa.createSkin().gpuSpec.variant, 1);
+  assert.equal(orange.createSkin().gpuSpec.variant, 2);
+});
+
+test('Frog crawls smoothly while curving into turns and bounces softly on landing', () => {
+  const world = {scale:1, simTime:0, speedFactor:1, pointer:null, dragId:null,
+    toy:{x:0, y:0, vx:0, vy:0}, bounds:(x, y) => ({x, y})};
+  const b = frog.createBehavior(frog, world, () => 0.4);
+  // Target 45 degrees off heading at close crawl range: frog should begin crawling immediately while turning.
+  world.pointer = {x:48, y:48};
+  b.update(1 / 60);
+  assert.equal(b.actor.clip, 'walk');
+  assert.ok(b.actor.speed > 0);
+  // Dragging while grabbed turns the frog toward drag direction based on mouse speed.
+  b.grab(0, -80);
+  const yawBefore = b.actor.yaw;
+  for (let i = 1; i <= 8; i++) {
+    b.drag(i * 18, -80);
+    b.update(1 / 60);
+  }
+  assert.ok(b.actor.yaw > yawBefore + 0.3, 'frog should turn toward drag direction');
+  b.drop();
+  let squashed = false;
+  const restY = frog.sample('idle', 0).body.y;
+  for (let i = 0; i < 60; i++) {
+    b.update(1 / 60);
+    if (b.actor.lift === 0 && b.evaluate().body.y < restY - 0.8) squashed = true;
+  }
+  assert.ok(squashed);
+});
+
+test('The frog croak clip emits a visual call cue like cat meow and duck quack', () => {
+  assert.equal(frog.sample('idle', 0).fx.croak, 0);
+  assert.ok(frog.sample('croak', 0.31).fx.croak > 0.8);
 });
 
 test('Frog has duck accessory slots, alternating typing hands and a stable roll exit', () => {

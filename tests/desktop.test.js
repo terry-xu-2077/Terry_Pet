@@ -4,26 +4,28 @@ import {advanceRunFatigue, ballAimSpreadFactor, ballReactionDelay} from '../src/
 import {closestPreset, personalityPresets} from '../src/behavior/presets.js';
 import {desktopTraits} from '../src/desktop/traits.js';
 import {createDesktopRoutine} from '../src/desktop/routine.js';
-import {readRoster} from '../src/desktop/profile.js';
-import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from '../src/desktop/yarn-play.js';
+import {readDesktopBall, readPetBehavior, readRoster, writeDesktopBall, writePetBehavior} from '../src/desktop/profile.js';
+import {createPet} from '../src/desktop/pet-instance.js';
+import {createDesktopYarnPlay, desktopYarnBounds, desktopYarnOpenEdges, desktopYarnPose, desktopYarnPursuit, moveDesktopYarnAerial} from '../src/desktop/yarn-play.js';
 import {createYarnCue, createYarnInterest, visibleYarnCue} from '../src/desktop/yarn-interest.js';
 import {desktopTypingPose, wagDesktopTail, withinDesktopTypingRange} from '../src/desktop/typing.js';
 import {createDesktopActions, desktopActionSequences} from '../src/desktop/actions.js';
 import {createDesktopIdleFacing, createDesktopObservation, isDesktopIdle} from '../src/desktop/observation.js';
 import {createPetSocial, petSpacing, socialCuriosity} from '../src/playground/social.js';
 import {createDuckPetting} from '../src/playground/duck-petting.js';
+import {createFrogPetting} from '../src/playground/frog-petting.js';
 import {userFacingYaw} from '../src/playground/pet-grab.js';
 import {createScreenToy, screenToyCracks} from '../src/desktop/screen-toy.js';
 import {createPetNap, yarnTouchesPet} from '../src/playground/nap.js';
 import {chooseInterestPoint} from '../src/playground/curiosity.js';
-import {carriedBallScale, createYarnPlay, moveYarnPounce, yarnChaseGuide, yarnInMouth, yarnNoticeRadius, yarnPursuit} from '../src/toys/yarn-play.js';
+import {carriedBallScale, createYarnPlay, createYarnPoseLayer, moveYarnPounce, yarnChaseGuide, yarnInMouth, yarnNoticeRadius, yarnPursuit} from '../src/toys/yarn-play.js';
 import {animals} from '../src/animals/catalog.js';
 import {DEG, dot3, follow, smoothstep, sub3} from '../src/engine/math.js';
 import {coversInput, crossesInput, desktopInputZone, routeAroundInput} from '../src/desktop/input-avoidance.js';
 import {steer} from '../src/engine/motion.js';
-import {createPlayer} from '../src/engine/runtime.js';
+import {createPlayer, createPoseLayer} from '../src/engine/runtime.js';
 import {createPlayground} from '../src/playground/scene.js';
-import {createBall, dragBall, throwBall, updateBall} from '../src/toys/ball.js';
+import {createBall, dragBall, grabTime, throwBall, updateBall} from '../src/toys/ball.js';
 
 test('Legacy pet sizes migrate to one global scale from the first enabled pet', () => {
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -511,6 +513,61 @@ test('Petting starts from the blended pose even if the previous transition is st
   }
 });
 
+test('Pose layers preserve partial motion on interruption and release into the live base pose', () => {
+  const cat = animals.find(entry => entry.species === '猫');
+  const layer = createPoseLayer();
+  const base = cat.pose.rest();
+  const pose = layer.apply(cat, base, 0.09, 'look', p => {
+    p.head.y += 10;
+    return p;
+  });
+  assert.equal(pose.head.y, base.head.y + 5);
+  assert.equal(layer.weight, 0.5);
+
+  const moving = cat.pose.clone(base);
+  moving.head.y += 2;
+  const interrupted = layer.apply(cat, moving, 0, 'type', p => {
+    p.head.y -= 10;
+    return p;
+  });
+  assert.equal(interrupted.head.y, moving.head.y + 5);
+  const fading = layer.apply(cat, moving, 0.09, null);
+  assert.equal(fading.head.y, moving.head.y + 2.5);
+  assert.deepEqual(layer.apply(cat, moving, 0.09, null), moving);
+  assert.equal(layer.weight, 0);
+});
+
+test('Frog yarn pickup blends in from crawling and preserves tongue contact timing', () => {
+  const frog = animals.find(entry => entry.id === 'frog');
+  const applyYarn = createYarnPoseLayer();
+  const actor = {x:0,y:0};
+  const contact = {x:42,y:0};
+  const crawl = frog.sample('walk', 0.25);
+  const lift = {phase:'lift', elapsed:0};
+  const entry = applyYarn(frog, crawl, 0, actor, 1, lift, null, contact);
+  assert.deepEqual(entry, crawl);
+  const halfway = applyYarn(frog, crawl, 0.09, actor, 1, {...lift, elapsed:0.09}, null, contact);
+  assert.ok(halfway.legs.crawl > 0 && halfway.legs.crawl < crawl.legs.crawl);
+  const caught = applyYarn(frog, crawl, grabTime - 0.09, actor, 1, {...lift, elapsed:grabTime}, null, contact);
+  assert.equal(caught.tongue.extend, 1);
+  assert.equal(caught.tongue.x, contact.x);
+  const canceled = applyYarn(frog, crawl, 0.09, actor, 1, null, null, contact);
+  assert.ok(canceled.tongue.extend > 0 && canceled.tongue.extend < caught.tongue.extend);
+});
+
+test('A frog responds to gentle stroking with happy squish, blink and throat puff', () => {
+  const petting = createFrogPetting();
+  const frog = animals.find(entry => entry.id === 'frog');
+  const actor = {x:0, y:0, yaw:0, lift:0};
+  assert.equal(petting.advance(0.35, actor, {x:4, y:-26, speed:800}, 1, true), false);
+  assert.equal(petting.advance(0.35, actor, {x:4, y:-26, speed:110}, 1, true), true);
+  const pose = frog.sample('idle', 0);
+  const restY = pose.body.y;
+  petting.apply(pose, 0.25);
+  assert.ok(pose.body.y < restY - 1.2);
+  assert.ok(pose.face.blink > 0.7 && pose.face.puff > 0.2);
+});
+
 test('A duck responds to gentle stroking over its head and ignores a passing pointer', () => {
   const petting = createDuckPetting();
   const duck = animals.find(entry => entry.species === '鸭');
@@ -886,10 +943,11 @@ test('Adding curiosity preserves all seven existing point allocations even with 
   assert.equal(socialCuriosity({...changed, curiosity:0.1}, 'pet-1', 'siamese'), 0.1);
 });
 
-test('New desktop pets start at 25 percent of the eight-slider maximum', () => {
+test('New desktop pets start at 32 points across the eight sliders', () => {
   const {fields, budget, max, normalize} = desktopTraits;
-  assert.equal(budget, Object.keys(fields).length * max / 4);
+  assert.equal(budget, 32);
   assert.equal(desktopTraits.savedBudget(null), budget);
+  assert.equal(desktopTraits.savedBudget({pointBudget: 20, personality: {}}), budget);
   for (const animal of animals) {
     const preset = normalize(animal.personality ?? {});
     assert.equal(Object.keys(fields).reduce((total, key) => total + Math.round(max * preset[key]), 0), budget);
@@ -924,14 +982,14 @@ test('Random allocations retain individual strengths and spend exactly the curre
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const builds = new Set();
   let distinctive = 0;
-  for (const budget of [20, 24, 40, 45]) {
+  for (const budget of [20, 32, 40, 45]) {
     for (let i = 0; i < 300; i++) {
       const points = desktopTraits.randomize(budget, random);
       assert.deepEqual(Object.keys(points), Object.keys(desktopTraits.fields));
       const values = Object.values(points).map(n => n * 10);
       assert.ok(values.every(n => Number.isInteger(n) && n >= 1 && n <= 10));
       assert.equal(values.reduce((sum, n) => sum + n), budget);
-      if (budget === 20) {
+      if (budget === 32) {
         builds.add(values.join(','));
         if (Math.max(...values.slice(0, 6)) >= 6) distinctive++;
       }
@@ -939,4 +997,114 @@ test('Random allocations retain individual strengths and spend exactly the curre
   }
   assert.ok(builds.size > 240);
   assert.ok(distinctive > 210);
+});
+
+test('Global stay-in-place and follow-mouse switches apply to all pets and stay mutually exclusive', () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const map = new Map();
+  map.set('TerryPet.desktop.roster.v1', JSON.stringify({pets:[{id:'main'}, {id:'second'}], enabled:['main', 'second'], size:100}));
+  map.set('TerryPet.desktop.profile.v1', JSON.stringify({
+    username:'u', petName:'p', animalId:'siamese',
+    personality:{talkative:0.2, playful:0.2, lazy:0.2, ballDrive:0.1, curiosity:0.2, clingy:1, agility:0.5, endurance:0.5}
+  }));
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value))
+  }});
+  try {
+    const displays = [{left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:720, scale:1}];
+    const host = {scanCircle: async () => null, paintCircle: () => false, status: () => {}, releaseCapture: () => {}};
+    const petA = createPet(host, 0);
+    const petB = createPet(host, 1);
+    const baseFrame = {
+      ready:true, visible:true, paused:false, displays, cursor_x:300, cursor_y:360,
+      typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[]
+    };
+    petA.init(baseFrame);
+    petB.init(baseFrame);
+
+    // Defaults: stayInPlace off, followMouse on; enabling stayInPlace turns followMouse off globally.
+    assert.deepEqual(readPetBehavior(), {stayInPlace:false, followMouse:true});
+    const stayMode = writePetBehavior({stayInPlace:true, followMouse:true});
+    assert.deepEqual(stayMode, {stayInPlace:true, followMouse:false});
+    petA.setBehaviorMode(stayMode);
+    petB.setBehaviorMode(stayMode);
+    assert.deepEqual(petA.getBehaviorMode(), {stayInPlace:true, followMouse:false});
+    assert.deepEqual(petB.getBehaviorMode(), {stayInPlace:true, followMouse:false});
+
+    const startA = {x: petA.actor.x, y: petA.actor.y};
+    const startB = {x: petB.actor.x, y: petB.actor.y};
+    const frame = {...baseFrame, cursor_x:120, cursor_y:320};
+    for (let i = 0; i < 180; i++) {
+      petA.update(frame, 1 / 60, false);
+      petB.update({...frame, yarn_motion: petA.yarnMotion()}, 1 / 60, false);
+    }
+    assert.ok(Math.hypot(petA.actor.x - startA.x, petA.actor.y - startA.y) < 1);
+    assert.ok(Math.hypot(petB.actor.x - startB.x, petB.actor.y - startB.y) < 1);
+    assert.ok(!['walk', 'jog', 'run'].includes(petA.actor.clip));
+    assert.ok(!['walk', 'jog', 'run'].includes(petB.actor.clip));
+
+    // With followMouse enabled (and user active so the pet doesn't nap), mouse-follow stops ~1 ball diameter clear of the cursor.
+    petA.setBehaviorMode({stayInPlace:false, followMouse:true});
+    let settled = null;
+    for (let i = 0; i < 6000; i++) {
+      const curD = Math.hypot(petA.actor.x - 420, petA.actor.y - 360);
+      const activeFrame = {...frame, cursor_x: curD > 160 && i % 60 === 0 ? 424 : 420, cursor_y: 360};
+      petA.update(activeFrame, 1 / 60, false);
+      const d = Math.hypot(petA.actor.x - 420, petA.actor.y - 360);
+      if (d <= 105 && petA.actor.speed < 5) {
+        settled = d;
+        break;
+      }
+    }
+    assert.ok(settled !== null && settled >= 50 && settled <= 105, 'mouse-follow standoff ' + settled);
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
+});
+
+test('Desktop ball crosses passable display seams and bounces where pets cannot cross', () => {
+  const left = {left:0, top:0, right:1000, bottom:800, workLeft:0, workTop:0, workRight:1000, workBottom:800, scale:1};
+  const right = {left:1000, top:200, right:2000, bottom:800, workLeft:1000, workTop:200, workRight:2000, workBottom:800, scale:1};
+  const displays = [left, right];
+
+  // Passable seam (y=500 overlaps both displays): ball crosses from left to right.
+  const open = desktopYarnOpenEdges(left, displays, 980, 500);
+  assert.equal(open?.right, true);
+  assert.equal(open?.left, false);
+  const ball = {...createBall(), x:975, y:500, vx:400, vy:0};
+  const world = {...desktopYarnBounds(left), scale:1, simTime:0, dragId:null, openEdges:open};
+  updateBall(ball, world, 0.1);
+  assert.ok(ball.x > 1000 && ball.vx > 0);
+
+  // Non-overlapping height (y=100 is above right display's top=200): pets cannot cross, so ball bounces.
+  assert.equal(desktopYarnOpenEdges(left, displays, 980, 100), null);
+  const blocked = {...createBall(), x:975, y:100, vx:400, vy:0};
+  updateBall(blocked, {...desktopYarnBounds(left), scale:1, simTime:0, dragId:null, openEdges:null}, 0.1);
+  assert.ok(blocked.x < 1000 && blocked.vx < 0);
+
+  // Single display: no open edges.
+  assert.equal(desktopYarnOpenEdges(left, [left], 980, 500), null);
+});
+
+test('Desktop toy ball persists all match ball types and falls back safely', () => {
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const map = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value))
+  }});
+  try {
+    assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:0});
+    for (const ballType of ['yarn', 'soccer', 'tennis', 'baseball', 'bouncy']) {
+      writeDesktopBall({ballType, colorIdx:3});
+      assert.deepEqual(readDesktopBall(), {ballType, colorIdx:3});
+    }
+    writeDesktopBall({ballType:'unknown', colorIdx:7});
+    assert.deepEqual(readDesktopBall(), {ballType:'yarn', colorIdx:2});
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  }
 });

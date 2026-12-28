@@ -38,6 +38,8 @@
 
 ## 构建和检查
 
+Windows 下双击 `build.bat` 可构建桌面程序，生成 `dist/TerryPet.exe`。若缺少 Node.js 22+ / npm 或 Rust/Cargo，脚本会自动从官方来源下载并安装到 `work/toolchain/`，仅在本次构建进程中配置 PATH，无需修改系统环境变量。首次初始化和依赖下载需联网；仍需预先安装 Visual Studio C++ Build Tools、Windows SDK 和 WebView2。
+
 使用 Node.js 22 或更高版本。以下命令在项目根目录的 PowerShell 7 中执行。
 
 ```powershell

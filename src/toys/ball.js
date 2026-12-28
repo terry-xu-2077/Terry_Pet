@@ -32,11 +32,12 @@ export function updateBall(toy, world, dt) {
     if (spd < 4) { toy.vx = 0; toy.vy = 0; }
     const m = min(width / 3, world.ballMargin ?? 96 * scale);
     const minY = topY;
+    const open = world.openEdges;
     let bounced = false;
-    if (toy.x < leftX + m)         { toy.x = leftX + m;         toy.vx = abs(toy.vx) * 0.78;  bounced = true; }
-    if (toy.x > leftX + width - m) { toy.x = leftX + width - m; toy.vx = -abs(toy.vx) * 0.78; bounced = true; }
-    if (toy.y < minY)      { toy.y = minY;      toy.vy = abs(toy.vy) * 0.78;  bounced = true; }
-    if (toy.y > bottomY)   { toy.y = bottomY;   toy.vy = -abs(toy.vy) * 0.78; bounced = true; }
+    if (!open?.left && toy.x < leftX + m)         { toy.x = leftX + m;         toy.vx = abs(toy.vx) * 0.78;  bounced = true; }
+    if (!open?.right && toy.x > leftX + width - m) { toy.x = leftX + width - m; toy.vx = -abs(toy.vx) * 0.78; bounced = true; }
+    if (!open?.top && toy.y < minY)      { toy.y = minY;      toy.vy = abs(toy.vy) * 0.78;  bounced = true; }
+    if (!open?.bottom && toy.y > bottomY)   { toy.y = bottomY;   toy.vy = -abs(toy.vy) * 0.78; bounced = true; }
     if (bounced && spd > 140) world.ripple = {x: toy.x, y: toy.y, t: simTime};
   }
 }
@@ -80,9 +81,9 @@ export function hitBall(toy, world, actor, power, random = Math.random, aim) {
 }
 
 export function dragBall(toy, world, x, y, now) {
-  const {width, leftX = 0, scale, topY, bottomY, ballMargin = scale * 46} = world;
-  const nx = clamp(x, leftX + ballMargin, leftX + width - ballMargin);
-  const ny = clamp(y, topY, bottomY);
+  const {width, leftX = 0, scale, topY, bottomY, ballMargin = scale * 46, openEdges: open} = world;
+  const nx = clamp(x, open?.left ? -Infinity : leftX + ballMargin, open?.right ? Infinity : leftX + width - ballMargin);
+  const ny = clamp(y, open?.top ? -Infinity : topY, open?.bottom ? Infinity : bottomY);
   const dx = nx - toy.x, dy = ny - toy.y;
   const bScale = min(1.08, scale * 0.86);
   toy.spin += dx / max(10, 26 * bScale);

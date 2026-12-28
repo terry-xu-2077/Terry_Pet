@@ -12,7 +12,7 @@ export const frogPose = createPose({
   leftHand: {x:18, y:0, z:16}, rightHand: {x:-18, y:0, z:16},
   leftFoot: {x:23, y:0, z:-12}, rightFoot: {x:-23, y:0, z:-12},
   legs: {extend:0, tuck:0, crawl:0},
-  fx: {phase:0, zzz:0, ripple:0}
+  fx: {phase:0, zzz:0, ripple:0, croak:0}
 }, ['root.yaw','root.roll','head.yaw']);
 
 function idle(q) {
@@ -97,6 +97,8 @@ function croak(q) {
   p.head.pitch -= 0.24 * puff;
   p.head.y += 3 * puff;
   p.face.open = bump(q, 0.49, 0.13) + bump(q, 0.85, 0.11);
+  p.fx.croak = puff;
+  p.fx.phase = q;
   return p;
 }
 
@@ -122,9 +124,14 @@ function flick(p, q, impact, windup, release) {
   p.body.z += 2.2 * lean;
   p.head.y -= 2.8 * lean;
   p.head.pitch += 0.27 * lean;
-  p.face.open = smoothstep(impact - windup * 1.5, impact - windup, q) *
-    (1 - smoothstep(release, release + 0.08, q));
-  p.tongue.extend = smoothstep(impact - windup, impact, q) * (1 - smoothstep(impact, release, q));
+  // Snap the tongue out and back independently of the body anticipation.
+  // Keep a brief contact plateau so the hit remains visible at runtime frame rates.
+  const start = impact - windup * 0.55;
+  const retract = impact + windup * 0.16;
+  const end = retract + (release - impact) * 0.40;
+  p.face.open = smoothstep(start - windup * 0.3, start, q) *
+    (1 - smoothstep(end, end + 0.06, q));
+  p.tongue.extend = smoothstep(start, impact, q) * (1 - smoothstep(retract, end, q));
   return p;
 }
 
@@ -135,7 +142,7 @@ function pickup(q) {
   p.head.pitch += 0.34 * dip;
   p.head.y -= 3 * dip;
   p.face.open = smoothstep(0.07, 0.19, t) * (1 - 0.68 * smoothstep(grabTime, pullTime, t));
-  p.tongue.extend = smoothstep(0.16, grabTime, t);
+  p.tongue.extend = smoothstep(0.23, grabTime, t);
   p.tongue.grip = smoothstep(grabTime, pullTime, t);
   return p;
 }

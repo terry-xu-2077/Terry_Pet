@@ -1,14 +1,16 @@
 import {ballAimSpreadFactor, ballIsApproaching, ballReactionDelay} from '../engine/athletic-traits.js';
 import {DEG, clamp, mix, smoothstep, wrapAngle} from '../engine/math.js';
+import {createPoseLayer} from '../engine/runtime.js';
 import {ballTravel, grabTime, pullTime, pickupDuration, strikePhase, pouncePhase} from './ball.js';
 import {CLIPS as catClips} from '../animals/cat/clips.js';
-import {frogBite} from '../animals/frog/tongue.js';
+import {aimTongue, frogBite} from '../animals/frog/tongue.js';
 
 const snapTime = 0.10;
 const swatTime = 0.32;
 const pounceDuration = catClips.pounce.duration;
 const pounceImpact = pounceDuration * pouncePhase;
 const catLeap = {duration: pounceDuration, impact: pounceImpact, reach: 78, strength: 1.55};
+const animatedPhases = new Set(['pounce', 'lift', 'carry', 'drop', 'swat']);
 
 export const yarnNoticeRadius = drive => 285 + 235 * clamp(drive ?? 0.55);
 export const yarnPursuit = interest => smoothstep(0.42, 0.90, interest);
@@ -108,8 +110,9 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
       if (!target) {
         const guide = chaser(pets, toy, pet.slot);
         const heading = guide ? pet.yaw + clamp(wrapAngle(Math.atan2(guide.x - toy.x, guide.y - toy.y) - pet.yaw), -0.75, 0.75) : pet.yaw;
-        const shot = offset => land(toy.x + Math.sin(heading + offset) * 155 * pet.scale,
-          toy.y + Math.cos(heading + offset) * 155 * pet.scale);
+        const reach = mix(175, 255, clamp(pet.ball_interest ?? 0.55)) * pet.scale;
+        const shot = offset => land(toy.x + Math.sin(heading + offset) * reach,
+          toy.y + Math.cos(heading + offset) * reach);
         job.shotSide = !job.shotSide;
         const offset = ((interestDriven ? job.shotSide : job.tapsLeft % 2) ? -0.48 : 0.42) * ballAimSpreadFactor(pet.agility);
         target = [shot(offset), shot(1.12), shot(-1.12)]
@@ -166,7 +169,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
           job.intercept = true;
         }
       } else if (interestDriven && job.free_play && reacted && time >= (pounceReady.get(pet.slot) ?? 0) && canPounce()) {
-        pounceReady.set(pet.slot, time + 4.5);
+        pounceReady.set(pet.slot, time + 3.2);
         job.pounceContact = false;
         setPhase('pounce');
       } else if ((!job.free_play || rollingSpeed < 145 * pet.scale) &&
@@ -345,6 +348,16 @@ export function yarnPlayPose(animal, pose, job, strike) {
     else if (pose.face) pose.face.open = 0.14;
   }
   return pose;
+}
+
+export function createYarnPoseLayer() {
+  const layer = createPoseLayer();
+  return (animal, pose, dt, actor, scale, job, strike, contact, sample = yarnPlayPose) => {
+    const phase = job?.phase;
+    const key = strike != null ? 'strike' : animatedPhases.has(phase) ? phase : null;
+    return layer.apply(animal, pose, dt, key, base =>
+      aimTongue(sample(animal, base, job, strike ?? null), actor, contact, scale));
+  };
 }
 
 export const carriedBallScale = 0.39;

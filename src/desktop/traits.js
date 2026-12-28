@@ -2,7 +2,7 @@ import {personalityPresets} from '../behavior/presets.js';
 import {clinginess} from '../engine/clingy.js';
 import {clamp} from '../engine/math.js';
 
-const budget = 20;
+const budget = 32;
 const legacyBudget = 45;
 const min = 1;
 const max = 10;
@@ -67,7 +67,7 @@ function randomize(limit = budget, random = Math.random) {
   return Object.fromEntries(keys.map(key => [key, points[key] / max]));
 }
 
-// Existing pets retain their allocation. New pets and explicit resets always start at 20.
+// Existing pets get at least the current budget (32), while legacy higher-budget pets keep theirs.
 function savedBudget(profile) {
   if (!profile) return budget;
   if (Number.isInteger(profile.pointBudget)) return clamp(profile.pointBudget, budget, legacyBudget);

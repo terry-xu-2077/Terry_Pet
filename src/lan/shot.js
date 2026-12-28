@@ -3,8 +3,8 @@ import {clamp, DEG} from '../engine/math.js';
 // Maximum angular error in degrees. Lower values give steadier automatic shots.
 const shotError = {
   ginger: 7, siamese: 4, british: 10, silver: 5,
-  ragdoll: 12, tuxedo: 6, golden: 8, lihua: 3,
-  duckling: 14, whiteDuck: 11, mallard: 9, frog: 13
+  ragdoll: 12, tuxedo: 6, golden: 8, lihua: 3, whiteCat: 6.5,
+  duckling: 14, whiteDuck: 11, mallard: 9, frog: 13, naiwaFrog: 13.5, orangeFrog: 12.5
 };
 const stanceAngles = [0, -32, 32, -64, 64, -96, 96];
 

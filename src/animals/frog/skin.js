@@ -1,17 +1,25 @@
 import {addOval, addBall} from '../../engine/render/surface.js';
 import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
+import {drawPetCall} from '../../engine/render/pet-call.js';
 import {V3, add3, xfAxesXYZ, lerp3, turnAxes, smoothstep, mix, sinC, TAU, sub3, len3} from '../../engine/math.js';
+import {FROG_COAT_IDS} from '../../engine/render/gpu.js';
 import {coatPalette} from '../coat-colors.js';
 import {sides} from './clips.js';
 import {tongueTip} from './tongue.js';
 
 const BODY = 1, HEAD = 2, BROW = 3, EYE = 4, RIM = 5, BELLY = 6, ARM = 7, LEG = 8;
-const dark = packRGBA(33, 24, 19), pink = packRGBA(230, 130, 120);
-const TONGUE = 9, rose = packRGBA(249, 111, 135);
+const dark = packRGBA(33, 24, 19), pink = packRGBA(230, 130, 120), white = packRGBA(252, 250, 244);
+const amberIris = packRGBA(236, 192, 92);
+const TONGUE = 9, PAW = 10, rose = packRGBA(249, 111, 135);
 const at = (origin, axes, x, y, z) => add3(origin, xfAxesXYZ(axes, x, y, z));
-const eyeRadius = 4.25;
 const browX = 13, browY = 13.2;
+// Distinct frog pupil styles: classic round (frog), cute fuller dot (naiwaFrog), and horizontal slit (orangeFrog).
+const PUPIL_STYLES = [
+  {rx: 3.95, ry: 4.10, rz: 2.15, tilt: 0},
+  {rx: 3.35, ry: 3.35, rz: 2.10, tilt: 0},
+  {rx: 3.95, ry: 1.55, rz: 2.05, tilt: 0.14}
+];
 export const skeleton = {
   bones: [
     {id:'body', parent:'root', channel:'body'},
@@ -36,13 +44,15 @@ export const skeleton = {
   }
 };
 
-function limb(surface, start, end, r1, r2, part) {
+function limb(surface, start, end, r1, r2, part, tipPart = part) {
   for (let i = 0; i <= 6; i++) {
-    addBall(surface, lerp3(start, end, i / 6), mix(r1, r2, i / 6), part);
+    addBall(surface, lerp3(start, end, i / 6), mix(r1, r2, i / 6), i === 6 ? tipPart : part);
   }
 }
 
-function build(surface, rig) {
+function buildFor(variant) {
+  const pupil = PUPIL_STYLES[variant] ?? PUPIL_STYLES[0];
+  return function build(surface, rig) {
   const {pose:p, joints:j, axes:a} = rig;
   const {extend} = p.legs;
   const flat = smoothstep(17, 12, p.body.y);
@@ -79,8 +89,10 @@ function build(surface, rig) {
     const gaze = turnAxes(a.head, d * 0.44, 0.02, 0);
     const blink = p.face.blink;
     if (blink < 0.9) {
-      addOval(surface, at(eye, gaze, d * 0.23, 0.55, 0.25), gaze, 5.05, 5.4 - 5 * blink, 1.6, RIM);
-      addOval(surface, at(eye, gaze, 0, 0, 1.15), gaze, eyeRadius, 4.4 - 4 * blink, 2.25 - blink, EYE);
+      addOval(surface, at(eye, gaze, d * 0.10, 0.22, 0.3), gaze, 4.90, 5.05 - 4.65 * blink, 1.80, RIM);
+      const pupilAxes = pupil.tilt ? turnAxes(gaze, 0, 0, d * pupil.tilt) : gaze;
+      addOval(surface, at(eye, gaze, 0, 0, 1.35), pupilAxes, pupil.rx,
+        pupil.ry * (1 - 0.9 * blink), pupil.rz - 0.9 * blink, EYE);
     } else {
       for (let i = -3; i <= 3; i++) {
         addBall(surface, at(eye, gaze, i, i * i * 0.105 - 0.4, 1.5 - i*i*0.055), 0.93, EYE);
@@ -89,13 +101,13 @@ function build(surface, rig) {
 
     const hand = j[side+'Hand'], knee = j[side+'Knee'], foot = j[side+'Foot'];
     const wrist = at(hand, a.root, 0, 3.6, -1);
-    limb(surface, j[side+'Shoulder'], wrist, 8.2, 4.5, ARM);
+    limb(surface, j[side+'Shoulder'], wrist, 8.2, 4.5, ARM, PAW);
     limb(surface, j[side+'Hip'], knee, 10.3 - 3 * extend, 10 - 5 * extend, LEG);
-    limb(surface, knee, at(foot, a.root, 0, 3.6, 0), 6.1, 3.6, LEG);
+    limb(surface, knee, at(foot, a.root, 0, 3.6, 0), 6.1, 3.6, LEG, PAW);
     for (let i = -1; i <= 1; i++) {
-      addOval(surface, at(hand, a.root, i * 3.85, 1.85, 3.2 - Math.abs(i) * 1.55), a.root, 1.85, 1.85, 3.7, ARM);
+      addOval(surface, at(hand, a.root, i * 3.85, 1.85, 3.2 - Math.abs(i) * 1.55), a.root, 1.85, 1.85, 3.7, PAW);
       addOval(surface, at(foot, a.root, d * (2.3 + i * 2.6), 2.15, 1 - 4 * extend - d*i),
-        a.root, 2.05, 2.15, 3.8, LEG);
+        a.root, 2.05, 2.15, 3.8, PAW);
     }
   }
 
@@ -105,6 +117,7 @@ function build(surface, rig) {
     brimPitch:-0.305 - 0.61 * lift, brimRise:0.6 + 15 * lift - Math.max(0, p.head.pitch) * 5,
     brimForward:5, strawRoll:0.05};
   rig.collar = {origin:at(j.body, a.body, 0, 9.1 - 1.5 * flat, 12), axes:a.body, solids};
+  };
 }
 
 // Keep the lower rim clear of the smile without changing frame size or eye spacing.
@@ -112,12 +125,16 @@ const wideSmile = {lip:2.8, smile:17.3, curve:0.0045};
 const shortSmile = {lip:-0.4, smile:9.6, curve:0.011};
 const mouth = rig => rig.glasses ? shortSmile : wideSmile;
 
-function material([green, cream, blush, stripe]) {
-  const rimColor = blend32(cream, green, 0.15);
+function material([green, cream, blush, stripe], variant = 0) {
+  const naiwa = variant === 1, orange = variant === 2;
+  const rimColor = naiwa ? blend32(stripe, white, 0.35)
+    : orange ? blend32(amberIris, cream, 0.22)
+    : blend32(white, cream, 0.18);
+  const sameLimb = (id, nb) => ((id === ARM || id === LEG) && nb === PAW) || (id === PAW && (nb === ARM || nb === LEG));
   return {
-    castsCrease: id => id === ARM || id === LEG,
-    samePlushGroup: (id, nb) => id === nb || (id <= BROW && nb <= BROW),
-    creaseWeight: (id, nb, dz) => 0.74 * smoothstep(3, 9, dz),
+    castsCrease: id => id === ARM || id === LEG || id === PAW,
+    samePlushGroup: (id, nb) => id === nb || (id <= BROW && nb <= BROW) || sameLimb(id, nb),
+    creaseWeight: (id, nb, dz) => sameLimb(id, nb) ? 0 : 0.74 * smoothstep(3, 9, dz),
     prepare(rig) {
       const {head} = rig.joints;
       const {side, up, nose} = rig.axes.head;
@@ -127,7 +144,7 @@ function material([green, cream, blush, stripe]) {
       return (id, x, y, z, light, rim) => {
         if (id === EYE) return dark;
         if (id === TONGUE) return velvet32(rose, light, rim);
-        let color = id === BELLY ? cream : id === RIM ? rimColor : green;
+        let color = id === BELLY ? cream : id === RIM ? rimColor : id === PAW ? (naiwa ? blush : green) : green;
         if (id === HEAD || id === BODY) {
           const dx = x-head.x, dy = y-head.y, dz = z-head.z;
           const u = Math.abs(dx * side.x + dy * side.y + dz * side.z);
@@ -136,25 +153,31 @@ function material([green, cream, blush, stripe]) {
           if (id === BODY) {
             const bx = x-b.x, by = y-b.y, bz = z-b.z;
             const h = bx*axis.up.x + by*axis.up.y + bz*axis.up.z;
-            const across = Math.abs(bx*axis.side.x + by*axis.side.y + bz*axis.side.z);
-            const along = bx*axis.nose.x + by*axis.nose.y + bz*axis.nose.z;
-            // Three tapered arcs follow the back, bending towards the flanks.
-            const band = along + 0.009 * across * across;
-            const width = 3.0 * smoothstep(-2, 13, h);
-            const dist = Math.min(Math.abs(band - 2), Math.abs(band + 8), Math.abs(band + 18));
-            color = blend32(green, stripe, smoothstep(1.25, -0.38, dist - width) * smoothstep(0, 1, width));
+            if (!naiwa) {
+              const across = Math.abs(bx*axis.side.x + by*axis.side.y + bz*axis.side.z);
+              const along = bx*axis.nose.x + by*axis.nose.y + bz*axis.nose.z;
+              // Three tapered arcs follow the back, bending towards the flanks.
+              const band = along + 0.009 * across * across;
+              const width = 3.0 * smoothstep(-2, 13, h);
+              const dist = Math.min(Math.abs(band - 2), Math.abs(band + 8), Math.abs(band + 18));
+              color = blend32(green, stripe, smoothstep(1.25, -0.38, dist - width) * smoothstep(0, 1, width));
+            }
             const front = smoothstep(-4, 4, w) * smoothstep(23, 10, u) * smoothstep(-4, -13, v);
             color = blend32(color, cream, Math.max(front, smoothstep(-5, -16, h)));
           } else if (w > -8) {
             const line = v - lip - curve * u*u;
             const edge = u - 16.7 - 0.12 * Math.min(0, line);
-            const tip = Math.min(u - 2.35, Math.abs(u - 6.1) - 1.5);
-            const taper = smoothstep(u < 3.8 ? 9.5 : 12.5, 16.6, v);
-            color = blend32(green, stripe, smoothstep(0.8, -0.55, tip + 1.5 * (1 - taper)) * taper * smoothstep(-8, 4, w));
+            if (!naiwa) {
+              const tip = Math.min(u - 2.35, Math.abs(u - 6.1) - 1.5);
+              const taper = smoothstep(u < 3.8 ? 9.5 : 12.5, 16.6, v);
+              color = blend32(green, stripe, smoothstep(0.8, -0.55, tip + 1.5 * (1 - taper)) * taper * smoothstep(-8, 4, w));
+            }
             if (w <= 1) return velvet32(color, light, rim);
             color = blend32(color, cream, smoothstep(6, -6, edge) * smoothstep(2.8, -2.8, line));
-            const patch = ((u-20.3) / 5.3) ** 2 + ((v-5.65) / 3.35) ** 2;
-            color = blend32(color, blush, 0.84 * smoothstep(1.15, 0.14, patch));
+            if (!naiwa) {
+              const patch = ((u-20.3) / 5.3) ** 2 + ((v-5.65) / 3.35) ** 2;
+              color = blend32(color, blush, 0.84 * smoothstep(1.15, 0.14, patch));
+            }
             const gap = open * 3 * smoothstep(smile - 3.3, 0, u);
             const dist = Math.abs(line) - gap;
             color = blend32(color, dark, smoothstep(1.18, 0.27, dist) * smoothstep(smile, smile - 1.4, u));
@@ -183,8 +206,12 @@ function shadow(ctx, rig, p) {
   ctx.fill();
 }
 
-export function createSkin(colors) {
-  const palette = coatPalette('frog', colors);
-  return {build, material:material(palette), shadow, gpuSpec:{kind:'frog', palette, mouth},
-    effects(ctx, rig, p) { drawSleepEffect(ctx, rig.joints.head, p.fx.zzz, p.fx.phase, '#64504c'); }};
+export function createSkin(colors, id = 'frog') {
+  const palette = coatPalette(id, colors);
+  const variant = FROG_COAT_IDS[id] ?? 0;
+  return {build:buildFor(variant), material:material(palette, variant), shadow, gpuSpec:{kind:'frog', variant, palette, mouth},
+    effects(ctx, rig, p) {
+      drawSleepEffect(ctx, rig.joints.head, p.fx.zzz, p.fx.phase, '#64504c');
+      drawPetCall(ctx, rig.joints.head, p.fx.croak, '呱～');
+    }};
 }

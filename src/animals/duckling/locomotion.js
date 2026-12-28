@@ -11,11 +11,14 @@ export function stride(q, fast = false, high = false) {
   p.body.roll = -(high ? 0.19 : 0.11) * sway;
   p.body.y += (fast ? 2.0 : 1.2) * -cosC(2 * q);
   p.body.pitch = fast ? 0.18 : 0;
-  p.head.pitch = 0.09 * cosC(2 * q) - p.body.pitch;
-  p.head.roll = -0.65 * p.body.roll;
-  p.head.z += (fast ? 5 : 2) * sinC(q * 2);
-  p.tail.yaw = -0.35 * sway;
-  wings(p, fast ? -0.34 + 0.32 * sinC(2 * q) : -1.02 + 0.1 * cosC(q));
+  const bob = Math.sin(Math.PI * 2 * frac(q * 2));
+  const thrust = smoothstep(0.15, 0.55, frac(q * 2)) * (1 - smoothstep(0.55, 0.95, frac(q * 2)));
+  p.head.pitch = (fast ? 0.12 : 0.11) * cosC(2 * q) - p.body.pitch + 0.05 * (thrust - 0.5);
+  p.head.roll = -0.68 * p.body.roll;
+  p.head.z += (fast ? 5.6 : 2.8) * (thrust - 0.35) + (fast ? 1.4 : 0.7) * bob;
+  p.tail.yaw = -0.38 * sway;
+  p.tail.pitch = 0.06 + (fast ? 0.10 : 0.05) * -cosC(2 * q);
+  wings(p, fast ? -0.34 + 0.34 * sinC(2 * q) : -1.02 + 0.12 * cosC(q), 0, fast ? 0.16 * sinC(2 * q - 0.14) : 0.06 * sinC(q - 0.15));
   for (const [side, sign] of sides) {
     const foot = p[side + 'Foot'];
     const t = frac(q + (sign < 0 ? 0.5 : 0));

@@ -228,7 +228,7 @@ export function createBehaviorLab() {
     const {world, actor, encounter} = scene;
     const ballSpeed = Math.hypot(world.toy.vx, world.toy.vy) / world.scale;
     const {intent, scores, reason, eta} = scene.decision;
-    const frog = scene.animal.id === 'frog';
+    const frog = scene.animal.species === '青蛙';
     const phase = (frog && scene.play?.phase === 'lift') ? '卷舌捡球' :
       (frog && scene.play?.phase === 'swat') ? '弹舌击球' : phases[scene.play?.phase];
     const action = scene.play?.phase === 'pounce' && scene.animal.species === '鸭' ? '飞扑' :

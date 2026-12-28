@@ -63,6 +63,13 @@ export const personalities = {
     talkative: 0.26, playful: 0.92, lazy: 0.24, rollChance: 0.03,
     ballDrive: 0.95, ballDecay: 0.048, ballThreshold: 0.16,
     idleMin: 2.8, idleMax: 5.6
+  },
+  whiteCat: {
+    label: '优雅好奇',
+    clingy: 0.68,
+    talkative: 0.58, playful: 0.64, lazy: 0.48, rollChance: 0.06,
+    ballDrive: 0.66, ballDecay: 0.095, ballThreshold: 0.26,
+    idleMin: 3.8, idleMax: 7.2
   }
 };
 

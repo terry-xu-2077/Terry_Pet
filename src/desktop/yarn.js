@@ -1,4 +1,5 @@
 import {clamp} from '../engine/math.js';
+import {ballTypeKey, readDesktopBall} from './profile.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
 const canvas = document.getElementById('yarn');
@@ -13,6 +14,7 @@ let propRaf = 0;
 let spin = 0;
 let hidden = false;
 let pointerId = null;
+let ballSpec = readDesktopBall();
 
 function render() {
   const dpr = window.devicePixelRatio || 1;
@@ -33,7 +35,7 @@ function render() {
     canvas.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)';
     drawScreenToy(ctx, w / 2, h / 2, visual, texture, dpr);
   } else if (!hidden) {
-    drawDesktopYarn(ctx, w / 2, h / 2, 1, spin, pointerId !== null);
+    drawDesktopYarn(ctx, w / 2, h / 2, 1, spin, pointerId !== null, ballSpec);
   }
 }
 
@@ -76,6 +78,12 @@ for (const type of ['pointercancel', 'lostpointercapture']) {
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 
 window.addEventListener('resize', render);
+window.addEventListener('storage', event => {
+  if (event.key === ballTypeKey) {
+    ballSpec = readDesktopBall();
+    render();
+  }
+});
 function propAt(now) {
   return interpolateScreenToy(from, snapshot, now, receivedAt, tweenMs);
 }

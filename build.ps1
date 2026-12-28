@@ -10,12 +10,11 @@ $global:OutputEncoding = $Utf8NoBom
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    foreach ($tool in 'node', 'npm', 'cargo') {
-        if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Missing required tool: $tool" }
-    }
-    if (-not $SkipInstall -and -not (Test-Path 'node_modules')) {
+    . (Join-Path $PSScriptRoot 'scripts/build-environment.ps1')
+    Initialize-BuildEnvironment
+    if (-not $SkipInstall -and -not (Test-Path 'node_modules/esbuild/package.json')) {
         Write-Host '==> npm ci'
-        npm ci
+        npm.cmd ci
         if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
     }
     Write-Host '==> Bundling front end'
@@ -25,7 +24,7 @@ try {
     Write-Host "==> Compiling desktop app ($Mode)"
     $cargoArgs = @('build', '--locked', '--manifest-path', 'src-tauri/Cargo.toml')
     if ($Mode -eq 'release') { $cargoArgs += '--release' }
-    cargo @cargoArgs
+    cargo.exe @cargoArgs
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 
     $exe = Get-ChildItem -LiteralPath "src-tauri/target/$Mode" -Filter '*.exe' -File |

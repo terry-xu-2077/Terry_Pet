@@ -10,6 +10,12 @@ chcp.com 65001 > $null
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    . (Join-Path $PSScriptRoot 'scripts/build-environment.ps1')
+    Initialize-BuildEnvironment
+    if (-not (Test-Path 'node_modules/esbuild/package.json')) {
+        npm.cmd ci
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
     node scripts/build-desktop.mjs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     cargo run --locked --manifest-path src-tauri/Cargo.toml

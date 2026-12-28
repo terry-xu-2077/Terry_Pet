@@ -10,7 +10,7 @@
     .overlay #pet { position: absolute; inset: 0; z-index: 0; }
     .overlay .desktop-sprite { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
     .overlay .desktop-sprite[hidden] { display: none; }
-    .overlay #petMenu, .overlay #petStatus { z-index: 10; }
+    .overlay #petMenu, .overlay #ballMenu, .overlay #petStatus { z-index: 10; }
     .overlay #petStatus { inset: auto; transform: translate(-50%, -100%); }
     canvas.configurable { cursor: context-menu; }
     canvas.grabbable { cursor: grab; }
@@ -37,6 +37,9 @@
       background: #fff; box-shadow: 0 1px 2px #4c31263b; transition: transform 120ms ease; }
     [aria-checked="true"] .menu-switch { background: #278783; }
     [aria-checked="true"] .menu-switch::after { transform: translateX(13px); }
+    .menu-check { margin-left: auto; color: #278783; font-weight: 700; opacity: 0; }
+    [aria-checked="true"] .menu-check { opacity: 1; }
+    .ball-dot { flex: 0 0 12px; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #00000028; }
   </style>
 </head>
 <body>
@@ -44,6 +47,14 @@
   <p id="petStatus" role="status" hidden></p>
   <div id="petMenu" class="pet-menu" role="group" aria-label="桌宠菜单" hidden>
     <button id="menuSettings" type="button"><img class="menu-icon" src="icons/settings.svg" alt="">宠物配置</button>
+    <button id="menuStay" type="button" role="switch" aria-checked="false">
+      <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9"/><path d="M6.5 8.5 10 12l3.5-3.5"/><path d="M4.5 15.5h11"/></svg>
+      待在原地<span class="menu-switch" aria-hidden="true"></span>
+    </button>
+    <button id="menuFollow" type="button" role="switch" aria-checked="true">
+      <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3.5 15 9.5l-4.5 1.3-1.8 4.4z"/></svg>
+      跟随鼠标<span class="menu-switch" aria-hidden="true"></span>
+    </button>
     <button id="menuScan" type="button" role="switch" aria-checked="false"><img class="menu-icon" src="icons/scan.svg" alt="">找桌面圆形<span class="menu-switch" aria-hidden="true"></span></button>
     <div class="menu-divider"></div>
     <button id="menuMute" type="button" role="switch" aria-checked="false">
@@ -54,6 +65,7 @@
     <div class="menu-divider" aria-hidden="true"></div>
     <button id="menuQuit" class="menu-quit" type="button"><span class="menu-icon" aria-hidden="true">⏻</span>退出 TerryPet</button>
   </div>
+  <div id="ballMenu" class="pet-menu" role="menu" aria-label="玩具球类型" hidden></div>
   <script src="boot.js"></script>
 </body>
 </html>

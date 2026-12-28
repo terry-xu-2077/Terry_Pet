@@ -16,9 +16,12 @@ export const coats = {
   tuxedo: coat('底毛 白斑', '2a2a2f fffdf7', '484e59 f6f6f4', '342a27 fff5e8', '202124 fcfaf4'),
   golden: coat('底毛 条纹', 'f7c261 b16c2b', 'e4ac61 915732', 'f9d798 c18a4d', 'd09553 754225'),
   lihua: coat('底毛 条纹 腹毛', '957655 413129 efd4a7', '806d58 332b26 e4c6a0', 'b69466 524131 f5deba', '908b84 393736 e2dbcf'),
+  whiteCat: coat('底毛 左眼 右眼', 'fcfaf5 68b7ea e6a93c', 'fffdf9 59a8e6 dfa032', 'f5f1ea 7bc3ef edba4e', 'f8f6f2 4e9dd8 d98f28'),
   duckling: coat('身体 头顶 翅膀', 'ffd55b ffe277 ffec99', 'ffecab fff1bc fff5d3', 'edbb59 f7ce74 f9df97', 'f5d492 fbe3a8 fff0c8'),
   whiteDuck: coat('身体 头顶 翅膀', 'f7f3ea fffdf6 fffdf7', 'ede3d4 fff6e8 f6efe5', 'dfdfe1 f4f5f5 eceaeb', 'f3e4c9 fff5dd fcf0d6'),
   frog: coat('背部 肚皮 腮红 条纹', 'c1de63 fff0cd f5b093 83b449', '91ce6c fff3cd f9bb98 538f52', '9bc886 fff2da f9ac96 56895d', 'd3df71 fff6dc f8bf99 90ac43'),
+  naiwaFrog: coat('背部 肚皮 手脚 眼圈', 'f6d757 f6ecd4 7f6e48 93c57b', 'fae072 f9f1dc 8c7a52 9ece86', 'eec848 f2e5c6 736340 84b86d', 'f7de68 f8efda 89774f a0cf88'),
+  orangeFrog: coat('背部 肚皮 腮红 条纹', 'f7a846 fff0d2 f28d79 d46326', 'fba03c fff2d8 f59680 c8541e', 'f3b854 fff4dc f49b84 c96d28', 'f09238 ffeccf ee8470 bd4e1b'),
   mallard: coat('身体 头顶 胸羽', 'cacfd6 6bae5c a46e49', 'b4b6b3 2f6754 804730', 'c9c6bf 447c68 9b573a', 'a7aaa9 295655 704233')
 };
 
