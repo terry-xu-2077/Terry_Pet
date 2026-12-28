@@ -7,7 +7,7 @@ export const items = {
   bell: {label: '项圈铃铛', fields: ['项圈', '铃铛'], colors: ['#ea6568', '#ffbf36']},
   clover: {label: '四叶草', fields: ['叶片', '中心', '项圈'], colors: ['#58bc77', '#ffe172', '#268069']},
   flower: {label: '花朵', fields: ['花瓣', '花心'], colors: ['#ff94a9', '#ffd466']},
-  crown: {label: '小皇冠', fields: ['冠身', '金边', '宝石'], colors: ['#ffcf49', '#ed9133', '#ee5465']},
+  crown: {label: '小皇冠', fields: ['冠身'], colors: ['#ffcc05']},
   cap: {label: '棒球帽', fields: ['帽身', '拼色', '帽檐'], colors: ['#ee6546', '#fff8e9', '#309c98']},
   straw: {label: '小花草帽', fields: ['草帽', '帽带', '花瓣', '花心'], colors: ['#f6bd72', '#ad6642', '#fffdf1', '#ffbf28']},
   headphones: {label: '星星耳机', fields: ['外壳', '软垫', '星星'], colors: ['#ff9fb5', '#d35877', '#fff2f1']}
@@ -37,6 +37,8 @@ export function readOutfit(pet, saved) {
       if (outfit.colors[id]) continue;
       outfit.colors[id] = items[id].colors.map((fallback, i) => {
         const hex = saved?.colors?.[id]?.[i];
+        // Upgrade the former default yellows while retaining custom colors.
+        if (id === 'crown' && typeof hex === 'string' && ['#f4e466', '#ffcf49'].includes(hex.toLowerCase())) return fallback;
         return typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback;
       });
     }

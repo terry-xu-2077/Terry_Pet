@@ -39,30 +39,26 @@ function straw(s, head, [straw, ribbon, petals, center], roll = 0.17) {
   flower(s, top.offset(12, 4.4, 17.2, 0.48, -0.26), [petals, center], 5.75);
 }
 
-function crown(s, head, [gold, trim, gem], species) {
-  // The little coronet sits between the ears or just behind the eye ridges.
+function crown(s, head, [gold, lining], species) {
   const cat = species === '猫', frog = species === '青蛙';
   const size = cat ? 0.82 : 1;
-  const base = head.offset(0, frog ? 10.7 : cat ? 18.6 : 18, frog ? 6 : 0, -0.08, -0.38, 0.1);
-  const piece = (id, x, y, z, w, h, d) =>
-    oval(s, id, base, x*size, y*size, z*size, w*size, h*size, d*size);
-  piece(trim, 0, 0.4, 0, 10.6, 1.85, 8.9);
-  piece(gold, 0, 3.1, 0, 10.9, 3.6, 9.3);
-  piece(gold, 0, 4.9, 0, 10.3, 2.85, 8.8);
+  const base = head.offset(0, frog ? 14.7 : cat ? 18.6 : 18, frog ? 1 : 0, 0, frog ? -0.24 : -0.4, 0);
+  // A smooth base and five identical tapered panels with rounded tips.
+  oval(s, lining, base, 0, 3.5*size, 0, 8.4*size, 2.8*size, 8.4*size);
   for (let i = 0; i < 5; i++) {
-    const angle = i * TAU / 5;
-    const dx = Math.sin(angle), dz = Math.cos(angle);
-    const height = i === 0 ? 13 : dz < 0 ? 5.2 : 9;
-    for (let j = 0; j < 5; j++) {
-      const t = j / 4;
-      const r = 4.45 - 3.35 * t;
-      piece(gold, dx * (7.1 + 4.3*t), 3 + height*t, dz * (5.9 + 2.7*t), r, 3.4 - t, r);
+    const panel = base.offset(0, 0, 0, TAU * i / 5);
+    const wall = panel.offset(0, 3.2*size, 8*size, 0, 0.31);
+    for (const inside of [true, false]) {
+      const id = inside ? lining : gold;
+      const face = wall.offset(0, (inside ? 0.42 : 0)*size, (inside ? -0.94 : 0)*size);
+      oval(s, id, face, 0, 1*size, 0, 6.6*size, 4.5*size, 2.35*size);
+      oval(s, id, face, 0, 5.2*size, 0, 3.2*size, 6.4*size, 1.9*size);
+      for (const sign of [-1, 1]) {
+        const edge = face.offset(sign*2.3*size, 5*size, 0, 0, 0, sign*0.415);
+        oval(s, id, edge, 0, 0, 0, 1.4*size, 6.6*size, 1.4*size);
+      }
     }
-    addBall(s, base.at(11.4*dx*size, (5.8 + height)*size, 8.6*dz*size), 2.45*size, gold);
   }
-  piece(trim, 0, 4.6, 9.4, 3.7, 4.05, 1.6);
-  piece(gem, 0, 4.6, 10.2, 2.75, 3.15, 1.55);
-  piece(gold, -0.82, 5.9, 11.55, 0.55, 0.65, 0.35);
 }
 
 function headphones(s, head, [shell, cushion, star], width = 20.7) {
@@ -86,7 +82,7 @@ function headphones(s, head, [shell, cushion, star], width = 20.7) {
 export function buildHead(s, rig, choice, colors, pet) {
   const mount = rig.hat;
   const head = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
-  if (choice === 'crown') return crown(s, head, colors, pet.species);
+  if (choice === 'crown') return crown(s, frame(rig.joints.head, rig.axes.head), colors, pet.species);
   if (choice === 'headphones') return headphones(s, head, colors, mount?.width);
   const hat = mount ? head.offset(0, mount.brimRise, mount.brimForward, 0, mount.brimPitch) : head;
   if (choice === 'cap') cap(s, hat, colors);

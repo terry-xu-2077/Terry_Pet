@@ -1,12 +1,14 @@
 import {addOval, addBall} from '../../engine/render/surface.js';
 import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
-import {V3, add3, xfAxesXYZ, lerp3, turnAxes, smoothstep, mix, sinC, TAU} from '../../engine/math.js';
+import {V3, add3, xfAxesXYZ, lerp3, turnAxes, smoothstep, mix, sinC, TAU, sub3, len3} from '../../engine/math.js';
 import {coatPalette} from '../coat-colors.js';
 import {sides} from './clips.js';
+import {tongueTip} from './tongue.js';
 
 const BODY = 1, HEAD = 2, BROW = 3, EYE = 4, RIM = 5, BELLY = 6, ARM = 7, LEG = 8;
 const dark = packRGBA(33, 24, 19), pink = packRGBA(230, 130, 120);
+const TONGUE = 9, rose = packRGBA(249, 111, 135);
 const at = (origin, axes, x, y, z) => add3(origin, xfAxesXYZ(axes, x, y, z));
 const eyeRadius = 4.25;
 const browX = 13, browY = 13.2;
@@ -22,14 +24,15 @@ export const skeleton = {
       {id:s+'Hand', parent:s+'Shoulder', contact:s+'Hand', point:rig => rig.target(s+'Hand')},
       {id:s+'Hip', parent:'body', offset:V3(d * 16, -1, -9)},
       {id:s+'Knee', parent:s+'Hip', point:(rig, j, a) => {
-        const {extend, tuck} = rig.legs;
-        return at(j[s+'Hip'], a.body, d * (6 - 6 * extend - 3 * tuck), -6, 10 - 28 * extend);
+        const {extend, tuck, crawl} = rig.pose.legs;
+        const step = crawl * (rig.pose[s+'Foot'].z + 14);
+        return at(j[s+'Hip'], a.body, d * (6 - 6 * extend - 3 * tuck), -6, 10 - 28 * extend + 0.48 * step);
       }},
       {id:s+'Foot', parent:s+'Knee', contact:s+'Foot', point:rig => rig.target(s+'Foot')}
     ])
   ],
   constrain(pose, {place0}) {
-    return {target:key => place0(pose[key]), legs:pose.legs};
+    return {target:key => place0(pose[key]), pose};
   }
 };
 
@@ -53,6 +56,21 @@ function build(surface, rig) {
   torso(HEAD, j.head, a.head, 27.5, 16.6 - 2 * flat, 22);
   torso(BELLY, at(j.head, a.head, 0, -7 - 3 * puff, 5 + 6 * puff), a.head,
     15.4, 7 - flat + puff * 5, 10 + 7 * puff);
+
+  if (p.tongue.extend > 0.01) {
+    const start = at(j.head, a.head, 0, mouth(rig).lip, 21.5);
+    const tip = tongueTip(rig, start);
+    const length = len3(sub3(tip, start));
+    const segments = Math.max(2, Math.ceil(length / 1.45));
+    const size = Math.max(0.01, smoothstep(0, 4, length));
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const point = lerp3(start, tip, t);
+      point.y += Math.sin(Math.PI*t) * length * (0.12 - 0.09 * p.tongue.extend);
+      const radius = 2.55 - 0.65*t + 1.8 * smoothstep(0.78, 1, t);
+      addBall(surface, point, radius * size, TONGUE);
+    }
+  }
 
   for (const [side, d] of sides) {
     // Independent domes rise above the crown even with the eyes shut.
@@ -108,6 +126,7 @@ function material([green, cream, blush, stripe]) {
       const b = rig.joints.body, axis = rig.axes.body;
       return (id, x, y, z, light, rim) => {
         if (id === EYE) return dark;
+        if (id === TONGUE) return velvet32(rose, light, rim);
         let color = id === BELLY ? cream : id === RIM ? rimColor : green;
         if (id === HEAD || id === BODY) {
           const dx = x-head.x, dy = y-head.y, dz = z-head.z;

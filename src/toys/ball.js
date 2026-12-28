@@ -2,6 +2,10 @@ import {ballAimSpreadFactor} from '../engine/athletic-traits.js';
 import { DEG, clamp } from '../engine/math.js';
 const {sin, cos, abs, min, max, hypot} = Math;
 
+// Shared by the ball simulation and the contact frames in the action studio.
+export const strikePhase = 0.42, pouncePhase = 0.73;
+export const grabTime = 0.33, pullTime = 0.68, pickupDuration = 0.8;
+
 const DRAG = 1.12;
 
 // Integral of the rolling speed multiplier, until the next wall bounce.

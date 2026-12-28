@@ -153,7 +153,7 @@ test('Every arena pet finds a shooting position and has its own accuracy', () =>
     world.planBallShot = (pet, animalId, distance) => planGoalShot(world, pet, animalId, goal, facilities, distance);
     Object.assign(actor, {x: goal.x, y: 585, yaw: Math.PI, autoPlay: true, ballInterest: 1});
     Object.assign(world.toy, {x: goal.x, y: 510, vx: 0, vy: 0});
-    const standOff = (animal.species === '鸭' ? 42 : 49) * scale;
+    const standOff = (animal.ballReach ?? (animal.species === '鸭' ? 42 : 49)) * scale;
     const initialPlan = world.planBallShot(actor, animal.id, standOff);
     assert.equal(initialPlan.ready, false, animal.id);
     assert.notEqual(initialPlan.approach.x, actor.x, animal.id);

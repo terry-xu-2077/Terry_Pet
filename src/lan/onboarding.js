@@ -780,10 +780,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       ['#49352d', '#edb85e'], ['#333139', '#b3becc'], ['#864b3d', '#ffc478'],
       ['#43515e', '#abd4db'], ['#af7436', '#ffe190'], ['#70465e', '#f4b3ad']
     ],
-    crown: [
-      ['#ffcf49', '#ed9133', '#ee5465'], ['#ffdb74', '#d78e26', '#329b99'],
-      ['#e3efff', '#90a5ca', '#6470df'], ['#ffd4af', '#cf8366', '#bf537c']
-    ],
+    crown: [['#ffcc05'], ['#ffdb74'], ['#e3efff'], ['#ffd4af']],
     headphones: [
       ['#ff9fb5', '#d35877', '#fff6e8'], // 草莓奶昔
       ['#7ec4f5', '#4285b8', '#ffe478'], // 晴空星光

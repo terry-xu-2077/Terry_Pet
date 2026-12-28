@@ -1,11 +1,12 @@
 import {createPlayer} from '../../engine/runtime.js';
 import {clamp, follow, mix, smoothstep, wrapAngle} from '../../engine/math.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
-import {hitBall} from '../../toys/ball.js';
+import {hitBall, strikePhase} from '../../toys/ball.js';
 import {takeoff, landing} from './clips.js';
+import {aimTongue, ballReach} from './tongue.js';
 
 export function createFrogBehavior(animal, world, random = Math.random) {
-  let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null;
+  let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null, contact = null;
   const player = createPlayer(animal, {
     onEnd() {
       if (actor.mode !== 'tennis') actor.mode = 'follow';
@@ -21,6 +22,7 @@ export function createFrogBehavior(animal, world, random = Math.random) {
   function selectMode(mode) {
     if (actor.grabbed) return;
     leap = null;
+    contact = null;
     actor.autoPlay = actor.following = false;
     actor.mode = mode;
     actor.speed = actor.restTime = 0;
@@ -77,26 +79,8 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       actor.ballInterest = clamp(actor.ballInterest + dt * (actor.autoPlay ? -decay : 0.042));
       if (actor.ballInterest <= (personality.ballThreshold ?? 0.24)) actor.autoPlay = false;
     }
-    const playing = actor.mode === 'tennis' || actor.autoPlay;
-    const shot = playing && !directMove && world.dragId === null ? world.planBallShot?.(actor, animal.id, 49 * scale) : null;
-    const target = playing ? (shot && !shot.ready ? shot.approach : toy) : world.pointer;
-    const dx = target ? target.x - actor.x : 0, dy = target ? target.y - actor.y : 0;
-    const dist = Math.hypot(dx, dy);
-    const stop = scale * (shot ? (shot.ready ? 60 : 3) : playing ? 37 : directMove ? 6 : 42);
-    const turn = dist > scale ? wrapAngle(Math.atan2(dx, dy) - actor.yaw) : 0;
-
-    if (actor.clip === 'tap') {
-      const impact = animal.clips.tap.duration * 0.43;
-      if (playing && world.dragId === null && previous < impact && actor.clipTime >= impact &&
-          (shot ? shot.ready : dist < 74 * scale)) {
-        hitBall(toy, world, actor, shot?.power ?? (0.7 + 0.22 * random()), random, shot?.aim);
-      }
-      return;
-    }
-
-    // A hop covers a fixed distance only during flight. Steering and contact
-    // are reconsidered on landing so the planted feet never skate to a target.
-    if (actor.speed === 0) leap = null; // External ball interception takes over movement.
+    // Finish landing before measuring the remaining distance for a crawl.
+    if (actor.speed === 0) leap = null;
     if (leap) {
       const t = (leap.elapsed += dt) / leap.duration;
       const progress = clamp((t - takeoff) / (landing - takeoff));
@@ -105,7 +89,24 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * step, actor.y + Math.cos(actor.yaw) * step));
       if (t < 0.98) return;
       leap = null;
-      actor.speed = 0;
+    }
+    actor.speed = 0;
+    const playing = actor.mode === 'tennis' || actor.autoPlay;
+    const shot = playing && !directMove && world.dragId === null ? world.planBallShot?.(actor, animal.id, ballReach * scale) : null;
+    const target = playing ? (shot && !shot.ready ? shot.approach : toy) : world.pointer;
+    const dx = target ? target.x - actor.x : 0, dy = target ? target.y - actor.y : 0;
+    const dist = Math.hypot(dx, dy);
+    const stop = scale * (shot ? (shot.ready ? ballReach + 10 : 3) : playing ? ballReach : directMove ? 6 : 42);
+    const turn = dist > scale ? wrapAngle(Math.atan2(dx, dy) - actor.yaw) : 0;
+
+    if (actor.clip === 'tap') {
+      const impact = animal.clips.tap.duration * strikePhase;
+      if (!contact && actor.clipTime >= impact) contact = {x:toy.x, y:toy.y};
+      if (playing && world.dragId === null && previous < impact && actor.clipTime >= impact &&
+          (shot ? shot.ready : dist < (ballReach + 12) * scale)) {
+        hitBall(toy, world, actor, shot?.power ?? (0.7 + 0.22 * random()), random, shot?.aim);
+      }
+      return;
     }
 
     actor.following = !!target && dist > stop + 2 * scale;
@@ -114,14 +115,27 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       actor.restTime = 0;
     }
     if (playing && world.dragId === null && simTime - lastHit > 0.68 &&
-        (shot ? shot.ready : dist < 53 * scale) && (Math.abs(turn) < 0.47 || dist < 9 * scale)) {
+        (shot ? shot.ready : dist < (ballReach + 8) * scale) && (Math.abs(turn) < 0.47 || dist < 9 * scale)) {
       lastHit = simTime;
+      contact = null;
       player.play('tap', 0.07);
       return;
     }
     if (actor.following && Math.abs(turn) < 0.16) {
-      const run = !actor.runTired && world.pursuit !== 0 && dist - stop > 52 * scale;
-      const clip = run ? 'run' : 'walk';
+      const remaining = (dist - stop) / scale;
+      if (remaining <= 44 || world.pursuit === 0 || actor.runTired) {
+        const {duration, stride} = animal.clips.walk;
+        const step = Math.min(remaining, stride * speedFactor * dt / duration);
+        const before = actor.clip === 'walk' ? previous : 0;
+        player.play('walk', 0.1);
+        actor.clipTime = before + step * duration / stride;
+        actor.speed = step * scale / Math.max(dt, 1e-6);
+        Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * step * scale,
+          actor.y + Math.cos(actor.yaw) * step * scale));
+        return;
+      }
+      const run = remaining > 86;
+      const clip = run ? 'run' : 'jog';
       const duration = animal.clips[clip].duration;
       const stride = run ? 114 * (world.pursuit ?? 1) : 35;
       const length = Math.min(dist - stop, stride * scale * speedFactor);
@@ -151,6 +165,7 @@ export function createFrogBehavior(animal, world, random = Math.random) {
   function evaluate() {
     const p = player.current();
     p.root.yaw = actor.yaw;
+    if (actor.clip === 'tap' && actor.mode !== 'tap') aimTongue(p, actor, contact ?? world.toy, world.scale);
     if (actor.lift > 0) {
       p.root.y += actor.lift;
       const air = smoothstep(0, 16, actor.lift);

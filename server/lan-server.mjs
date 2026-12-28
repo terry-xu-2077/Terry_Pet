@@ -147,7 +147,7 @@ export function createLanServer({port = PORT, host = HOST, roombaMinMs = 65000, 
     flower: [['#ff94a9', '#ffd466'], ['#fffdf4', '#ffd24c'], ['#ff8e72', '#ffe07d'], ['#ffd65a', '#b86b35'], ['#c8a2f8', '#ffe37a'], ['#8cc4fc', '#ffde6b']],
     cap: [['#ee6546', '#ee6546', '#309c98'], ['#456990', '#f4c95d', '#2f4b6e'], ['#5fa876', '#5fa876', '#8c5e3c'], ['#63ace5', '#b8e1ff', '#f07b67'], ['#a287de', '#d8c7ff', '#6b53a6'], ['#f2859d', '#ffc8d6', '#e05a7a']],
     straw: [['#f6bd72', '#ad6642', '#fffdf1', '#ffbf28'], ['#f2cc8f', '#d95b66', '#ff9db2', '#ffd466'], ['#ecc07d', '#456b96', '#fffdf4', '#ffd24c'], ['#f5d59c', '#578c68', '#ffd966', '#d97b34']],
-    crown: [['#ffcf49', '#ed9133', '#ee5465'], ['#e3efff', '#90a5ca', '#6470df']],
+    crown: [['#ffcc05'], ['#e3efff']],
     headphones: [['#ff9fb5', '#d35877', '#fff6e8'], ['#7ec4f5', '#4285b8', '#ffe478'], ['#78d4b4', '#3c967a', '#fffaf0'], ['#bda4f7', '#7b5ec2', '#ffe585'], ['#ffd066', '#d98c2b', '#fffdf5'], ['#fff6e8', '#b8855c', '#ffbf36']]
   };
   const pick = arr => arr[Math.floor(Math.random() * arr.length)];

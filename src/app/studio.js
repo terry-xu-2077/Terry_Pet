@@ -1,6 +1,8 @@
 import { el } from './dom.js';
 import { frameProgress, frameIndex } from '../engine/runtime.js';
 import { TAU, DEG, clamp, frac } from '../engine/math.js';
+import {drawPlayground} from '../playground/draw.js';
+import {strikePhase, pouncePhase} from '../toys/ball.js';
 const {abs, min, round} = Math;
 
 export const DIRS = [
@@ -113,7 +115,8 @@ export function createStudio(animal, renderScene, initialClip) {
     const def = animal.clips[studio.clip];
     const narrow = width <= 700;
     const cx = narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
-    const cy = narrow ? height * 0.39 : height * 0.58;
+    const showBall = animal.ballReach && ['tap', 'pounce', 'pickup'].includes(studio.clip);
+    const cy = showBall ? height * (narrow ? 0.27 : 0.5) : height * (narrow ? 0.39 : 0.58);
     const sc = min(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
     ctx.save();
     ctx.strokeStyle = '#9da9bf';
@@ -124,7 +127,16 @@ export function createStudio(animal, renderScene, initialClip) {
     ctx.stroke();
     ctx.restore();
     const p = animal.sample(studio.clip, studio.progress, studio.yawDeg * DEG);
-    animal.draw(ctx, cx, cy, sc, p, showBones, decorate);
+    if (showBall) {
+      // Scrubbing uses the same bite anchor and pickup timing as live play.
+      const pickup = studio.clip === 'pickup';
+      const impact = studio.clip === 'tap' ? strikePhase : pouncePhase;
+      const travel = pickup ? 0 : Math.max(0, studio.progress - impact) * 92;
+      const range = (animal.ballReach + travel) * sc;
+      const toy = {x:cx + Math.sin(p.root.yaw)*range, y:cy + Math.cos(p.root.yaw)*range, spin:travel/18};
+      drawPlayground(ctx, {animal, actor:{x:cx, y:cy}, pose:p, world:{scale:sc, toy, dragId:null},
+        play:pickup ? {phase:'lift', elapsed:studio.progress * def.duration} : null}, showBones, decorate);
+    } else animal.draw(ctx, cx, cy, sc, p, showBones, decorate);
     const frameIdx = frameIndex(def, studio.progress);
     el('frameInfo').textContent = `${frameIdx + 1} / ${def.frames}`;
     el('clipMeta').textContent = `${def.duration.toFixed(2)}s · ${def.loop ? '循环' : '单次'}`;

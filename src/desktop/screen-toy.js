@@ -101,7 +101,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     });
   }
 
-  function advance(dt, actor, {allow, automatic, active, time, scale, duck, screen}) {
+  function advance(dt, actor, {allow, automatic, active, time, scale, duck, screen, reach:ballReach}) {
     if (!active || !enabled) {
       clear();
       return {};
@@ -130,7 +130,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     const aim = () => {
       const dx = prop.x - actor.x, dy = prop.y - actor.y;
       const distance = Math.hypot(dx, dy);
-      const reach = 31 * scale + prop.radius * 0.45;
+      const reach = ballReach ? ballReach * scale : 31 * scale + prop.radius * 0.45;
       const ready = distance <= reach + 8 * scale && actor.speed < 11 * scale &&
         Math.abs(wrapAngle(Math.atan2(dx, dy) - actor.yaw)) < 0.38;
       const step = Math.min(230 * scale, Math.max(0, distance - reach + 9 * scale)) / Math.max(distance, 1);
@@ -161,6 +161,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
       prop.phase = prop.health ? 'rolling' : 'broken';
       prop.elapsed = 0;
       prop.struck = true;
+      prop.contact = {x:prop.x, y:prop.y};
     }
 
     if (prop.phase === 'rolling') {
@@ -212,7 +213,7 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     }
     if (time - (lastUpdate ?? -1) >= 1 / 30 - 1e-5) paint(time);
     return phase === 'swat' ? {active: true, face:prop, job:{phase, elapsed}, strike: null} :
-      prop.struck && elapsed < 0.44 ? {active: true, strike: elapsed} : {};
+      prop.struck && elapsed < 0.44 ? {active: true, strike: elapsed, contact:prop.contact} : {};
   }
 
   function paint(time) {

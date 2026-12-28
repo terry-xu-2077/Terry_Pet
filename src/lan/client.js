@@ -3,6 +3,7 @@ import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {createPlayground} from '../playground/scene.js';
 import {carriedBallScale, yarnCarryWeight, yarnInMouth, yarnPlayPose} from '../toys/yarn-play.js';
+import {aimTongue} from '../animals/frog/tongue.js';
 import {drawArenaBall, getBallSpec, pickRandomBall} from './balls.js';
 import {TAU, clamp, follow, mix, wrapAngle} from '../engine/math.js';
 import {
@@ -1317,7 +1318,7 @@ function drawNameTag(ctx, x, y, petName, ownerName, isSelf, scale) {
 
 const IS_MOBILE_DEVICE = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
 const PEER_SPRITE_W = 240;
-const PEER_SPRITE_H = 220;
+const PEER_SPRITE_H = 236;
 const PEER_SPRITE_AX = 120;
 const PEER_SPRITE_AY = 152;
 let backdropCache = null;
@@ -1568,6 +1569,7 @@ function renderAll(nowSec, dt, sunspot) {
         const play = scene.play;
         rp = yarnPlayPose(peer.animal, rp, play?.slot === peer.uuid ? play : null,
           play?.struck === peer.uuid ? play.strike_elapsed : null);
+        aimTongue(rp, peer, play?.contact ?? toy, scale);
         const drawPet = () => drawPeerAnimal(ctx, peer, peer.x, peer.y, scale, rp, frameMs, peerRasterBudget);
         if (carried !== null && play?.slot === peer.uuid) drawCarriedBall(peer.animal, rp, peer, drawPet);
         else drawPet();
@@ -1926,7 +1928,7 @@ function loop(ts) {
     strike_elapsed:remotePlay.job.strike_elapsed + max(0, ts - remotePlay.received) / 1000};
   const companions = [...peers.values()].map(peer => ({
     slot:peer.uuid, x:peer.x, y:peer.y, yaw:peer.yaw, scale:world.scale, moving:peer.remoteSpeed > 12 * world.scale,
-    is_duck:peer.animal.species === '鸭',
+    is_duck:peer.animal.species === '鸭', ball_reach:peer.animal.ballReach,
     airborne:peer.lift > 0 || peer.clip === 'fly',
     play_available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
     available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),

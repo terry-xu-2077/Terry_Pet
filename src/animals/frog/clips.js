@@ -1,5 +1,6 @@
 import {createPose} from '../../engine/pose.js';
-import {bump, clamp, cosC, sinC, smoothstep, win} from '../../engine/math.js';
+import {bump, clamp, cosC, frac, sinC, smoothstep, win} from '../../engine/math.js';
+import {grabTime, pullTime, pickupDuration, strikePhase, pouncePhase} from '../../toys/ball.js';
 
 export const sides = [['left', 1], ['right', -1]];
 export const frogPose = createPose({
@@ -7,9 +8,10 @@ export const frogPose = createPose({
   body: {x:0, y:18, z:-4, pitch:0, roll:0},
   head: {x:0, y:6, z:13, yaw:0, pitch:-0.36, roll:0},
   face: {blink:0, puff:0, open:0},
+  tongue: {extend:0, grip:0, aimed:0, x:0, y:0},
   leftHand: {x:18, y:0, z:16}, rightHand: {x:-18, y:0, z:16},
   leftFoot: {x:23, y:0, z:-12}, rightFoot: {x:-23, y:0, z:-12},
-  legs: {extend:0, tuck:0},
+  legs: {extend:0, tuck:0, crawl:0},
   fx: {phase:0, zzz:0, ripple:0}
 }, ['root.yaw','root.roll','head.yaw']);
 
@@ -19,6 +21,32 @@ function idle(q) {
   p.head.pitch += 0.028 * sinC(q);
   p.face.blink = bump(q, 0.7, 0.034);
   p.face.puff = 0.07 * (1 - cosC(q));
+  return p;
+}
+
+// Diagonal pairs trade support. The planted half travels back exactly as
+// fast as the body advances, with a short overlap between steps.
+const crawlStride = 32;
+function crawl(q) {
+  const p = frogPose.rest();
+  const sway = sinC(q);
+  p.legs.crawl = 1;
+  p.body.y -= 2.1 + 0.65 * cosC(2*q);
+  p.body.x = 2.1 * sway;
+  p.body.roll = -0.085 * sway;
+  p.head.yaw = 0.095 * sinC(q - 0.12);
+  p.head.pitch += 0.095 + 0.04 * sinC(2*q);
+  for (const [side, d] of sides) {
+    for (const front of [true, false]) {
+      const foot = p[side + (front ? 'Hand' : 'Foot')];
+      const t = frac(q + (d > 0 ? 0 : 0.5) + (front ? 0 : 0.54));
+      const swing = clamp((t - 0.56) / 0.44);
+      const lift = Math.sin(Math.PI * swing) ** 2;
+      foot.z += crawlStride * (0.28 - t + smoothstep(0, 1, swing)) + (front ? 4 : -2);
+      foot.x += d * (2 + 3 * lift);
+      foot.y = (front ? 5.6 : 4.6) * lift;
+    }
+  }
   return p;
 }
 
@@ -72,7 +100,7 @@ function croak(q) {
   return p;
 }
 
-function strike(q) {
+function eat(q) {
   const p = frogPose.rest();
   const lean = bump(q, 0.43, 0.33);
   p.body.pitch = 0.14 * lean;
@@ -86,6 +114,29 @@ function strike(q) {
     p[side + 'Hand'].z += 19 * lean;
     p[side + 'Hand'].y += 5 * bump(q, 0.26, 0.17);
   }
+  return p;
+}
+
+function flick(p, q, impact, windup, release) {
+  const lean = bump(q, impact, windup * 2);
+  p.body.z += 2.2 * lean;
+  p.head.y -= 2.8 * lean;
+  p.head.pitch += 0.27 * lean;
+  p.face.open = smoothstep(impact - windup * 1.5, impact - windup, q) *
+    (1 - smoothstep(release, release + 0.08, q));
+  p.tongue.extend = smoothstep(impact - windup, impact, q) * (1 - smoothstep(impact, release, q));
+  return p;
+}
+
+function pickup(q) {
+  const p = frogPose.rest();
+  const t = q * pickupDuration;
+  const dip = smoothstep(0, grabTime, t) * (1 - smoothstep(grabTime, pullTime, t));
+  p.head.pitch += 0.34 * dip;
+  p.head.y -= 3 * dip;
+  p.face.open = smoothstep(0.07, 0.19, t) * (1 - 0.68 * smoothstep(grabTime, pullTime, t));
+  p.tongue.extend = smoothstep(0.16, grabTime, t);
+  p.tongue.grip = smoothstep(grabTime, pullTime, t);
   return p;
 }
 
@@ -140,17 +191,19 @@ function clip(label, duration, frames, pose, loop = false) {
 
 export const frogClips = {
   idle: clip('待机', 3.1, 48, idle, true),
-  walk: clip('小跳', 0.45, 24, q => hop(q, 7), true),
+  walk: {...clip('爬行', 0.64, 32, crawl, true), stride:crawlStride},
+  jog: clip('小跳', 0.45, 24, q => hop(q, 7), true),
   run: clip('连跳', 0.38, 24, q => hop(q, 20), true),
   jump: clip('弹跳', 1.08, 48, q => hop(q, 40)),
-  pounce: clip('扑球', 1.55, 48, q => hop(q, 30)),
-  tap: clip('拍地', 0.56, 24, strike),
+  pounce: clip('扑球', 1.55, 48, q => flick(hop(q, 30), q, pouncePhase, 0.095, 0.86)),
+  tap: clip('弹舌击球', 0.56, 24, q => flick(frogPose.rest(), q, strikePhase, 0.21, 0.7)),
+  pickup: clip('卷舌捡球', pickupDuration, 40, pickup),
   tilt: clip('歪头', 1.8, 42, tilt),
   croak: clip('鼓腮', 1.3, 36, croak),
   sit: clip('蹲坐', 2.8, 36, q => rest(q, false), true),
   roll: clip('翻肚皮', 2.45, 60, roll),
   swim: clip('蛙泳', 1.3, 36, swim, true),
-  eat: clip('进食', 1.08, 30, strike, true),
+  eat: clip('进食', 1.08, 30, eat, true),
   drink: clip('喝水', 1.6, 36, q => {
     const p = rest(q, false);
     const sip = win(q, 0, 1, 0.28);

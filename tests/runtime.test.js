@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {siamese, cats} from '../src/animals/cat/index.js';
 import {desktopTypingPose} from '../src/desktop/typing.js';
 import {frog} from '../src/animals/frog/index.js';
+import {tongueTip} from '../src/animals/frog/tongue.js';
+import {yarnCarryWeight, yarnInMouth} from '../src/toys/yarn-play.js';
 import {animals} from '../src/animals/catalog.js';
 import {duckling, ducks} from '../src/animals/duckling/index.js';
 import {createPlayer, frameIndex, frameProgress} from '../src/engine/runtime.js';
@@ -17,7 +19,7 @@ function finite(joints) {
   }
 }
 
-for (const [animal, expected] of [...cats.map(a => [a, 5264]), ...ducks.map(a => [a, 4720]), [frog, 4320]]) {
+for (const [animal, expected] of [...cats.map(a => [a, 5264]), ...ducks.map(a => [a, 4720]), [frog, 4896]]) {
   test(animal.id + ' | every preview frame at eight headings', () => {
     let count = 0;
     for (const [name, clip] of Object.entries(animal.clips)) {
@@ -472,6 +474,74 @@ test('Duckling performs autonomous quack, idle emotes, ball play and returns whe
   assert.ok(emotes > 0, 'duckling random idle emotes');
   assert.ok(playFrames > 0, 'duckling autonomous ball play');
   assert.ok(returned > 0, 'duckling returns to idle below ball-interest threshold');
+});
+
+test('Frog crawls on diagonal pairs at close range, then hops at medium range', () => {
+  const world = {scale:1.5, speedFactor:0.75, simTime:0, managedBallInterest:true,
+    pointer:{x:0, y:82 * 1.5}, bounds:(x,y) => ({x,y})};
+  const b = frog.createBehavior(frog, world);
+  const swings = new Set();
+  let previous;
+  for (let i = 0; i < 55; i++) {
+    b.update(1/60);
+    const p = b.evaluate();
+    assert.equal(b.actor.clip, 'walk');
+    assert.equal(p.root.y, 0);
+    for (const foot of frog.feet) {
+      if (p[foot].y > 2) swings.add(foot);
+      if (i > 7 && p[foot].y === 0 && previous[foot].y === 0) {
+        assert.ok(Math.abs(previous[foot].z - p[foot].z - b.actor.speed/60/world.scale) < 1e-6);
+      }
+    }
+    assert.ok(p.leftHand.y === 0 || p.rightHand.y === 0);
+    assert.ok(p.leftFoot.y === 0 || p.rightFoot.y === 0);
+    previous = p;
+  }
+  assert.equal(swings.size, 4);
+  for (let i = 0; i < 30; i++) b.update(1/60);
+  assert.equal(b.actor.speed, 0);
+  world.pointer.y = b.actor.y + 110 * world.scale;
+  b.update(1/60);
+  assert.equal(b.actor.clip, 'jog');
+});
+
+test('Frog strikes on tongue contact and reels a fetched ball to the mouth', () => {
+  for (const mode of ['solo', 'tennis', 'fetch']) {
+    const scene = createPlayground({random:() => 0.42});
+    scene.resize(1200, 800, 1.4, 100, 700);
+    scene.switchAnimal(animals.find(a => a.id === 'frog'));
+    const {actor, world} = scene;
+    const {toy, scale} = world;
+    actor.yaw = Math.PI/2;
+    Object.assign(toy, {x:actor.x + 220*scale, y:actor.y});
+    if (mode === 'tennis') scene.selectMode(mode);
+    else scene.requestBallPlay(mode);
+    let windingUp = false, contact = false, reeling = false, done = false;
+    for (let i = 0; i < 210 && !done; i++) {
+      scene.advance(1/60);
+      const p = scene.pose, tip = tongueTip(frog.solve(p));
+      if (!contact && p.tongue.extend > 0.1 && p.tongue.extend < 0.9) {
+        windingUp = true;
+        assert.equal(Math.hypot(toy.vx, toy.vy), 0);
+      }
+      const grip = yarnCarryWeight(scene.play);
+      if (!contact && (grip !== null || Math.hypot(toy.vx, toy.vy) > 0)) {
+        assert.ok(windingUp && p.tongue.extend > 0.97, mode);
+        assert.ok(Math.hypot(tip.x - (toy.x-actor.x)/scale, tip.y - (toy.y-actor.y)/scale) < 12);
+        contact = true;
+      }
+      if (mode === 'fetch' && grip !== null) {
+        const mouth = yarnInMouth(frog, p);
+        const x = (toy.x-actor.x)/scale * (1-grip) + mouth.x * grip;
+        const y = (toy.y-actor.y)/scale * (1-grip) + mouth.y * grip;
+        assert.ok(Math.abs(p.tongue.grip - grip) < 1e-6);
+        assert.ok(Math.hypot(tip.x-x, tip.y-y) <= 10.01);
+        if (grip > 0.1 && grip < 0.9) reeling = true;
+        done = scene.play.phase === 'carry' && reeling && grip === 1;
+      } else if (contact && p.tongue.extend === 0) done = true;
+    }
+    assert.ok(contact && done, mode);
+  }
 });
 
 test('Frog advances in the air, plants on landing and abandons its hop when lifted', () => {

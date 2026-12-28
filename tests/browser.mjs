@@ -60,7 +60,13 @@ try {
   assert.equal(await page.textContent('#frameInfo'), '2 / 48');
   await choose('frog');
   assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
-  assert.equal(await page.locator('#clipList button').count(), 14);
+  assert.equal(await page.locator('#clipList button').count(), 16);
+  for (const [clip, label] of [['walk', '爬行'], ['jog', '小跳'], ['tap', '弹舌击球'], ['pickup', '卷舌捡球']]) {
+    const button = page.locator('[data-clip="' + clip + '"]');
+    assert.equal(await button.textContent(), label);
+    await button.click();
+    await page.click('#stNext');
+  }
   await page.click('[data-clip="croak"]');
   await page.click('[data-clip="pounce"]');
   await choose('tuxedo');

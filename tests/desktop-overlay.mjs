@@ -271,13 +271,14 @@ try {
   assert.equal(await page.locator('[data-choice="bell"].active').count(), 1);
   assert.equal(await frameColor.inputValue(), '#315778');
   await page.click('[data-choice="crown"]');
-  const jewel = page.locator('[data-slot="head"] input').nth(2);
-  await jewel.fill('#46accb');
+  const crown = page.locator('[data-slot="head"] input');
+  assert.equal(await crown.count(), 1);
+  await crown.fill('#46accb');
   for (const breed of ['duckling', 'ginger']) {
     await page.click('.breed-tile[data-id="' + breed + '"]');
     assert.equal(await page.locator('[data-choice="glasses"].active').count(), 1);
     assert.equal(await page.locator('[data-choice="crown"].active').count(), 1);
-    assert.equal(await jewel.inputValue(), '#46accb');
+    assert.equal(await crown.inputValue(), '#46accb');
     assert.equal(await frameColor.inputValue(), '#315778');
   }
   await coat.locator('input').first().fill('#00ff00');

@@ -1,5 +1,5 @@
 import {packedColor} from '../animals/coat-colors.js';
-import {velvet32} from '../engine/render/color.js';
+import {packRGBA, velvet32} from '../engine/render/color.js';
 import {smoothstep} from '../engine/math.js';
 import {itemId} from './catalog.js';
 import {buildGlasses} from './glasses.js';
@@ -19,6 +19,15 @@ export function createDecoration(pet, outfit) {
     const choice = outfit[slot];
     const start = FIRST + (slot === 'face' ? WIRE : 0);
     const ids = outfit.colors[itemId(slot, choice)].map(hex => start + palette.push(packedColor(hex)) - 1);
+    if (choice === 'crown') {
+      const gold = palette[ids[0] - start];
+      const r = gold & 255, g = (gold >>> 8) & 255, b = (gold >>> 16) & 255;
+      // Warm yellow toward amber, but keep neutral and custom hues in family.
+      const warmth = Math.max(0, Math.min(r, g) - b) / 255;
+      const lining = packRGBA(Math.round(r * (0.78 + 0.25 * warmth)),
+        Math.round(g * (0.78 - 0.025 * warmth)), Math.round(b * 0.78));
+      ids.push(start + palette.push(lining) - 1);
+    }
     return {build: builders[slot], choice, ids};
   });
   const customSkin = outfit.coat?.id === pet.id ? pet.createSkin(outfit.coat.colors) : null;
@@ -43,6 +52,7 @@ export function createDecoration(pet, outfit) {
       }
     };
   };
+  decorate.glasses = outfit.face === 'glasses';
   decorate.skin = customSkin;
   decorate.palette = palette;
   return decorate;

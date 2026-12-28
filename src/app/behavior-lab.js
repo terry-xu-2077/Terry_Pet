@@ -228,16 +228,19 @@ export function createBehaviorLab() {
     const {world, actor, encounter} = scene;
     const ballSpeed = Math.hypot(world.toy.vx, world.toy.vy) / world.scale;
     const {intent, scores, reason, eta} = scene.decision;
+    const frog = scene.animal.id === 'frog';
+    const phase = (frog && scene.play?.phase === 'lift') ? '卷舌捡球' :
+      (frog && scene.play?.phase === 'swat') ? '弹舌击球' : phases[scene.play?.phase];
     const action = scene.play?.phase === 'pounce' && scene.animal.species === '鸭' ? '飞扑' :
-      phases[scene.play?.phase] ?? labels[actor.clip] ?? actor.clip;
+      phase ?? (frog ? scene.animal.clips[actor.clip]?.label : labels[actor.clip]) ?? actor.clip;
     if (intent !== last.intent || scene.play?.phase !== last.phase) {
       force = true;
-      record((phases[scene.play?.phase] ?? intents[intent]) + ' · ' + reasons[reason]);
+      record((phase ?? intents[intent]) + ' · ' + reasons[reason]);
     }
     const greeting = Boolean(encounter?.greet);
     if (last.clip !== actor.clip && !phases[scene.play?.phase]) record('宠物 · ' + action);
     if (greeting && !last.greeting) record('宠物朝同伴打招呼');
-    if (scene.playedBall && !last.played) record('球被拍动');
+    if (scene.playedBall && !last.played) record(frog ? '舌尖击中球' : '球被拍动');
     if (last.rolling && ballSpeed < 4) record('球停下');
     if (last.moving && !companion?.actor.moving) record('同伴停下');
     last = {intent, phase:scene.play?.phase, clip:actor.clip, greeting, played:scene.playedBall, rolling:ballSpeed >= 4, moving:companion?.actor.moving};

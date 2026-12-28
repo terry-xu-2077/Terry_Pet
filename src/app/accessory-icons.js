@@ -15,10 +15,7 @@ const icons = {
   clover: `<path d="M33 31Q37 44 29 51" stroke="var(--c2)" stroke-width="4" fill="none"/>
     ${[0,90,180,270].map(a=>'<path transform="rotate('+a+' 34 26)" d="M34 26C4 29 9 8 21 13C20 -1 39 -1 34 26Z" fill="var(--c0)"/>').join('')}
     <circle cx="34" cy="26" r="5" fill="var(--c1)"/>`,
-  crown: `<path fill="var(--c0)" d="M11 17L24 27L34 9L44 27L57 17L52 43H16Z"/>
-    <path fill="var(--c1)" d="M15 38Q34 41 53 38V45Q34 48 15 45Z"/>
-    <g fill="var(--c0)"><circle cx="11" cy="16" r="4"/><circle cx="34" cy="9" r="4"/><circle cx="57" cy="16" r="4"/></g>
-    <path fill="var(--c2)" d="M34 25L40 33L34 41L28 33Z"/><path stroke="white" d="M34 30L32 33"/>`,
+  crown: `<path fill="var(--c0)" d="M9 41V22L12 13Q14 8 16 13L19 22L22 13Q24 8 26 13L29 22L32 13Q34 8 36 13L39 22L42 13Q44 8 46 13L49 22L52 13Q54 8 56 13L59 22V41Q59 46 34 46Q9 46 9 41Z"/>`,
   cap: `<path d="M28 31Q6 28 4 38Q4 45 34 41Z" fill="var(--c2)"/>
     <path d="M16 32Q13 8 37 7Q59 6 61 31Q42 40 16 32Z" fill="var(--c0)"/>
     <path d="M37 7Q56 8 61 31L38 35Q31 15 37 7Z" fill="var(--c1)"/>

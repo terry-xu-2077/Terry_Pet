@@ -2,6 +2,7 @@ import {createBrain} from '../behavior/brain.js';
 import {createYarnCue, createYarnInterest} from '../behavior/interest.js';
 import {createBallPlay, moveAerial, ballPlayPose, pursuitSpeed} from '../behavior/play.js';
 import {animals} from '../animals/catalog.js';
+import {aimTongue} from '../animals/frog/tongue.js';
 import { createBall, updateBall, dragBall, throwBall } from '../toys/ball.js';
 import { clamp, wrapAngle } from '../engine/math.js';
 import {inPetGrabArea, petGrabArea, userFacingYaw} from './pet-grab.js';
@@ -160,7 +161,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       world.pointer = null;
     }
     const self = {slot, x:actor.x,y:actor.y,yaw:actor.yaw,scale, airborne:held, is_duck:animal.species === '鸭',
-      moving:actor.speed > 10 * scale,
+      moving:actor.speed > 10 * scale, ball_reach:animal.ballReach,
       ball_drive: world.petPersonality?.ballDrive ?? animal.personality?.ballDrive,
       play_available: !napping && !held && !facilitySleep && ['idle','sit','walk','jog','run'].includes(actor.clip)};
     const managed = autonomous && !remotePlay;
@@ -254,7 +255,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     }
     if (activePlay && !held) {
       if (actor.mode !== 'follow' || actor.autoPlay || actor.returning) behavior.selectMode('follow');
-      const guide = reacting ? {target:brain.state.target, face:toy} : yarnPlayGuide(ownPlay, slot, actor, toy, bounds(rawCursor.x, rawCursor.y), scale);
+      const guide = reacting ? {target:brain.state.target, face:toy} : yarnPlayGuide(ownPlay, slot, actor, toy, bounds(rawCursor.x, rawCursor.y), scale, animal.ballReach);
       world.pointer = guide.target ? bounds(guide.target.x, guide.target.y) : null;
       world.directMove = Boolean(world.pointer);
       if (!world.pointer && actor.speed < 10 * scale) face(guide.face, 5.2);
@@ -308,7 +309,10 @@ export function createPlayground({random = Math.random, autonomous = false, memo
         !held && actor.speed < 5 * scale && ['idle','sit'].includes(actor.clip))) faceUser(2.5);
     pose = behavior.evaluate(dt);
     if (duckEnjoying) duckPetting.apply(pose, world.simTime);
-    if (activePlay) pose = (managed ? ballPlayPose : yarnPlayPose)(animal, pose, ownPlay, strike);
+    if (activePlay) {
+      pose = (managed ? ballPlayPose : yarnPlayPose)(animal, pose, ownPlay, strike);
+      aimTongue(pose, actor, play?.contact ?? toy, scale);
+    }
   }
 
   function switchAnimal(entry) {

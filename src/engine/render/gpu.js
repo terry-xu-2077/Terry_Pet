@@ -562,6 +562,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
 vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
   vec3 ink = vec3(33.0, 24.0, 19.0) / 255.0;
   if (id == 4) return ink;
+  if (id == 9) return velvet(vec3(249.0,111.0,135.0)/255.0, shade, rim);
   vec3 col = uCoat[0];
   if (id == 6) col = uCoat[1];
   if (id == 5) col = mix(uCoat[1], uCoat[0], 0.15);

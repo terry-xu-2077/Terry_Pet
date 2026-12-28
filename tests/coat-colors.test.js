@@ -72,11 +72,27 @@ test('Round frames retain their tint across species and fit alongside existing a
   }
 });
 
+test('Crown rim and lining automatically darken the single chosen color', () => {
+  const pet = animals.find(a => a.id === 'frog');
+  for (const color of ['#ffcc05', '#80c0ec', '#aaaaaa']) {
+    const outfit = readOutfit(pet, {head:'crown', colors:{crown:[color]}});
+    const {palette:[outer, inner]} = createDecoration(pet, outfit);
+    assert.deepEqual(outfit.colors.crown, [color]);
+    assert.equal(outer, packedColor(color));
+    const rgb = value => [0,8,16].map(shift => (value >>> shift) & 255);
+    assert.ok(rgb(inner).every((v,i) => v < rgb(outer)[i]));
+    if (color === '#aaaaaa') assert.equal(new Set(rgb(inner)).size, 1);
+  }
+});
+
 test('All pets can wear the crown without losing neckwear, glasses or ear flowers', () => {
   for (const pet of animals) {
     const outfit = readOutfit(pet, {neck:'bow', head:'crown', ears:'both', face:'glasses'});
     assert.equal(outfit.head, 'crown');
-    assert.equal(outfit.colors.crown.length, 3);
+    assert.deepEqual(outfit.colors.crown, ['#ffcc05']);
+    assert.deepEqual(readOutfit(pet, {colors:{crown:['#f4e466']}}).colors.crown, outfit.colors.crown);
+    const legacy = readOutfit(pet, {head:'crown', colors:{crown:['#f7da75','#ed9133','#ee5465']}});
+    assert.deepEqual(legacy.colors.crown, ['#f7da75']);
     if (pet.species === '猫') {
       assert.equal(outfit.ears, 'both');
       assert.equal(readOutfit(pet, {head:'straw'}).head, undefined);

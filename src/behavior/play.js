@@ -28,7 +28,7 @@ export function createBallPlay(random = Math.random) {
 
 export function moveAerial(animal, job, actor, toy, scale, dt, bounds) {
   if (animal.species !== '鸭') {
-    moveYarnPounce(job, actor, toy, scale, dt, bounds);
+    moveYarnPounce(job, actor, toy, scale, dt, bounds, animal.ballReach);
     return;
   }
   const elapsed = job.elapsed;

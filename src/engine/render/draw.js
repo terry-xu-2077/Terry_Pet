@@ -24,6 +24,7 @@ function drawSkeletonOverlay(c, rig) {
 // A surface is scratch storage only; a completed draw is copied to the host canvas.
 export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null, gpuSamples = 0) {
   const {pose} = rig;
+  rig.glasses = Boolean(decorate?.glasses);
   const owner = c.canvas.ownerDocument;
   const win = owner.defaultView;
   const dpr = min(win?.devicePixelRatio || 1, 2);

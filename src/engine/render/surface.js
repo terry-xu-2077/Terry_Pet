@@ -2,7 +2,7 @@ import { clamp } from '../math.js';
 const {sqrt, min, max, hypot, floor, ceil, round} = Math;
 
 export const MODEL_W = 216;
-export const MODEL_H = 200;
+export const MODEL_H = 224; // Room below the feet for a forward tongue strike.
 export const MODEL_X0 = 108;
 export const MODEL_Y0 = 142;
 export const OUTLINE_R_MODEL = 2.65; // Crisp kawaii sticker outline (~3.8% of head width)

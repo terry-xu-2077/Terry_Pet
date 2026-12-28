@@ -54,6 +54,7 @@ struct PetPoint {
     yaw: f64,
     #[serde(default)]
     is_duck: bool,
+    ball_reach: Option<f64>,
     #[serde(default)]
     ball_drive: f64,
     agility: Option<f64>,
