@@ -3,14 +3,13 @@ import {createPet} from './pet-instance.js';
 import {createPetMenu, createBoxMenu} from './menu.js';
 import {buildControlPoints, bounceBallInPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
 import {propPosition} from '../behavior/antics/choreography.js';
-import {ballTypeKey, playZoneKey, randomDesktopBall, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
+import {ballTypeKey, maxDesktopPets, playZoneKey, randomDesktopBall, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
 import {desktopYarnBounds, desktopYarnOpenEdges} from './yarn-play.js';
 import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
 import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
-const MAX_PETS = 6;
 const {invoke} = window.__TAURI__.core;
 const canvas = document.getElementById('pet');
 document.body.classList.add('overlay');
@@ -585,7 +584,7 @@ function displayAt(x, y) {
 }
 
 function syncRoster() {
-  const count = clamp(readRoster().enabled.length, 1, MAX_PETS);
+  const count = clamp(readRoster().enabled.length, 1, maxDesktopPets);
   for (let slot = 0; slot < count; slot++) {
     if (pets.has(slot)) continue;
     const pet = createPet(host, slot);

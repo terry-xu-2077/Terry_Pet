@@ -67,9 +67,8 @@ export function presetForAnimal(animalId) {
   return buildPersonality({talkative: 0.62, playful: 0.68, lazy: 0.38, ballDrive: 0.65}, '鸭鸭性格');
 }
 
-export function randomPet(traits, budget = traits?.budget) {
+export function randomPet(traits, budget = traits?.budget, animal = animals[Math.floor(Math.random() * animals.length)]) {
   const pick = list => list[Math.floor(Math.random() * list.length)];
-  const animal = pick(animals);
   const outfit = readOutfit(animal, {});
   outfit.coat = {id: animal.id, colors: randomCoat(animal.id)};
   const base = presetForAnimal(animal.id);
@@ -82,6 +81,11 @@ export function randomPet(traits, budget = traits?.budget) {
   return {animalId: animal.id, outfit, pointBudget: budget, personality: buildPersonality({...base, ...allocation})};
 }
 
+function usesDefaultPetName(profile, animal) {
+  const name = String(profile?.petName ?? '').trim();
+  return !name || (profile.petNameIsDefault ?? name === animal.label);
+}
+
 export function loadSavedProfile(storageKey = STORAGE_KEY) {
   try {
     const raw = localStorage.getItem(storageKey);
@@ -90,11 +94,13 @@ export function loadSavedProfile(storageKey = STORAGE_KEY) {
     if (!data || !data.username || !data.petName) return null;
     const animal = animals.find(a => a.id === data.animalId) || animals[0];
     const uuid = getOrCreatePlayerUuid(data.uuid);
+    const petNameIsDefault = usesDefaultPetName(data, animal);
     const loaded = {
       uuid,
       ...(Number.isInteger(data.pointBudget) ? {pointBudget:data.pointBudget} : {}),
       username: String(data.username).slice(0, 16),
-      petName: String(data.petName).slice(0, 16),
+      petName: petNameIsDefault ? animal.label : String(data.petName).slice(0, 16),
+      petNameIsDefault,
       animalId: animal.id,
       personality: buildPersonality(data.personality || presetForAnimal(animal.id)),
       outfit: readOutfit(animal, data.outfit)
@@ -112,7 +118,34 @@ export function saveProfile(profile, storageKey = STORAGE_KEY) {
   } catch {}
 }
 
-export function createOnboarding(onComplete, storageKey, {randomAccessoryColors = false, onAppearanceChange, traitBudget} = {}) {
+export function buildBreedButtons(grid, onSelect) {
+  for (const animal of animals) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'breed-tile';
+    button.dataset.id = animal.id;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 168;
+    canvas.height = 144;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(2, 2);
+    const pose = animal.sample(animal.species === '猫' ? 'sit' : 'idle', 0.5, 22 * DEG);
+    animal.draw(ctx, 42, animal.species === '青蛙' ? 52 : 57, 0.78, pose);
+
+    const label = document.createElement('span');
+    label.className = 'breed-tile-label';
+    label.textContent = animal.label;
+    button.append(canvas, label);
+    button.onclick = () => onSelect(animal);
+    grid.append(button);
+  }
+}
+
+export function createOnboarding(onComplete, storageKey, {
+  randomAccessoryColors = false, onAppearanceChange, traitBudget, outlineScale, lockBreed = false,
+  coatContainer, useFullPreview = false
+} = {}) {
   let profileKey = storageKey;
   const modal = document.getElementById('onboardModal');
   const titleEl = document.getElementById('onboardTitle');
@@ -125,10 +158,9 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
   const resetTraitBtn = document.getElementById('resetTraitsBtn');
   const userInput = document.getElementById('inputUsername');
   const petInput = document.getElementById('inputPetName');
-  const breedGrid = document.getElementById('breedGrid');
+  const breedGrid = lockBreed ? null : document.getElementById('breedGrid');
   const accessorySlots = document.getElementById('accessorySlots');
   const submitBtn = document.getElementById('submitProfileBtn');
-  const stageShowcase = document.getElementById('stageShowcase');
   const previewCanvas = document.getElementById('previewCanvas');
   const pCtx = previewCanvas.getContext('2d');
 
@@ -197,7 +229,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
   const previewScene = createPlayground();
   let draft = null;
   let previewLayer = null;
-  let stageSize = {w: 500, h: 460, dpr: 1, scale: 1.35};
+  let stageSize = {w: 500, h: 460, scale: 1.35};
   let rafId = 0;
   let lastFrameMs = 0;
   let nextWanderAt = 0;
@@ -214,6 +246,15 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
   function getAnimal() {
     return animals.find(a => a.id === draft.animalId) || animals[0];
   }
+
+  function syncPetName() {
+    petInput.placeholder = getAnimal().label;
+    if (draft.petNameIsDefault) petInput.value = getAnimal().label;
+  }
+
+  petInput.addEventListener('input', () => {
+    draft.petNameIsDefault = !petInput.value.trim();
+  });
 
   function setSettingsOpen(open, playSound = false) {
     if (!settingsMenu) return;
@@ -246,6 +287,11 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     if (settingsMenu && !settingsMenu.hidden && !e.target.closest('.settings-wrap')) {
       setSettingsOpen(false);
     }
+  });
+  settingsBtn?.closest('.settings-wrap').addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || settingsMenu.hidden) return;
+    setSettingsOpen(false);
+    settingsBtn.focus();
   });
 
   function updateSliderVisual(input) {
@@ -283,9 +329,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   function resizeStage() {
     if (modal.hidden) return;
-    const rect = stageShowcase.getBoundingClientRect();
-    const w = Math.max(1, Math.round(rect.width));
-    const h = Math.max(1, Math.round(rect.height));
+    const {width: w, height: h} = previewCanvas.getBoundingClientRect();
     if (w < 20 || h < 20) return;
     const isMobile = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
     const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
@@ -296,7 +340,16 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       previewCanvas.height = bufH;
     }
     const scale = clamp(Math.min(w / 320, h / 300), 0.68, 1.55);
-    stageSize = {w, h, dpr, scale};
+    stageSize = {w, h, scale};
+    if (useFullPreview) {
+      const bodyScale = scale * getAnimal().bodyScale;
+      const topY = Math.min(h / 2, Math.max(22, 80 * bodyScale));
+      const bottomY = Math.max(topY, h - Math.max(22, 20 * bodyScale));
+      const petMargin = Math.min(w / 2, Math.max(22, 64 * bodyScale));
+      const ballMargin = Math.min(w / 2, 28 * Math.min(1.08, scale * 0.86));
+      previewScene.resize(w, h, scale, topY, bottomY, {petMargin, ballMargin});
+      return;
+    }
     const topY = Math.max(48, h * 0.30);
     const bottomY = Math.max(topY + 28, h * 0.86);
     previewScene.resize(w, h, scale, topY, bottomY);
@@ -311,7 +364,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
   function pickWanderTarget() {
     const {w, scale} = stageSize;
     const {topY, bottomY} = previewScene.world;
-    const marginX = Math.max(72, scale * 86);
+    const marginX = useFullPreview ? previewScene.world.petMargin : Math.max(72, scale * 86);
     const minX = Math.min(w * 0.5, marginX);
     const maxX = Math.max(w * 0.5, w - marginX);
     let tx = minX + Math.random() * Math.max(1, maxX - minX);
@@ -320,15 +373,15 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     if (a && Math.hypot(tx - a.x, ty - a.y) < 70) {
       tx = a.x < w * 0.5 ? maxX - 18 : minX + 18;
     }
-    return {x: tx, y: ty};
+    return {x: clamp(tx, minX, maxX), y: clamp(ty, topY, bottomY)};
   }
 
   function drawPreviewFrame() {
-    const {w, h, dpr} = stageSize;
+    const {w, h} = stageSize;
     pCtx.save();
-    pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pCtx.setTransform(previewCanvas.width / w, 0, 0, previewCanvas.height / h, 0, 0);
     pCtx.clearRect(0, 0, w, h);
-    drawPlayground(pCtx, previewScene, false, previewLayer);
+    drawPlayground(pCtx, previewScene, false, previewLayer, outlineScale?.());
     pCtx.restore();
   }
 
@@ -450,7 +503,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
       if (!modal.hidden) resizeStage();
-    }).observe(stageShowcase);
+    }).observe(previewCanvas);
   }
 
   function syncSlidersUI() {
@@ -474,51 +527,26 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     }
   }
 
-  // Build left 3-column pet grid once, then toggle active state
   function buildBreedGrid() {
-    if (breedGrid.children.length === animals.length) {
-      for (const btn of breedGrid.children) {
-        const isActive = btn.dataset.id === draft.animalId;
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('aria-pressed', String(isActive));
-      }
-      return;
-    }
-    breedGrid.replaceChildren();
-    for (const a of animals) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const isActive = a.id === draft.animalId;
-      btn.className = 'breed-tile' + (isActive ? ' active' : '');
-      btn.dataset.id = a.id;
-      btn.setAttribute('aria-pressed', String(isActive));
-
-      const cv = document.createElement('canvas');
-      cv.width = 168;
-      cv.height = 144;
-      const tc = cv.getContext('2d');
-      tc.scale(2, 2);
-      const clip = a.species === '猫' ? 'sit' : 'idle';
-      const p = a.sample(clip, 0.5, 22 * DEG);
-      a.draw(tc, 42, a.species === '青蛙' ? 52 : 57, 0.78, p, false, null);
-
-      const lbl = document.createElement('span');
-      lbl.className = 'breed-tile-label';
-      lbl.textContent = a.label;
-
-      btn.append(cv, lbl);
-      btn.onclick = () => {
+    if (!breedGrid) return;
+    if (!breedGrid.childElementCount) {
+      buildBreedButtons(breedGrid, animal => {
         sfx.playClick();
-        draft.animalId = a.id;
-        draft.outfit = readOutfit(a, draft.outfit);
-        if (!traitBudget) draft.personality = readTraits(presetForAnimal(a.id));
+        draft.animalId = animal.id;
+        syncPetName();
+        draft.outfit = readOutfit(animal, draft.outfit);
+        if (!traitBudget) draft.personality = readTraits(presetForAnimal(animal.id));
         syncSlidersUI();
         buildBreedGrid();
         renderAccessorySlots();
         syncPreviewAnimal();
-        sfx.playCall(a.call, 0.6);
-      };
-      breedGrid.append(btn);
+        sfx.playCall(animal.call, 0.6);
+      });
+    }
+    for (const button of breedGrid.children) {
+      const isActive = button.dataset.id === draft.animalId;
+      button.classList.toggle('active', isActive);
+      button.setAttribute('aria-pressed', String(isActive));
     }
   }
 
@@ -624,7 +652,8 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
 
   function renderAccessorySlots() {
     const animal = getAnimal();
-    accessorySlots.replaceChildren(coatControls(animal, draft.outfit, () => {
+    accessorySlots.replaceChildren();
+    (coatContainer ?? accessorySlots).replaceChildren(coatControls(animal, draft.outfit, () => {
       const ears = accessorySlots.querySelector('[data-slot="ears"]');
       if (ears) updateSlotOptionsVisuals(ears, 'ears');
       refreshPreviewLayer();
@@ -799,9 +828,11 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     return [...palette];
   }
 
-  randomizePetBtn.title = '重新随机品种、花色、配饰和性格' + (traitBudget ? '与能力配点' : '');
+  randomizePetBtn.title = (lockBreed ? '随机花色、配饰和性格' : '重新随机品种、花色、配饰和性格') +
+    (traitBudget ? '与能力配点' : '');
   randomizePetBtn.onclick = () => {
-    Object.assign(draft, randomPet(traitBudget, pointBudget));
+    Object.assign(draft, randomPet(traitBudget, pointBudget, lockBreed ? getAnimal() : undefined));
+    syncPetName();
     const animal = getAnimal();
     const nextOutfit = draft.outfit;
     const randomizedIds = new Set();
@@ -842,6 +873,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
       uuid: getOrCreatePlayerUuid(draft.uuid),
       username,
       petName,
+      petNameIsDefault: draft.petNameIsDefault,
       animalId: draft.animalId,
       ...(traitBudget ? {pointBudget} : {}),
       personality: buildPersonality(draft.personality, draft.personality.label),
@@ -864,7 +896,7 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     draft = {
       uuid: getOrCreatePlayerUuid(existingProfile?.uuid),
       username: existingProfile?.username || '',
-      petName: existingProfile?.petName || '',
+      petNameIsDefault: usesDefaultPetName(existingProfile, baseAnimal),
       animalId: baseAnimal.id,
       personality: readTraits(existingProfile?.personality ?? presetForAnimal(baseAnimal.id)),
       outfit: readOutfit(baseAnimal, existingProfile?.outfit || {neck: 'bell'})
@@ -873,7 +905,8 @@ export function createOnboarding(onComplete, storageKey, {randomAccessoryColors 
     submitBtn.textContent = firstTime ? '进入游乐场' : '保存并返回';
     if (closeBtn) closeBtn.hidden = firstTime;
     userInput.value = draft.username;
-    petInput.value = draft.petName;
+    petInput.value = existingProfile?.petName || '';
+    syncPetName();
     setSettingsOpen(false);
     syncSlidersUI();
     buildBreedGrid();

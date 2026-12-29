@@ -1,4 +1,5 @@
 import {defineAnimal} from '../../engine/runtime.js';
+import {frogBodyScale} from '../body-scale.js';
 import {frogPose, frogClips} from './clips.js';
 import {skeleton, createSkin} from './skin.js';
 import {createFrogBehavior} from './behavior.js';
@@ -26,7 +27,7 @@ const shared = {
 function makeFrog(id, label) {
   const skinFor = colors => createSkin(colors, id);
   return {
-    ...defineAnimal({id, label, skeleton, pose:frogPose, clips:frogClips, skin:skinFor()}),
+    ...defineAnimal({id, label, skeleton, pose:frogPose, clips:frogClips, skin:skinFor(), bodyScale:frogBodyScale}),
     ...shared,
     createSkin: skinFor
   };

@@ -1,10 +1,10 @@
 import {createJournal, historyForPet} from '../behavior/antics/journal.js';
-import {createOnboarding, createUuid, randomPet, saveProfile} from '../lan/onboarding.js';
+import {buildBreedButtons, createOnboarding, createUuid, randomPet, saveProfile} from '../lan/onboarding.js';
 import {animals} from '../animals/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {DEG} from '../engine/math.js';
 import {desktopTraits} from './traits.js';
-import {profileKey, readDesktopProfile, readRoster, writeRoster} from './profile.js';
+import {maxDesktopPets, profileKey, readDesktopProfile, readRoster, writeRoster} from './profile.js';
 
 const {invoke} = window.__TAURI__.core;
 const {listen} = window.__TAURI__.event;
@@ -18,6 +18,13 @@ const ownerField = header.querySelector('.owner-chip');
 const title = header.querySelector('#onboardTitle');
 const rosterControls = document.getElementById('desktopRoster').content.cloneNode(true);
 const actions = rosterControls.querySelector('.desktop-studio-actions');
+const settingsWrap = header.querySelector('.settings-wrap');
+const settingsMenu = document.getElementById('onboardSettingsMenu');
+const appearanceTools = document.createElement('div');
+appearanceTools.className = 'desktop-preview-appearance';
+const coatContainer = document.createElement('div');
+coatContainer.className = 'desktop-preview-coat';
+appearanceTools.append(coatContainer);
 
 function moveAction(id, target, label, className = 'studio-action') {
   const button = document.getElementById(id);
@@ -34,12 +41,15 @@ function arrangeCard(card, id, label) {
   if (id) moveAction(id, ribbon, label);
 }
 
-moveAction('randomizePetBtn', actions, '随机搭配');
+moveAction('randomizePetBtn', appearanceTools, '随机搭配');
 moveAction('submitProfileBtn', actions, '保存并返回', 'teal-save-btn');
-arrangeCard(modal.querySelector('.pet-select-card'));
+modal.querySelector('.pet-select-card').remove();
+accessories.setAttribute('aria-label', '配饰');
 arrangeCard(accessories, 'clearOutfitBtn', '卸下全部配饰');
 traits.setAttribute('aria-label', '性格与能力');
 arrangeCard(traits, 'resetTraitsBtn', '恢复默认');
+settingsMenu.replaceChildren(document.getElementById('desktopGlobalSettings').content.cloneNode(true));
+actions.append(settingsWrap);
 const traitBalance = document.createElement('output');
 traitBalance.id = 'desktopTraitBalance';
 traitBalance.setAttribute('aria-live', 'polite');
@@ -49,15 +59,21 @@ preview.classList.add('studio-card');
 const previewTools = document.getElementById('desktopPreviewTools').content.firstElementChild.cloneNode(true);
 previewTools.prepend(nameField);
 preview.prepend(previewTools);
+preview.append(appearanceTools);
 modal.querySelector('.catalog-footer').remove();
 modal.classList.add('desktop-studio');
 
 const shelf = document.getElementById('desktopPetShelf');
-const anticPercent = document.getElementById('anticPercent');
-const anticPercentValue = document.getElementById('anticPercentValue');
-const size = document.getElementById('desktopPetSize');
-const sizeValue = document.getElementById('desktopPetSizeValue');
+const globalSliders = [
+  ['size', 'desktopPetSize'],
+  ['anticPercent', 'anticPercent'],
+  ['outlinePercent', 'outlinePercent']
+].map(([key, id]) => ({
+  key, input: document.getElementById(id), output: document.getElementById(id + 'Value')
+}));
 const add = document.getElementById('addDesktopPet');
+const createDialog = document.getElementById('createDesktopPetDialog');
+const breedGrid = document.getElementById('desktopBreedGrid');
 const remove = document.getElementById('removeDesktopPet');
 const removeDialog = document.getElementById('removePetDialog');
 const petName = document.getElementById('inputPetName');
@@ -81,6 +97,10 @@ const studio = createOnboarding(() => {
 }, undefined, {
   randomAccessoryColors: true,
   traitBudget: desktopTraits,
+  lockBreed: true,
+  coatContainer,
+  useFullPreview: true,
+  outlineScale: () => roster.outlinePercent / 100,
   onAppearanceChange(animal, decoration) {
     drawPortrait(portraits.get(selected), animal, decoration);
     updatePortraitName(portraits.get(selected), petName.value.trim() || animal.label);
@@ -91,7 +111,7 @@ function drawPortrait(portrait, animal, decoration) {
   const ctx = portrait.canvas.getContext('2d');
   ctx.clearRect(0, 0, 96, 96);
   animal.draw(ctx, 48, animal.species === '青蛙' ? 69 : 79, animal.species === '猫' ? 0.94 : 1.03,
-    animal.sample('sit', 0.24, 20 * DEG), false, decoration);
+    animal.sample('sit', 0.24, 20 * DEG), false, decoration, 0, roster.outlinePercent / 100);
 }
 
 function updatePortraitName({name, button, enabled}, label) {
@@ -104,6 +124,7 @@ function updatePortraitName({name, button, enabled}, label) {
 function renderShelf() {
   for (const portrait of portraits.values()) portrait.item.remove();
   portraits.clear();
+  for (const vacancy of shelf.querySelectorAll('.desktop-pet-empty')) vacancy.remove();
   for (const {id} of roster.pets) {
     const item = document.createElement('div');
     item.className = 'desktop-pet-tile';
@@ -142,7 +163,13 @@ function renderShelf() {
     drawPortrait(portrait, animal, createDecoration(animal, profile.outfit));
     shelf.insertBefore(item, add);
   }
-  add.hidden = roster.pets.length >= 6;
+  add.hidden = roster.pets.length >= maxDesktopPets;
+  for (let slot = roster.pets.length + 1; slot < maxDesktopPets; slot++) {
+    const vacancy = document.createElement('span');
+    vacancy.className = 'desktop-pet-empty';
+    vacancy.setAttribute('aria-hidden', 'true');
+    shelf.append(vacancy);
+  }
   remove.disabled = roster.pets.length <= 1;
   remove.title = remove.disabled ? '至少保留一只宠物' : '移除当前宠物';
 }
@@ -173,10 +200,10 @@ async function open() {
     return;
   }
   roster = readRoster();
-  anticPercent.value = roster.anticPercent;
-  anticPercentValue.value = roster.anticPercent + '%';
-  size.value = roster.size;
-  sizeValue.value = roster.size + '%';
+  for (const {key, input, output} of globalSliders) {
+    input.value = roster[key];
+    output.value = roster[key] + '%';
+  }
   renderShelf();
   showSelection(roster.enabled[slot] || roster.pets[0].id);
 }
@@ -186,14 +213,23 @@ petName.addEventListener('input', () => {
   updatePortraitName(portrait, studio.currentProfile().petName);
 });
 add.onclick = () => {
+  if (roster.pets.length >= maxDesktopPets) return;
+  if (!breedGrid.childElementCount) buildBreedButtons(breedGrid, createDesktopPet);
+  createDialog.showModal();
+};
+
+function createDesktopPet(animal) {
+  if (!createDialog.open || roster.pets.length >= maxDesktopPets) return;
+  createDialog.close();
   drafts.set(selected, studio.currentProfile());
   const id = createUuid();
-  drafts.set(id, {...randomPet(desktopTraits), username: '铲屎官', petName: ''});
+  drafts.set(id, {...randomPet(desktopTraits, desktopTraits.budget, animal), username: '铲屎官', petName: ''});
   roster.pets.push({id});
   roster.enabled.push(id);
   renderShelf();
   showSelection(id);
-};
+  portraits.get(id).button.focus();
+}
 document.getElementById('showHistory').onclick = () => {
   const history = createJournal({storage:localStorage}).snapshot();
   const rows = historyForPet(history, selected);
@@ -236,13 +272,18 @@ removeDialog.addEventListener('close', () => {
   showSelection(next);
   portraits.get(next).button.focus();
 });
-anticPercent.oninput = () => {
-  roster.anticPercent = Number(anticPercent.value);
-  anticPercentValue.value = roster.anticPercent + '%';
-};
-size.oninput = () => {
-  roster.size = Number(size.value);
-  sizeValue.value = roster.size + '%';
+for (const {key, input, output} of globalSliders) {
+  input.oninput = () => {
+    roster[key] = Number(input.value);
+    output.value = roster[key] + '%';
+  };
+}
+document.getElementById('outlinePercent').onchange = () => {
+  for (const [id, portrait] of portraits) {
+    const profile = id === selected ? studio.currentProfile() : profileFor(id);
+    const animal = animalFor(profile);
+    drawPortrait(portrait, animal, createDecoration(animal, profile.outfit));
+  }
 };
 
 listen('desk-settings-open', open).then(async () => {

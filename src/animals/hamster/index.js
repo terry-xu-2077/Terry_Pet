@@ -1,4 +1,5 @@
 import {defineAnimal} from '../../engine/runtime.js';
+import {hamsterBodyScale} from '../body-scale.js';
 import {hamsterPose, hamsterClips} from './clips.js';
 import {skeleton, createSkin} from './skin.js';
 import {createHamsterBehavior} from './behavior.js';
@@ -39,7 +40,7 @@ const shared = {
 function makeHamster(id, label) {
   const skinFor = colors => createSkin(colors, id);
   return {
-    ...defineAnimal({id, label, skeleton, pose: hamsterPose, clips: hamsterClips, skin: skinFor()}),
+    ...defineAnimal({id, label, skeleton, pose: hamsterPose, clips: hamsterClips, skin: skinFor(), bodyScale: hamsterBodyScale}),
     ...shared,
     createSkin: skinFor
   };

@@ -1,24 +1,9 @@
 import { PAL } from './palette.js';
 import { drawSleepEffect } from '../../engine/render/sleep.js';
 import { drawPetCall } from '../../engine/render/pet-call.js';
+import { drawSoftGroundShadow } from '../../engine/render/ground-shadow.js';
 import { TAU, clamp, smoothstep, frac, dot3, SE, CAM_AXES } from '../../engine/math.js';
 const {sin, cos, abs, min, max, PI, round} = Math;
-
-function softEllipse(c, x, y, rx, ry, alpha) {
-  if (rx < 1 || ry < 1 || alpha <= 0.005) return;
-  c.save();
-  c.translate(x, y);
-  c.scale(rx, ry);
-  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-  g.addColorStop(0, `rgba(54, 34, 18, ${alpha.toFixed(3)})`);
-  g.addColorStop(0.55, `rgba(54, 34, 18, ${(alpha * 0.56).toFixed(3)})`);
-  g.addColorStop(1, 'rgba(54, 34, 18, 0)');
-  c.fillStyle = g;
-  c.beginPath();
-  c.arc(0, 0, 1, 0, TAU);
-  c.fill();
-  c.restore();
-}
 
 export function drawGroundShadow(c, rig, pose) {
   const sh = pose.shadow || {alpha: 1, scale: 1};
@@ -33,7 +18,7 @@ export function drawGroundShadow(c, rig, pose) {
   const rx = (abs(x1 - x2) * 0.5 + 26 * shrink);
   const ry = (abs(y1 - y2) * 0.5 + 10.5 * shrink);
   const baseA = 0.42 * (sh.alpha || 1) * shrink;
-  softEllipse(c, cx, cy, max(6, rx), max(3, ry), baseA);
+  drawSoftGroundShadow(c, cx, cy, max(6, rx), max(3, ry), baseA);
   // Soft per-paw ground contact shadows for planted paws
   for (let k = 0; k < 4; k++) {
     const ft = rig.pawCenters[k];
@@ -41,7 +26,7 @@ export function drawGroundShadow(c, rig, pose) {
     if (fh > 12) continue;
     const kw = 1 - clamp((fh - 3) / 9, 0, 1);
     const fx = ft.x - 1, fy = SE * dot3(ft, CAM_AXES.nose) + 1.0;
-    softEllipse(c, fx, fy, 9.5 * kw, 4.2 * kw, baseA * 0.68);
+    drawSoftGroundShadow(c, fx, fy, 9.5 * kw, 4.2 * kw, baseA * 0.68);
   }
 }
 

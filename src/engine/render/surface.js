@@ -8,15 +8,41 @@ export const MODEL_Y0 = 142;
 export const OUTLINE_R_MODEL = 2.65; // Crisp kawaii sticker outline (~3.8% of head width)
 const SOFTEN_R_MODEL  = 1.75; // Plush morphological inner-corner rounding
 const pools = new WeakMap();
+const outlineKernels = new Map();
 
-export function getSurface(samples, owner) {
+export function getSurface(samples, owner, outlineRadius = OUTLINE_R_MODEL) {
   let surfacePool = pools.get(owner);
   if (!surfacePool) {
     surfacePool = new Map();
     pools.set(owner, surfacePool);
   }
   let s = surfacePool.get(samples);
-  if (s) return s;
+  if (!s) {
+    s = createSurface(samples, owner);
+    surfacePool.set(samples, s);
+  }
+  const key = `${samples}:${outlineRadius}`;
+  let kernel = outlineKernels.get(key);
+  if (!kernel) {
+    const outR = outlineRadius * samples;
+    const kRad = ceil(max(OUTLINE_R_MODEL * samples, outR) + 0.75);
+    const kOffsets = [];
+    if (outR > 0) {
+      for (let dy = -kRad; dy <= kRad; dy++) {
+        for (let dx = -kRad; dx <= kRad; dx++) {
+          const a = clamp(outR + 0.5 - hypot(dx, dy), 0, 1);
+          const av = (a * 255 + 0.5) | 0;
+          if (av > 0) kOffsets.push(dy * s.w + dx, av);
+        }
+      }
+    }
+    kernel = {kRad, kOffsets: new Int32Array(kOffsets)};
+    outlineKernels.set(key, kernel);
+  }
+  return Object.assign(s, kernel);
+}
+
+function createSurface(samples, owner) {
   const w = MODEL_W * samples;
   const h = MODEL_H * samples;
   const canvas = owner.createElement('canvas');
@@ -30,18 +56,6 @@ export function getSurface(samples, owner) {
   const integral = new Int32Array(w * h);
   const outAlpha = new Uint8Array(w * h);
   const creaseAlpha = new Uint8Array(w * h);
-
-  const outR = OUTLINE_R_MODEL * samples;
-  const kRad = ceil(outR + 0.75);
-  const kOffsets = [];
-  for (let dy = -kRad; dy <= kRad; dy++) {
-    for (let dx = -kRad; dx <= kRad; dx++) {
-      const dist = hypot(dx, dy);
-      const a = clamp(outR + 0.5 - dist, 0, 1);
-      const av = (a * 255 + 0.5) | 0;
-      if (av > 0) kOffsets.push(dy * w + dx, av);
-    }
-  }
 
   // Precomputed outward Euclidean disk kernel sorted by distance so Pass A2 can early-break once dist > maxR!
   const cRad = ceil(OUTLINE_R_MODEL * samples + 0.75);
@@ -62,14 +76,12 @@ export function getSurface(samples, owner) {
   }
 
   const softD = max(1, round(SOFTEN_R_MODEL * samples));
-  s = {
+  return {
     samples, w, h, canvas, ctx2d, imgData, pix32, depth, parts, integral, outAlpha, creaseAlpha,
-    kRad, kOffsets: new Int32Array(kOffsets), cOffsets, softD,
+    cOffsets, softD,
     dirtyX0: 0, dirtyX1: -1, dirtyY0: 0, dirtyY1: -1,
     xMin: w, xMax: 0, yMin: h, yMax: 0
   };
-  surfacePool.set(samples, s);
-  return s;
 }
 
 export function clearSurface(s) {

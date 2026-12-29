@@ -36,7 +36,7 @@ test('Legacy pet sizes migrate to one global scale from the first enabled pet', 
   let stored = {pets:[{id:'main', size:85}, {id:'duck', size:125}], enabled:['duck', 'main']};
   Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{getItem:() => JSON.stringify(stored)}});
   try {
-    assert.deepEqual(readRoster(), {pets:[{id:'main'}, {id:'duck'}], enabled:['duck','main'], size:125, anticPercent:100});
+    assert.deepEqual(readRoster(), {pets:[{id:'main'}, {id:'duck'}], enabled:['duck','main'], size:125, anticPercent:100, outlinePercent:100});
     stored = {...stored, size:105};
     assert.equal(readRoster().size, 105);
   } finally {
@@ -554,7 +554,7 @@ test('Frog yarn pickup blends in from crawling and preserves tongue contact timi
   assert.ok(halfway.legs.crawl > 0 && halfway.legs.crawl < crawl.legs.crawl);
   const caught = applyYarn(frog, crawl, grabTime - 0.09, actor, 1, {...lift, elapsed:grabTime}, null, contact);
   assert.equal(caught.tongue.extend, 1);
-  assert.equal(caught.tongue.x, contact.x);
+  assert.equal(caught.tongue.x * frog.bodyScale, contact.x);
   const canceled = applyYarn(frog, crawl, 0.09, actor, 1, null, null, contact);
   assert.ok(canceled.tongue.extend > 0 && canceled.tongue.extend < caught.tongue.extend);
 });

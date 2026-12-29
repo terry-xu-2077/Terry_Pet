@@ -1191,6 +1191,7 @@ function closeInlineRename(commit) {
     const nextName = inlineRenameInput.value.trim().slice(0, 16);
     if (nextName && nextName !== profile.petName) {
       profile.petName = nextName;
+      profile.petNameIsDefault = false;
       saveProfile(profile, profileStorageKey);
       hudPetName.textContent = nextName;
       updateScoreboard();
@@ -1521,8 +1522,9 @@ function renderAll(nowSec, dt, sunspot) {
   const carried = yarnCarryWeight(scene.play);
   const drawCarriedBall = (animal, pose, point, drawPet) => {
     const mouth = yarnInMouth(animal, pose);
-    const drawBall = () => drawArenaBall(ctx, mix(toy.x, point.x + mouth.x * scale, carried),
-      mix(toy.y, point.y + mouth.y * scale, carried), mix(bScale, scale * carriedBallScale, carried),
+    const bodyScale = scale * animal.bodyScale;
+    const drawBall = () => drawArenaBall(ctx, mix(toy.x, point.x + mouth.x * bodyScale, carried),
+      mix(toy.y, point.y + mouth.y * bodyScale, carried), mix(bScale, scale * carriedBallScale, carried),
       toy.spin, ballType, ballColorIdx);
     const behindPet = mouth.behind || carried < 0.72;
     if (behindPet) drawBall();

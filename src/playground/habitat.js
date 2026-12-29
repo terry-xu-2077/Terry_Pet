@@ -19,7 +19,7 @@ function seed(ctx,x,y,rotation) {
 }
 
 // Clip the lower body behind the front rim, leaving ears and eyes visible.
-export function drawInBox(ctx, animal, pose, shelter, scale, decorate) {
+export function drawInBox(ctx, animal, pose, shelter, scale, decorate, outlineScale) {
   const {x,y} = shelter.home;
   const bob = 3 * Math.sin(shelter.remaining * 5);
   ctx.save();
@@ -32,7 +32,7 @@ export function drawInBox(ctx, animal, pose, shelter, scale, decorate) {
   ctx.lineTo(35,-98);
   ctx.closePath();
   ctx.clip();
-  animal.draw(ctx,0,29 + bob,0.88,pose,false,decorate);
+  animal.draw(ctx,0,29 + bob,0.88,pose,false,decorate,0,outlineScale);
   ctx.restore();
 }
 

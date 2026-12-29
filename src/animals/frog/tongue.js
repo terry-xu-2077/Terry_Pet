@@ -1,4 +1,5 @@
 import {add3, clamp, lerp3, mix, V3} from '../../engine/math.js';
+import {frogBodyScale} from '../body-scale.js';
 
 export const ballReach = 68;
 
@@ -6,8 +7,9 @@ export const ballReach = 68;
 export function aimTongue(pose, actor, ball, scale) {
   const t = pose.tongue;
   if (t?.extend && ball) {
-    t.x = (ball.x - actor.x) / scale;
-    t.y = (ball.y - actor.y) / scale;
+    const modelScale = scale * frogBodyScale;
+    t.x = (ball.x - actor.x) / modelScale;
+    t.y = (ball.y - actor.y) / modelScale;
     t.aimed = 1;
   }
   return pose;

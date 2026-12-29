@@ -2,9 +2,10 @@ import {addOval, addBall, addSpineSweep} from '../../engine/render/surface.js';
 import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
 import {drawPetCall} from '../../engine/render/pet-call.js';
+import {drawSoftGroundShadow} from '../../engine/render/ground-shadow.js';
 import {softKnee} from '../../engine/skeleton.js';
 import {
-  V3, add3, sub3, mul3, nrm3, lerp3, cross3, xfAxesXYZ, turnAxes, smoothstep, mix, TAU
+  V3, add3, sub3, mul3, nrm3, lerp3, cross3, xfAxesXYZ, turnAxes, smoothstep, mix
 } from '../../engine/math.js';
 import {HAMSTER_COAT_IDS} from '../../engine/render/gpu.js';
 import {coatPalette} from '../coat-colors.js';
@@ -309,10 +310,7 @@ function material(palette, variant = 0) {
 function shadow(ctx, rig, p) {
   const air = smoothstep(0, 50, p.root.y);
   const horiz = rig.horiz || 0;
-  ctx.fillStyle = 'rgba(68,46,25,' + (0.15 - 0.10 * air) + ')';
-  ctx.beginPath();
-  ctx.ellipse(0, 1, (22 + 5 * horiz) - air * 7, 9 - air * 3, 0, 0, TAU);
-  ctx.fill();
+  drawSoftGroundShadow(ctx, 0, 1, 22 + 5 * horiz - air * 7, 9 - air * 3, 0.42 - 0.28 * air);
 }
 
 export function createSkin(colors, id = 'goldenHamster') {

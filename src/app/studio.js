@@ -132,7 +132,7 @@ export function createStudio(animal, renderScene, initialClip) {
       const pickup = studio.clip === 'pickup';
       const impact = studio.clip === 'tap' ? strikePhase : pouncePhase;
       const travel = pickup ? 0 : Math.max(0, studio.progress - impact) * 92;
-      const range = (animal.ballReach + travel) * sc;
+      const range = (animal.ballReach * animal.bodyScale + travel) * sc;
       const toy = {x:cx + Math.sin(p.root.yaw)*range, y:cy + Math.cos(p.root.yaw)*range, spin:travel/18};
       drawPlayground(ctx, {animal, actor:{x:cx, y:cy}, pose:p, world:{scale:sc, toy, dragId:null},
         play:pickup ? {phase:'lift', elapsed:studio.progress * def.duration} : null}, showBones, decorate);

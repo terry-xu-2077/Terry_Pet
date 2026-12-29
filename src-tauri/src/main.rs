@@ -1081,10 +1081,11 @@ async fn sync_pets(window: WebviewWindow, count: usize) -> Result<(), String> {
     }
     let app = window.app_handle();
     let sync = || -> tauri::Result<()> {
-        for i in 1..6 {
+        const MAX_PETS: usize = 10;
+        for i in 1..MAX_PETS {
             let label = format!("pet-slot-{i}");
             let current = app.get_webview_window(&label);
-            if i < count.min(6) && current.is_none() {
+            if i < count && current.is_none() {
                 WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
                     .title("TerryPet 桌面伙伴")
                     .inner_size(360.0, 300.0)

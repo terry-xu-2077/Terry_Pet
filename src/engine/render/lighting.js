@@ -15,9 +15,10 @@ export function shadeSurfaceAndOutline(s, rig, material) {
   // Pass A1: Stamp exact Euclidean anti-aliased outer outline first (also records silhouette proximity in outAlpha!)
   const y0 = s.yMin, y1 = s.yMax, x0 = s.xMin, x1 = s.xMax;
   const kLen = kOffsets.length;
+  const outlined = kLen > 0;
   const cLen = cOffsets.length;
   const inv256 = 1 / 256;
-  for (let y = y0; y <= y1; y++) {
+  for (let y = y0; outlined && y <= y1; y++) {
     const row = y * w;
     for (let x = x0, idx = row + x0; x <= x1; x++, idx++) {
       const id = parts[idx];
@@ -35,7 +36,7 @@ export function shadeSurfaceAndOutline(s, rig, material) {
 
   // Pass A2: Stamp outward-cast foreground->background interior creases onto occluded background pixels!
   // Uses outAlpha[dst] to fillet stroke width smoothly from OUTLINE_R_MODEL (2.65) at Y-junctions into CREASE_R_MODEL (1.80)!
-  for (let y = y0; y <= y1; y++) {
+  for (let y = y0; outlined && y <= y1; y++) {
     const row = y * w;
     for (let x = x0, idx = row + x0; x <= x1; x++, idx++) {
       const id = parts[idx];
@@ -79,7 +80,7 @@ export function shadeSurfaceAndOutline(s, rig, material) {
   const ox0 = max(1, x0 - kRad - 1), ox1 = min(w - 2, x1 + kRad + 1);
   const oy0 = max(1, y0 - kRad - 1), oy1 = min(h - 2, y1 + kRad + 1);
   const inkRGB = COL_INK & 0x00FFFFFF;
-  for (let y = oy0; y <= oy1; y++) {
+  for (let y = oy0; outlined && y <= oy1; y++) {
     const row = y * w;
     for (let x = ox0, idx = row + ox0; x <= ox1; x++, idx++) {
       const a = outAlpha[idx];
@@ -114,13 +115,14 @@ export function shadeSurfaceAndOutline(s, rig, material) {
       let col = pixel(id, qx, qy, qz, shade, rim);
 
       // Apply outward-cast 3D depth-jump interior crease onto occluded background pixels (#2E231D)
-      const ca = creaseAlpha[idx];
+      const ca = outlined ? creaseAlpha[idx] : 0;
       if (ca > 0) {
         col = blend32(col, COL_INK, ca * (1 / 255));
       }
 
       // Smooth 1px inner-edge anti-aliasing against the dark outline ring behind the silhouette
-      const isEdge = id < 144 && (parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0);
+      const isEdge = outlined && id < 144 &&
+        (parts[idx - 1] === 0 || parts[idx + 1] === 0 || parts[idx - w] === 0 || parts[idx + w] === 0);
       pix32[idx] = isEdge ? blend32(COL_INK, col, 0.65) : col;
     }
   }

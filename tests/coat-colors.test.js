@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {desktopTypingPose} from '../src/desktop/typing.js';
 import {addBall, addMesh, getSurface, MODEL_X0, MODEL_Y0} from '../src/engine/render/surface.js';
+import {shadeSurfaceAndOutline} from '../src/engine/render/lighting.js';
 import {MAX_PRIMS} from '../src/engine/render/gpu.js';
 import {invAxes, sub3, len3} from '../src/engine/math.js';
 import {frameProgress} from '../src/engine/runtime.js';
@@ -145,12 +146,30 @@ test('Glasses have coplanar circular rims and fixed spacing on all heads at all 
   }
 });
 
-function accessorySurface() {
+function accessorySurface(outlineRadius) {
   const owner = {createElement:() => ({getContext:() => ({
     createImageData:(w,h) => ({data:new Uint8ClampedArray(w * h * 4)})
   })})};
-  return getSurface(2, owner);
+  return getSurface(2, owner, outlineRadius);
 }
+
+test('Disabling outlines removes strokes across overlapping body parts', () => {
+  for (const id of ['siamese', 'duckling']) {
+    const pet = animals.find(a => a.id === id);
+    const skin = pet.createSkin();
+    const rig = pet.solve(pet.sample('walk', 0.26, Math.PI / 3));
+    const outlined = accessorySurface();
+    const plain = accessorySurface(0);
+    for (const surface of [outlined, plain]) {
+      skin.build(surface, rig);
+      shadeSurfaceAndOutline(surface, rig, skin.material);
+    }
+    assert.ok(outlined.creaseAlpha.some(alpha => alpha > 0), id);
+    assert.ok(!plain.creaseAlpha.some(Boolean), id);
+    assert.ok(!plain.outAlpha.some(Boolean), id);
+    assert.ok(plain.parts.some((part, i) => part && (plain.pix32[i] >>> 24) === 255), id);
+  }
+});
 
 test('Frog glasses leave a visible gap above the smile', () => {
   const pet = animals.find(a => a.id === 'frog');

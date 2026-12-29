@@ -1293,7 +1293,7 @@ export function createPet(host, slot) {
   }
 
   function contextArea() {
-    const s = world.scale;
+    const s = world.scale * animal.bodyScale;
     return {
       x: actor.x,
       y: actor.y - (33 + (actor.lift || 0) * 0.927) * s,
@@ -1424,18 +1424,20 @@ export function createPet(host, slot) {
         drawDesktopKeyboard(ctx, x, y, actor.yaw, ds, typingBeat, animal.species, typingPose.weight,pose.fx.keyboardSlide);
       }
       const mouth = playJob?.slot === slot && yarnIsCarried() ? yarnInMouth(animal, pose) : null;
+      const drawPet = () => animal.draw(ctx, x, y, ds, pose, false, decoration, gpuSamples, roster.outlinePercent / 100);
       if (mouth) {
         const lifted = yarnCarryWeight(playJob);
+        const bodyScale = ds * animal.bodyScale;
         const drawBall = () => drawDesktopBall(ctx,
-          x + mix((toy.x - actor.x) / dpr, mouth.x * ds, lifted),
-          y + mix((toy.y - actor.y) / dpr, mouth.y * ds, lifted),
+          x + mix((toy.x - actor.x) / dpr, mouth.x * bodyScale, lifted),
+          y + mix((toy.y - actor.y) / dpr, mouth.y * bodyScale, lifted),
           mix(0.72 * k, carriedBallScale * ds, lifted), toy.spin, ballSpec);
         const behindPet = mouth.behind || lifted < 0.72;
         if (behindPet) drawBall();
-        animal.draw(ctx, x, y, ds, pose, false, decoration, gpuSamples);
+        drawPet();
         if (!behindPet) drawBall();
       } else {
-        animal.draw(ctx, x, y, ds, pose, false, decoration, gpuSamples);
+        drawPet();
       }
       if (musicPose.weight > 0.02) {
         drawDesktopMusicNotes(ctx, x, y, ds, world.simTime + slot * 0.22, musicPose.weight);

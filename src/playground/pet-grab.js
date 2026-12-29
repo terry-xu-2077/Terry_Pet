@@ -1,5 +1,8 @@
+import {frogBodyScale, hamsterBodyScale} from '../animals/body-scale.js';
+
 export function petGrabArea(actor, scale, species) {
-  const s = Math.max(0.4, scale);
+  const bodyScale = species === '青蛙' ? frogBodyScale : species === '仓鼠' ? hamsterBodyScale : 1;
+  const s = Math.max(0.4, scale) * bodyScale;
   if (species === '青蛙') return {x:actor.x, y:actor.y - (20 + (actor.lift || 0) * 0.927) * s, rx:30*s, ry:24*s};
   if (species === '仓鼠') return {x:actor.x, y:actor.y - (32 + (actor.lift || 0) * 0.927) * s, rx:28*s, ry:26*s};
   const cat = species === '猫';

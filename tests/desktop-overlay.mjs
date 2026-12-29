@@ -18,6 +18,17 @@ try {
     const display = {left: -1920, right: 960, top: -100, bottom: 1250, workLeft: -1920, workRight: 960,
       workTop: -100, workBottom: 1200, scale: 1.5};
     const state = window.qa = {visible: false, paused: false, x: -1000, y: 400, frames: 0, scans: 0, opens: [], quit: false, saved: false, typing: false};
+    if (location.pathname === '/settings.html') {
+      const arc = CanvasRenderingContext2D.prototype.arc;
+      CanvasRenderingContext2D.prototype.arc = function (...args) {
+        if (this.canvas.id === 'previewCanvas' && this.fillStyle === '#66755d') {
+          const transform = this.getTransform();
+          const {width, height} = this.canvas.getBoundingClientRect();
+          state.previewBall = {x: transform.e * width / this.canvas.width, y: transform.f * height / this.canvas.height};
+        }
+        return arc.apply(this, args);
+      };
+    }
     window.qaRoster = count => {
       const enabled = Array.from({length: count}, (_, slot) => slot ? 'test-'+slot : 'main');
       const key = 'TerryPet.desktop.roster.v1';
@@ -147,6 +158,30 @@ try {
   await page.setViewportSize({width: 1080, height: 740});
   await page.goto('http://terrypet.test/settings.html');
   await page.getByRole('heading', {name: '性格与能力'}).waitFor();
+  const preview = page.locator('#previewCanvas');
+  const appearance = page.locator('.desktop-preview-appearance');
+  assert.ok(await appearance.locator('.coat-controls').isVisible());
+  assert.ok(await appearance.getByRole('button', {name:'随机搭配'}).isVisible());
+  assert.equal(await page.locator('.decor-card .coat-controls').count(), 0);
+  for (const [width, height] of [[1080, 740], [800, 640], [1080, 740]]) {
+    await page.setViewportSize({width, height});
+    await page.waitForFunction(() => {
+      const canvas = document.getElementById('previewCanvas');
+      const rect = canvas.getBoundingClientRect();
+      return canvas.width === Math.round(rect.width * devicePixelRatio) &&
+        canvas.height === Math.round(rect.height * devicePixelRatio);
+    });
+    const stage = await preview.boundingBox();
+    const controls = await appearance.boundingBox();
+    assert.ok(stage.y + stage.height <= controls.y);
+    await page.waitForFunction(() => qa.previewBall);
+    const ball = await page.evaluate(() => qa.previewBall);
+    await page.mouse.move(stage.x + ball.x, stage.y + ball.y);
+    await page.mouse.down();
+    await page.mouse.move(stage.x + 8, stage.y + stage.height - 8);
+    await page.waitForFunction(h => qa.previewBall?.y > h * 0.9 && qa.previewBall.x < 36, stage.height);
+    await page.mouse.up();
+  }
   await page.evaluate(() => {
     const participants = [{id:'main',species:'青蛙'},{id:'test-1',species:'猫'}];
     const group = {count:2,firstAt:1,lastAt:2,participants};
@@ -154,9 +189,31 @@ try {
       events:{tailHunt:{count:2,groups:{'["main","test-1"]':group}}}}));
   });
   const frequency = page.locator('#anticPercent');
+  const gear = page.getByRole('button', {name:'快捷设置'});
+  const outline = page.locator('#outlinePercent');
+  assert.ok(await frequency.isHidden());
+  const gearBounds = await gear.boundingBox();
+  assert.ok(gearBounds.x > 900 && gearBounds.y < 75);
+  await gear.click();
+  assert.ok(await page.locator('#desktopPetSize').isVisible());
   assert.equal(await frequency.inputValue(), '100');
   await frequency.fill('250');
   assert.equal(await page.locator('#anticPercentValue').textContent(), '250%');
+  assert.equal(await outline.inputValue(), '100');
+  const portraitInk = () => page.locator('.desktop-pet-avatar canvas').first().evaluate(canvas => {
+    const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === 46 && data[i + 1] === 35 && data[i + 2] === 29 && data[i + 3] === 255) ink++;
+    }
+    return ink;
+  });
+  const defaultInk = await portraitInk();
+  await outline.fill('0');
+  assert.equal(await page.locator('#outlinePercentValue').textContent(), '0%');
+  assert.ok(await portraitInk() < defaultInk);
+  await outline.press('Escape');
+  assert.ok(await outline.isHidden());
   await page.click('#showHistory');
   assert.match(await page.textContent('#historyRows'),/尾巴尖上的猎物2 次/);
   assert.match(await page.textContent('#historySummary'),/1 种趣事，共 2 次/);
@@ -263,7 +320,19 @@ try {
   const coat = page.locator('.coat-controls');
   const swatches = () => coat.locator('input').evaluateAll(inputs => inputs.map(input => input.value));
   const original = await swatches();
+  const breedPicker = page.getByRole('dialog', {name:'选择宠物'});
+  const addPet = async breed => {
+    await page.click('#addDesktopPet');
+    await breedPicker.locator('[data-id="' + breed + '"]').click();
+    assert.ok(await breedPicker.isHidden());
+  };
+  const beforeAdd = await avatars.count();
+  assert.ok(await page.locator('.breed-tile').first().isHidden());
   await page.click('#addDesktopPet');
+  assert.equal(await breedPicker.getByRole('button').count(), 19);
+  await breedPicker.getByRole('button', {name:'取消'}).click();
+  assert.equal(await avatars.count(), beforeAdd);
+  await addPet('frog');
   const created = await values();
   const rolled = await swatches();
   assert.equal(created.reduce((sum, n) => sum + n), 32);
@@ -275,7 +344,7 @@ try {
   await page.click('#randomizePetBtn');
   const randomized = await values();
   assert.equal(randomized.reduce((sum, n) => sum + n), 32);
-  await page.click('.breed-tile[data-id="frog"]');
+  assert.equal(await page.locator('#inputPetName').inputValue(), '小青蛙');
   await page.click('#clearOutfitBtn');
   await page.click('[data-choice="straw"]');
   await page.click('[data-choice="bell"]');
@@ -296,13 +365,12 @@ try {
   const crown = page.locator('[data-slot="head"] input');
   assert.equal(await crown.count(), 1);
   await crown.fill('#46accb');
-  for (const breed of ['duckling', 'ginger']) {
-    await page.click('.breed-tile[data-id="' + breed + '"]');
-    assert.equal(await page.locator('[data-choice="glasses"].active').count(), 1);
-    assert.equal(await page.locator('[data-choice="crown"].active').count(), 1);
-    assert.equal(await crown.inputValue(), '#46accb');
-    assert.equal(await frameColor.inputValue(), '#315778');
-  }
+  await avatars.first().click();
+  await avatars.last().click();
+  assert.equal(await page.locator('[data-choice="glasses"].active').count(), 1);
+  assert.equal(await page.locator('[data-choice="crown"].active').count(), 1);
+  assert.equal(await crown.inputValue(), '#46accb');
+  assert.equal(await frameColor.inputValue(), '#315778');
   await coat.locator('input').first().fill('#00ff00');
   await coat.locator('input').nth(1).fill('#ff0000');
   await page.click('#clearOutfitBtn');
@@ -310,7 +378,6 @@ try {
   assert.deepEqual(await values(), randomized);
   await avatars.first().click();
   assert.deepEqual(await swatches(), original);
-  await frequency.fill('250');
   await page.click('#submitProfileBtn');
   await page.waitForFunction(() => qa.saved);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).anticPercent),250);
@@ -318,18 +385,73 @@ try {
     const {id} = JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).pets.at(-1);
     return JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1.' + id));
   });
-  assert.equal(newPet.outfit.coat.id, 'ginger');
+  assert.equal(newPet.animalId, 'frog');
+  assert.equal(newPet.outfit.coat.id, 'frog');
   assert.deepEqual(newPet.outfit.coat.colors.slice(0, 2), ['#00ff00', '#ff0000']);
   assert.equal(newPet.pointBudget, 32);
   await page.reload();
   await page.waitForFunction(() => document.getElementById('anticPercent')?.value === '250');
+  assert.equal(await outline.inputValue(), '0');
   await coat.getByRole('button', {name:'随机毛色'}).click();
   assert.notDeepEqual(await swatches(), original);
   assert.deepEqual(await values(), initial);
   await coat.getByRole('button', {name:'还原毛色'}).click();
   assert.deepEqual(await swatches(), original);
+  assert.equal(await avatars.count(), 6);
+  assert.equal(await page.locator('.desktop-pet-empty').count(), 3);
+  for (const breed of ['duckling', 'ginger', 'ragdoll', 'goldenHamster']) await addPet(breed);
+  assert.equal(await avatars.count(), 10);
+  assert.ok(await page.locator('#addDesktopPet').isHidden());
+  await page.click('#submitProfileBtn');
+  await page.waitForFunction(() => qa.saved);
+  await page.reload();
+  await avatars.last().waitFor();
+  assert.equal(await avatars.count(), 10);
+  const prior = await page.evaluate(() => {
+    const key = 'TerryPet.desktop.profile.v1';
+    const profile = JSON.parse(localStorage.getItem(key));
+    profile.animalId = 'ragdoll';
+    profile.petName = '布偶猫';
+    delete profile.petNameIsDefault;
+    localStorage.setItem(key, JSON.stringify(profile));
+    const care = JSON.stringify({preferences:{explore:0.05}, affinity:0.5, updatedAt:Date.now()});
+    localStorage.setItem('TerryPet.care.v1:main', care);
+    return {profile, care, journal:localStorage.getItem('TerryPet.desktop.antics.v1')};
+  });
+  await page.reload();
+  await avatars.first().waitFor();
+  const petName = page.locator('#inputPetName');
+  assert.equal(await petName.inputValue(), '布偶猫');
+  assert.ok(await page.locator('.breed-tile').first().isHidden());
+  await petName.fill('阿布');
+  assert.equal(await avatars.first().getAttribute('title'), '阿布');
+  await page.click('#submitProfileBtn');
+  await page.waitForFunction(() => qa.saved);
+  const switched = await page.evaluate(() => ({
+    profile:JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')),
+    care:localStorage.getItem('TerryPet.care.v1:main'),
+    journal:localStorage.getItem('TerryPet.desktop.antics.v1')
+  }));
+  assert.equal(switched.profile.uuid, prior.profile.uuid);
+  assert.equal(switched.profile.animalId, 'ragdoll');
+  assert.equal(switched.profile.petNameIsDefault, false);
+  assert.deepEqual(switched.profile.personality, prior.profile.personality);
+  assert.equal(switched.care, prior.care);
+  assert.equal(switched.journal, prior.journal);
+  await page.reload();
+  await avatars.first().waitFor();
+  await page.click('#randomizePetBtn');
+  assert.equal(await petName.inputValue(), '阿布');
+  assert.ok(await breedPicker.isHidden());
+  await page.click('#submitProfileBtn');
+  await page.waitForFunction(() => qa.saved);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')).animalId), 'ragdoll');
+  await page.goto('http://terrypet.test/index.html');
+  await page.waitForFunction(() => qa.last?.pets?.length === 5);
+  await page.evaluate(() => window.qaRoster(10));
+  await page.waitForFunction(() => qa.last?.pets?.length === 10 && document.querySelectorAll('.desktop-sprite').length === 11);
   assert.deepEqual(errors, []);
-  console.log('Overlay smoke passed: five pets, negative coordinates at 150%, menu slot, grab, yarn, roster removal, textured screen toy, pause, quit, focused-input visibility in both modes, and trait allocation.');
+  console.log('Overlay smoke passed: ten pets, saved outline settings, negative coordinates at 150%, menu slot, grab, yarn, roster removal, textured screen toy, pause, quit, focused-input visibility in both modes, and trait allocation.');
 } finally {
   await browser.close();
 }

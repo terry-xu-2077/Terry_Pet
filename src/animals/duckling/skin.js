@@ -3,6 +3,7 @@ import {addBall, addOval} from '../../engine/render/surface.js';
 import {packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
 import {drawPetCall} from '../../engine/render/pet-call.js';
+import {drawSoftGroundShadow} from '../../engine/render/ground-shadow.js';
 import {TAU, mix, smoothstep, ramp, add3, lerp3, turnAxes} from '../../engine/math.js';
 
 const BODY = 1, HEAD = 2, BILL = 3, EYE = 4, WING = 5, FOOT = 6, MOUTH = 7;
@@ -104,18 +105,7 @@ export function createDuckSkin(plumage, palette = coatPalette('duckling')) {
         c.beginPath(); c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU); c.fill();
         return;
       }
-      const rx = 32 * size, ry = 11 * size;
-      const a = 0.42 * size;
-      c.save();
-      c.translate(-2.5, 1.5);
-      c.scale(rx, ry);
-      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
-      g.addColorStop(0, `rgba(54, 34, 18, ${a.toFixed(3)})`);
-      g.addColorStop(0.55, `rgba(54, 34, 18, ${(a * 0.56).toFixed(3)})`);
-      g.addColorStop(1, 'rgba(54, 34, 18, 0)');
-      c.fillStyle = g;
-      c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill();
-      c.restore();
+      drawSoftGroundShadow(c, -2.5, 1.5, 32 * size, 11 * size, 0.42 * size);
     },
     effects(c, rig, p) {
       drawSleepEffect(c, rig.joints.head, p.fx.zzz, p.fx.phase, '#64504c');

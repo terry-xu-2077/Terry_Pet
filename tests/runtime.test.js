@@ -527,6 +527,7 @@ test('Frog strikes on tongue contact and reels a fetched ball to the mouth', () 
     Object.assign(toy, {x:actor.x + 220*scale, y:actor.y});
     if (mode === 'tennis') scene.selectMode(mode);
     else scene.requestBallPlay(mode);
+    const bodyScale = scale * frog.bodyScale;
     let windingUp = false, contact = false, reeling = false, done = false;
     for (let i = 0; i < 210 && !done; i++) {
       scene.advance(1/60);
@@ -538,13 +539,13 @@ test('Frog strikes on tongue contact and reels a fetched ball to the mouth', () 
       const grip = yarnCarryWeight(scene.play);
       if (!contact && (grip !== null || Math.hypot(toy.vx, toy.vy) > 0)) {
         assert.ok(windingUp && p.tongue.extend > 0.97, mode);
-        assert.ok(Math.hypot(tip.x - (toy.x-actor.x)/scale, tip.y - (toy.y-actor.y)/scale) < 12);
+        assert.ok(Math.hypot(tip.x * bodyScale - (toy.x-actor.x), tip.y * bodyScale - (toy.y-actor.y)) < 12 * scale);
         contact = true;
       }
       if (mode === 'fetch' && grip !== null) {
         const mouth = yarnInMouth(frog, p);
-        const x = (toy.x-actor.x)/scale * (1-grip) + mouth.x * grip;
-        const y = (toy.y-actor.y)/scale * (1-grip) + mouth.y * grip;
+        const x = (toy.x-actor.x)/bodyScale * (1-grip) + mouth.x * grip;
+        const y = (toy.y-actor.y)/bodyScale * (1-grip) + mouth.y * grip;
         assert.ok(Math.abs(p.tongue.grip - grip) < 1e-6);
         assert.ok(Math.hypot(tip.x-x, tip.y-y) <= 10.01);
         if (grip > 0.1 && grip < 0.9) reeling = true;

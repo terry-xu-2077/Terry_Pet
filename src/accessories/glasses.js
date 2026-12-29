@@ -62,6 +62,9 @@ function sunglasses(s, base, {y, z, width}, [frameCol, shine], species) {
 }
 
 const SPECIES_FACE_FITS = {
+  猫: {
+    sunglasses: {y: -2.2}
+  },
   仓鼠: {
     glasses: {y: -1.8, z: 2.4, pitch: -18}
   },

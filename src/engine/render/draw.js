@@ -1,6 +1,6 @@
 import {drawChaseSweat} from './chase-sweat.js';
 import { shadeSurfaceAndOutline } from './lighting.js';
-import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, getSurface, clearSurface, softenSurface } from './surface.js';
+import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, OUTLINE_R_MODEL, getSurface, clearSurface, softenSurface } from './surface.js';
 import { getGpuRenderer } from './gpu.js';
 import { TAU } from '../math.js';
 const {min, max, floor, ceil} = Math;
@@ -23,7 +23,10 @@ function drawSkeletonOverlay(c, rig) {
 }
 
 // A surface is scratch storage only; a completed draw is copied to the host canvas.
-export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null, gpuSamples = 0) {
+export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = null, gpuSamples = 0, bodyScale = 1, outlineScale = 1) {
+  // Keep the outline width relative to the scene scale when the body is resized.
+  const outlineRadius = OUTLINE_R_MODEL * outlineScale / bodyScale;
+  scale *= bodyScale;
   const {pose} = rig;
   rig.glasses = Boolean(decorate?.glasses);
   const owner = c.canvas.ownerDocument;
@@ -52,7 +55,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
     skin.shadow?.(c, rig, pose);
     c.restore();
 
-    const rect = gpu.render(max(samples, gpuSamples), rig, skin.gpuSpec, decorate?.palette);
+    const rect = gpu.render(max(samples, gpuSamples), rig, skin.gpuSpec, decorate?.palette, outlineRadius);
     if (rect) {
       c.save();
       c.imageSmoothingEnabled = true;
@@ -75,7 +78,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   }
 
   // CPU software-rasterizer fallback (used when WebGL2 is unavailable or in headless/Node tests)
-  const s = getSurface(samples, owner);
+  const s = getSurface(samples, owner, outlineRadius);
 
   clearSurface(s);
   skin.build(s, rig);

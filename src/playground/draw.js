@@ -5,11 +5,11 @@ import { mix, TAU } from '../engine/math.js';
 import {carriedBallScale, yarnCarryWeight, yarnInMouth} from '../toys/yarn-play.js';
 const {min} = Math;
 
-export function drawPlayground(ctx, scene, showBones, decorate) {
+export function drawPlayground(ctx, scene, showBones, decorate, outlineScale) {
   const {world, animal, actor, pose: livePose} = scene;
   const {ripple, simTime, scale, toy, dragId} = world;
   if (scene.encounter?.hidden) {
-    drawInBox(ctx,animal,livePose,scene.encounter,scale,decorate);
+    drawInBox(ctx,animal,livePose,scene.encounter,scale,decorate,outlineScale);
     drawTennisBall(ctx,toy.x,toy.y,min(1.08,scale*0.86),toy.spin);
     return;
   }
@@ -26,16 +26,18 @@ export function drawPlayground(ctx, scene, showBones, decorate) {
     ctx.restore();
   }
 
+  const drawPet = () => animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate, 0, outlineScale);
   const bScale = min(1.08, scale * 0.86);
   const carried = yarnCarryWeight(scene.play);
   if (carried !== null) {
     const mouth = yarnInMouth(animal, livePose);
+    const bodyScale = scale * animal.bodyScale;
     const ball = () => drawTennisBall(ctx,
-      mix(toy.x, actor.x + mouth.x * scale, carried), mix(toy.y, actor.y + mouth.y * scale, carried),
+      mix(toy.x, actor.x + mouth.x * bodyScale, carried), mix(toy.y, actor.y + mouth.y * bodyScale, carried),
       mix(bScale, scale * carriedBallScale, carried), toy.spin);
     const behindPet = mouth.behind || carried < 0.72;
     if (behindPet) ball();
-    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
+    drawPet();
     if (!behindPet) ball();
     return;
   }
@@ -60,9 +62,9 @@ export function drawPlayground(ctx, scene, showBones, decorate) {
   const ballGroundY = toy.y + 17 * scale;
   if (ballGroundY < actor.y) {
     drawTennisBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
-    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
+    drawPet();
   } else {
-    animal.draw(ctx, actor.x, actor.y, scale, livePose, showBones, decorate);
+    drawPet();
     drawTennisBall(ctx, toy.x, toy.y - liftY, bScale, toy.spin);
   }
   if (actor.clip === 'beg') drawFoodBubble(ctx, actor.x, actor.y, scale, actor, animal, actor.y, actor.x, world.width - actor.x);

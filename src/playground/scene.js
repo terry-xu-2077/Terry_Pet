@@ -62,17 +62,18 @@ export function createPlayground({random = Math.random, autonomous = false, memo
 
   function bounds(px, py) {
     const {scale, width, topY, bottomY} = world;
-    const m = scale * 92;
+    const m = world.petMargin ?? scale * 92;
     return {x: clamp(px, m, width - m), y: clamp(py, topY, bottomY)};
   }
 
-  function resize(width, height, scale, topY, bottomY) {
+  function resize(width, height, scale, topY, bottomY, {petMargin, ballMargin} = {}) {
     const ow = world.width || width, oh = world.height || height;
-    Object.assign(world, {width, height, scale, topY, bottomY});
+    Object.assign(world, {width, height, scale, topY, bottomY, petMargin, ballMargin});
     actor.x = actor.x ? actor.x * width / ow : width * 0.5;
     actor.y = actor.y ? actor.y * height / oh : (topY + bottomY) * 0.52;
     ({x: actor.x, y: actor.y} = bounds(actor.x, actor.y));
-    toy.x = clamp(toy.x ? toy.x * width / ow : actor.x + min(240, width * 0.28), 32, width - 32);
+    const ballInset = ballMargin ?? 32;
+    toy.x = clamp(toy.x ? toy.x * width / ow : actor.x + min(240, width * 0.28), ballInset, width - ballInset);
     toy.y = clamp(toy.y ? toy.y * height / oh : actor.y + 12, topY, bottomY);
     if (world.pointer) world.pointer = bounds(world.pointer.x, world.pointer.y);
     behavior.resetFeet();

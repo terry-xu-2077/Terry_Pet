@@ -2,6 +2,7 @@ import {addOval, addBall} from '../../engine/render/surface.js';
 import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
 import {drawPetCall} from '../../engine/render/pet-call.js';
+import {drawSoftGroundShadow} from '../../engine/render/ground-shadow.js';
 import {V3, add3, xfAxesXYZ, lerp3, turnAxes, smoothstep, mix, sinC, TAU, sub3, len3} from '../../engine/math.js';
 import {FROG_COAT_IDS} from '../../engine/render/gpu.js';
 import {coatPalette} from '../coat-colors.js';
@@ -318,10 +319,7 @@ function shadow(ctx, rig, p) {
     if (sleepPad > 0.92) return;
   }
   const air = smoothstep(0, 60, p.root.y);
-  ctx.fillStyle = 'rgba(68,46,25,' + ((0.15 - 0.10 * air) * (1 - sleepPad)) + ')';
-  ctx.beginPath();
-  ctx.ellipse(0, 1, 28 - air * 9, 10 - air * 3, 0, 0, TAU);
-  ctx.fill();
+  drawSoftGroundShadow(ctx, 0, 1, 28 - air * 9, 10 - air * 3, (0.42 - 0.28 * air) * (1 - sleepPad));
 }
 
 export function createSkin(colors, id = 'frog') {

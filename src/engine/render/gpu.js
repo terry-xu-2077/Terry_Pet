@@ -170,6 +170,7 @@ precision highp float;
 uniform sampler2D uSoftTex;
 uniform ivec2 uSize;
 uniform int uSamples;
+uniform float uOutlineRadius;
 uniform int uKind;        // 0 = cat, 1 = duck, 2 = frog
 uniform int uVariant;     // coatId (0..7) or plumageId (0..2)
 uniform vec3 uCoat[7];
@@ -202,7 +203,6 @@ uniform vec3 uBodyFramePos, uBodyFrameSide, uBodyFrameUp, uBodyFrameNose;
 out vec4 outColor;
 
 const float TAU = 6.28318530718;
-const float OUTLINE_R = ${OUTLINE_R_MODEL.toFixed(3)};
 const vec3 COL_INK = vec3(0x2E, 0x23, 0x1D) / 255.0;
 
 // Cat palette constants
@@ -826,11 +826,12 @@ void main() {
   int id = int(cur.y + 0.5);
   float fs = float(uSamples);
   float k = 1.0 / fs;
-  float outR = OUTLINE_R * fs;
+  float outR = uOutlineRadius;
   int kRad = int(ceil(outR + 0.75));
 
   // If empty pixel: gather outer outline from nearby filled silhouette pixels
   if (id == 0) {
+    if (outR <= 0.0) discard;
     float maxA = 0.0;
     for (int dy = -kRad; dy <= kRad; dy++) {
       for (int dx = -kRad; dx <= kRad; dx++) {
@@ -884,29 +885,31 @@ void main() {
   }
 
   // Gather interior crease cast by closer foreground parts onto this occluded background pixel
-  int cRad = int(ceil(1.95 * fs + 0.5));
-  float creaseA = 0.0;
-  for (int dy = -cRad; dy <= cRad; dy++) {
-    for (int dx = -cRad; dx <= cRad; dx++) {
-      if (dx == 0 && dy == 0) continue;
-      ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
-      vec4 nb = texelFetch(uSoftTex, q, 0);
-      int nid = int(nb.y + 0.5);
-      if (nid == 0 || nid == id || !castsCrease(nid)) continue;
-      float zDiff = nb.x - qz;
-      if (zDiff <= 1.0) continue;
-      float cw = creaseWeight(nid, id, zDiff);
-      if (cw <= 0.02) continue;
-      float distM = length(vec2(float(dx), float(dy))) * k;
-      float baseR = 1.80 * (0.48 + 0.52 * cw);
-      float a = clamp((baseR - distM) * fs + 0.5, 0.0, 1.0) * cw * smoothstep(1.0, 3.0, zDiff);
-      if (a > creaseA) creaseA = a;
+  if (outR > 0.0) {
+    int cRad = int(ceil(1.95 * fs + 0.5));
+    float creaseA = 0.0;
+    for (int dy = -cRad; dy <= cRad; dy++) {
+      for (int dx = -cRad; dx <= cRad; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), uSize - 1);
+        vec4 nb = texelFetch(uSoftTex, q, 0);
+        int nid = int(nb.y + 0.5);
+        if (nid == 0 || nid == id || !castsCrease(nid)) continue;
+        float zDiff = nb.x - qz;
+        if (zDiff <= 1.0) continue;
+        float cw = creaseWeight(nid, id, zDiff);
+        if (cw <= 0.02) continue;
+        float distM = length(vec2(float(dx), float(dy))) * k;
+        float baseR = 1.80 * (0.48 + 0.52 * cw);
+        float a = clamp((baseR - distM) * fs + 0.5, 0.0, 1.0) * cw * smoothstep(1.0, 3.0, zDiff);
+        if (a > creaseA) creaseA = a;
+      }
     }
+    if (creaseA > 0.01) col = mix(col, COL_INK, creaseA);
   }
-  if (creaseA > 0.01) col = mix(col, COL_INK, creaseA);
 
   // Smooth 1px inner-edge anti-aliasing against dark outline ring (eyewear id >= 144 skips global outline)
-  if (id < 144) {
+  if (outR > 0.0 && id < 144) {
     bool isEdge =
       texelFetch(uSoftTex, clamp(p + ivec2(-1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
       texelFetch(uSoftTex, clamp(p + ivec2( 1, 0), ivec2(0), uSize - 1), 0).y < 0.5 ||
@@ -1045,7 +1048,7 @@ function createGpuContext(owner) {
     softD: gl.getUniformLocation(pSoft, 'uSoftD')
   };
   const uNames = [
-    'uSoftTex', 'uSize', 'uSamples', 'uKind', 'uVariant', 'uCoat', 'uAccPal',
+    'uSoftTex', 'uSize', 'uSamples', 'uOutlineRadius', 'uKind', 'uVariant', 'uCoat', 'uAccPal',
     'uHeadPos', 'uFaceSide', 'uFaceUp', 'uFaceNose', 'uInvHS',
     'uHipsPos', 'uBodyFwd', 'uBodyBack', 'uBodySide', 'uInvSpan',
     'uEarBase', 'uEarSide', 'uEarUp', 'uEarNose',
@@ -1111,7 +1114,7 @@ function createGpuContext(owner) {
       recorder.yMax = 0;
       return recorder;
     },
-    render(samples, rig, gpuSpec, accPalette) {
+    render(samples, rig, gpuSpec, accPalette, outlineRadius = OUTLINE_R_MODEL) {
       if (recorder.count === 0 && recorder.meshes.length === 0) return null;
       const pair = getFboPair(samples);
       if (!pair) return null;
@@ -1122,7 +1125,8 @@ function createGpuContext(owner) {
       }
 
       const softD = max(1, round(SOFTEN_R_MODEL * samples));
-      const kRad = ceil(OUTLINE_R_MODEL * samples + 0.75);
+      const outlinePixels = outlineRadius * samples;
+      const kRad = ceil(outlinePixels + 0.75);
       const padM = ceil((kRad + softD + 3) / samples);
       const left = max(0, floor(recorder.xMin) - padM);
       const top = max(0, floor(recorder.yMin) - padM);
@@ -1199,6 +1203,7 @@ function createGpuContext(owner) {
       gl.uniform1i(uShade.uSoftTex, 0);
       gl.uniform2i(uShade.uSize, w, h);
       gl.uniform1i(uShade.uSamples, samples);
+      gl.uniform1f(uShade.uOutlineRadius, outlinePixels);
       gl.uniform1i(uShade.uKind, gpuSpec.kind === 'hamster' ? 3 : gpuSpec.kind === 'frog' ? 2 : gpuSpec.kind === 'duck' ? 1 : 0);
       gl.uniform1i(uShade.uVariant, gpuSpec.variant || 0);
 

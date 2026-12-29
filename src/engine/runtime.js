@@ -6,7 +6,7 @@ const {min, floor} = Math;
 const transitionDuration = 0.18;
 
 // Definitions are shared. Playback clocks, transitions and feet are instance-local.
-export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 'idle'}) {
+export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 'idle', bodyScale = 1}) {
   if (!id || !Object.hasOwn(clips, initial)) throw Error('Missing initial clip: ' + id);
   const materialMethods = ['prepare', 'samePlushGroup', 'creaseWeight', 'castsCrease'];
   if (typeof skin?.build !== 'function' || materialMethods.some(key => typeof skin.material?.[key] !== 'function')) {
@@ -27,11 +27,11 @@ export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 
     return p;
   }
 
-  function draw(ctx, x, y, scale, p, debug = false, decorate = null, gpuSamples = 0) {
-    return drawRig(ctx, x, y, scale, solve(p), decorate?.skin ?? skin, debug, decorate, gpuSamples);
+  function draw(ctx, x, y, scale, p, debug = false, decorate = null, gpuSamples = 0, outlineScale = 1) {
+    return drawRig(ctx, x, y, scale, solve(p), decorate?.skin ?? skin, debug, decorate, gpuSamples, bodyScale, outlineScale);
   }
 
-  return {id, label, pose, skeleton, clips, initial, feet, sample, solve, draw};
+  return {id, label, pose, skeleton, clips, initial, feet, bodyScale, sample, solve, draw};
 }
 
 export function createPlayer(animal, {sampleLive, onEnd} = {}) {

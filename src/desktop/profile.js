@@ -7,6 +7,7 @@ import {desktopTraits} from './traits.js';
 
 export const desktopProfileKey = 'TerryPet.desktop.profile.v1';
 export const rosterKey = 'TerryPet.desktop.roster.v1';
+export const maxDesktopPets = 10;
 export const defaultDesktopAnimal = 'siamese';
 export const profileKey = id => id === 'main' ? desktopProfileKey : `${desktopProfileKey}.${id}`;
 export const behaviorKey = 'TerryPet.desktop.behavior.v1';
@@ -175,11 +176,12 @@ export function readRoster() {
         pets: roster.pets.map(({id}) => ({id})),
         enabled: roster.enabled,
         anticPercent: Number.isFinite(roster.anticPercent) ? clamp(roster.anticPercent, 0, 500) : 100,
+        outlinePercent: Number.isFinite(roster.outlinePercent) ? clamp(roster.outlinePercent, 0, 200) : 100,
         size: Number.isFinite(size) ? clamp(size, 70, 140) : 100
       };
     }
   } catch {}
-  return {pets: [{id: 'main'}], enabled: ['main'], size: 100, anticPercent: 100};
+  return {pets: [{id: 'main'}], enabled: ['main'], size: 100, anticPercent: 100, outlinePercent: 100};
 }
 
 export function writeRoster(roster) {
