@@ -207,6 +207,32 @@ function nibble(q) {
   return p;
 }
 
+// Plant both feet, close the paws at bowl height, then lift the seed to the mouth.
+function gather(q) {
+  const reach = smoothstep(0.04,0.46,q);
+  const lift = smoothstep(0.54,0.98,q);
+  const dip = reach*(1-lift);
+  const p = hamsterPose.lerp(hamsterPose.rest(),nibble(0),lift);
+  p.pelvis.y -= 2.7*dip;
+  p.pelvis.z -= 2*dip;
+  p.chest.y -= 10*dip;
+  p.chest.z += 9*dip;
+  p.chest.pitch += 0.21*dip;
+  p.head.y -= 15*dip;
+  p.head.z += 13*dip;
+  p.head.pitch += 0.55*dip;
+  p.face.earFold = 0.32*dip;
+  p.face.blink = bump(q,0.46,0.055);
+  p.fx.seed = smoothstep(0.46,0.51,q);
+  for (const [side,d] of sides) {
+    const hand = p[side+'Hand'];
+    hand.x = mix(hand.x,d*(7.3-2.8*smoothstep(0.32,0.49,q)),dip);
+    hand.y = mix(hand.y,5.2,dip);
+    hand.z = mix(hand.z,29,dip) + 4*Math.sin(Math.PI*lift);
+  }
+  return p;
+}
+
 function stuff(q) {
   const p = sit(q);
   const inhale = bump(q, 0.10, 0.08);
@@ -269,13 +295,14 @@ function wash(q) {
 }
 
 // Cat-style compact mochi ball forward/backward somersault!
-function roll(q, direction = -1) {
+export function rollPose(q, direction = -1, turns = 1) {
   const rest = hamsterPose.rest();
   const ball = hamsterPose.rest();
   const ang = TAU * q;
   const g = Math.pow(0.5 + 0.5 * Math.cos(ang - 130 * DEG), 1.5);
   ball.root.pivotY = 18;
-  ball.root.pitch = -direction * ang;
+  // Blend the final turn back to zero without unwinding the preceding rotations.
+  ball.root.pitch = -direction * (q > turns - 0.5 ? ang - turns*TAU : ang);
   ball.root.y = 2.2 * g;
   ball.root.squash = 0.96;
   ball.pelvis = {x: 0, y: 15.5, z: -5.5, yaw: 0, pitch: 0.2, roll: 0};
@@ -288,7 +315,7 @@ function roll(q, direction = -1) {
     ball[side + 'Hand'] = {x: d * 6.0, y: 16.0, z: 10.5};
     ball[side + 'Foot'] = {x: d * 8.5, y: 6.0, z: 1.5};
   }
-  return hamsterPose.lerp(rest, ball, smoothstep(0, 0.15, q) * (1 - smoothstep(0.82, 1, q)));
+  return hamsterPose.lerp(rest, ball, smoothstep(0, 0.15, q) * (1 - smoothstep(turns - 0.18, turns, q)));
 }
 
 // Cozy C-curled sleeping hamster ball!
@@ -358,12 +385,13 @@ export const hamsterClips = {
   run: {...clip('快速奔跑', 0.34, 28, q => run(q, true), true), stride: RUN_STRIDE},
   tap: clip('轻推', 0.46, 24, tap),
   pickup: clip('抱球', pickupDuration, 36, pickup),
+  gather: {...clip('俯身取食', 0.86, 30, gather), next:'eat'},
   nibble: clip('嗑瓜子', 1.8, 42, nibble, true),
   stuff: clip('鼓腮', 1.65, 38, stuff),
   squeak: clip('吱吱叫', 1.25, 34, squeak),
   wash: clip('洗脸', 1.75, 42, wash),
-  roll: clip('后滚', 0.75, 28, q => roll(q, -1)),
-  rollForward: clip('前滚', 0.75, 28, q => roll(q, 1)),
+  roll: clip('后滚', 0.75, 28, q => rollPose(q, -1)),
+  rollForward: clip('前滚', 0.75, 28, q => rollPose(q, 1)),
   eat: clip('进食', 1.4, 36, nibble, true),
   drink: clip('喝水', 1.5, 36, drink, true),
   sleep: clip('蜷睡', 3.6, 48, sleep, true),

@@ -5,11 +5,10 @@ import {buildPersonality, loadSavedProfile, presetForAnimal} from '../lan/onboar
 
 import {desktopTraits} from './traits.js';
 
-export const desktopProfileKey = 'TerryPet.desktop.profile.v1';
-export const rosterKey = 'TerryPet.desktop.roster.v1';
+import {profileKey, rosterKey} from './profile-keys.js';
+export {profileKey, rosterKey, desktopProfileKey} from './profile-keys.js';
 export const maxDesktopPets = 10;
 export const defaultDesktopAnimal = 'siamese';
-export const profileKey = id => id === 'main' ? desktopProfileKey : `${desktopProfileKey}.${id}`;
 export const behaviorKey = 'TerryPet.desktop.behavior.v1';
 export const ballTypeKey = 'TerryPet.desktop.ball.v1';
 export const playZoneKey = 'TerryPet.desktop.zone.v1';

@@ -1,3 +1,4 @@
+import {createCatMouse} from './cat-mouse.js';
 import {clamp, wrapAngle} from '../engine/math.js';
 import {instincts} from '../ecology/species.js';
 import {createChaseSweat} from '../engine/render/chase-sweat.js';
@@ -48,8 +49,9 @@ function trailPoint(job, actor, subject, scale) {
   return null;
 }
 
-export function createCompanionship(id, {storage = null} = {}) {
+export function createCompanionship(id, {storage = null, catMouse = false} = {}) {
   const observer = createObserver(id, storage);
+  const chase = catMouse ? createCatMouse(id, observer) : null;
   const sweat = createChaseSweat();
   let view, job, quietUntil = 0;
   let options = {};
@@ -68,16 +70,21 @@ export function createCompanionship(id, {storage = null} = {}) {
       if (intent === 'settle' && job.together >= 1.2) result = 'company';
     }
     observer.finish(time, target, result, reason);
-    if (result === 'fled') view.protected = true;
+    if (result === 'fled') {
+      view.protected = true;
+      if (view.species === '仓鼠' && job.species === '猫') chase?.rememberThreat(target, job.subject.peer);
+    }
     quietUntil = time + (interrupted ? 1 : 4);
     cooldown.set(target, time + (intent === 'pursue' || intent === 'retreat' ? 24 : 12));
     job = null;
   }
 
-  function prepare({time, actor, peers, species, scale, traits, bounds, available, energy = 1, shelter, sheltered = false, activityRate = 1}) {
+  function prepare(facts) {
+    const {time, actor, peers, species, scale, traits, bounds, available, energy = 1, shelter, sheltered = false, activityRate = 1} = facts;
     view = observer.sample(time, actor, peers, species, scale, available);
     options = {};
     const visible = view.visible;
+    const round = chase?.prepare(facts, view);
     // Keep greetings for cats and stationary cat/duck pairs. Moving leaders use trail.
     const socialPeers = visible.filter(({peer}) =>
       (peer.species === '猫' && (species === '猫' || species === '鸭' && !peer.moving)) ||
@@ -135,7 +142,10 @@ export function createCompanionship(id, {storage = null} = {}) {
       const looming = closing > 30 && miss < 83 && closing > speed * 0.48;
       const danger = other && (other.size > self.size * 1.15 || species === '仓鼠' && peer.species === '仓鼠');
       const alertRange = 98 + 68 * self.vigilance + 52 * shy + 50 * r.fear - 34 * r.familiarity;
-      if (danger && looming && distance < alertRange && !view.protected &&
+      const pair = chase && ((species === '猫' && peer.species === '仓鼠') ||
+        (species === '仓鼠' && peer.species === '猫'));
+      if (pair && (chase.active || chase.cautiousOf === s.id)) continue;
+      if (!round && peer.windup !== 'stalk' && danger && looming && distance < alertRange && !view.protected &&
           job?.intent !== 'retreat' && (self.vigilance > 0.6 || speed > 120)) {
         const nearShelter = shelter && Math.hypot(shelter.x - actor.x,shelter.y - actor.y) < 230 * scale &&
           Math.hypot(shelter.x - peer.x,shelter.y - peer.y) > (distance + 45) * scale;
@@ -149,7 +159,7 @@ export function createCompanionship(id, {storage = null} = {}) {
         offer('observe', 0.26 + 0.14 * curious + 0.05 * r.interest, s);
       }
       if (!other) continue;
-      if (self.hunting && other.size < 0.35 && peer.available && !peer.protected &&
+      if (!pair && self.hunting && other.size < 0.35 && peer.available && !peer.protected &&
           speed >= 70 && distance > 150 && distance < 385 && !occupied && energetic) {
         const otherHunter = visible.some(o => o.peer.species === '猫' && o.peer.available && o.id < id &&
           Math.hypot(o.peer.x - peer.x,o.peer.y - peer.y) < distance * scale);
@@ -163,12 +173,18 @@ export function createCompanionship(id, {storage = null} = {}) {
       if (!tracking && species === '猫' && peer.species === '猫' && !peer.moving && peer.available &&
           distance <= 180 && r.fear < 0.25) offer('settle', 0.42 + 0.12 * r.affection, s);
     }
+    if (round) options[round.intent] = {...round, catMouse:true};
     return {socialPeers, scores:Object.fromEntries(Object.entries(options).map(([key,value]) => [key,value.score]))};
   }
 
   function advance(intent, actor, allowed) {
     const option = allowed && options[intent];
     const {time, scale} = view;
+    if (option?.catMouse) {
+      if (job) finish('switched', true);
+      return chase.advance(intent, allowed);
+    }
+    if (chase?.active) chase.finish('distracted');
     if (!option) {
       finish('interrupted', true);
       return null;
@@ -205,10 +221,13 @@ export function createCompanionship(id, {storage = null} = {}) {
   }
 
   function snapshot() {
-    return {observer:id, intent:job?.intent, target:job?.target, protected:view?.protected ?? false,
+    const round = chase?.snapshot();
+    return {observer:id, round, intent:round?.intent ?? job?.intent, target:round?.target ?? job?.target, protected:view?.protected ?? false,
       visible:view?.visible.map(s => s.id) ?? [], lastResult:observer.lastResult};
   }
   return {prepare, advance, applySweat, snapshot, visiblePeers:() => view.visible.map(s => s.peer),
+    safeRoute:goal => chase ? chase.safeRoute(goal) : goal,
+    get cautious() { return chase?.cautiousOf != null; },
     get protected() { return Boolean(view?.protected); }};
 }
 

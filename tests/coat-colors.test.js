@@ -4,7 +4,8 @@ import {desktopTypingPose} from '../src/desktop/typing.js';
 import {addBall, addMesh, getSurface, MODEL_X0, MODEL_Y0} from '../src/engine/render/surface.js';
 import {shadeSurfaceAndOutline} from '../src/engine/render/lighting.js';
 import {MAX_PRIMS} from '../src/engine/render/gpu.js';
-import {invAxes, sub3, len3} from '../src/engine/math.js';
+import {add3, xfAxesXYZ, invAxes, sub3, len3} from '../src/engine/math.js';
+import {COL_EYE, matteEye} from '../src/engine/render/matte-eye.js';
 import {frameProgress} from '../src/engine/runtime.js';
 import {animals} from '../src/animals/catalog.js';
 import {coats, randomCoat, readCoat, packedColor} from '../src/animals/coat-colors.js';
@@ -52,6 +53,37 @@ test('Custom coats survive storage without accessories and stay local to one pet
   }
 });
 
+test('Hamsters share the cat eye sheen through head turns and lose it when blinking shut', () => {
+  const hamsters = animals.filter(p=>p.species === '仓鼠');
+  assert.ok(hamsters.length >= 3);
+  for (const animal of hamsters) {
+    const skin = animal.createSkin();
+    for (const yaw of [-0.8, 0, 0.7]) for (const blink of [0, 0.6, 1]) {
+      const pose = animal.sample('idle', 0.1, yaw);
+      pose.face.blink = blink;
+      const rig = animal.solve(pose);
+      const shade = skin.material.prepare(rig);
+      for (const key of ['leftEye','rightEye']) {
+        const sample = (u,v) => {
+          const offset = xfAxesXYZ(rig.axes[key], 3.15*u, 3.25*(1-0.88*blink)*v, 2.05*Math.sqrt(1-u*u-v*v));
+          const p = add3(rig.joints[key], offset);
+          return shade(5, p.x, p.y, p.z, 0, 0);
+        };
+        const highlight = sample(-0.35,0.45);
+        const shadow = sample(0.35,-0.45);
+        if (blink === 1) {
+          assert.equal(highlight, COL_EYE);
+          assert.equal(shadow, COL_EYE);
+        } else {
+          assert.equal(highlight, matteEye(-0.35,0.45));
+          assert.equal(shadow, matteEye(0.35,-0.45));
+          assert.ok((highlight & 255) > (shadow & 255));
+        }
+      }
+    }
+  }
+});
+
 test('Round frames retain their tint across species and fit alongside existing accessories', () => {
   let saved = {face:'glasses', colors:{glasses:['#123456', '#abcdef']}};
   for (const pet of animals) {
@@ -70,6 +102,35 @@ test('Round frames retain their tint across species and fit alongside existing a
       layer(rec, rig, skin.material);
       assert.ok(rec.count <= MAX_PRIMS);
       assert.ok(rec.prims.subarray(0, rec.count * 12).every(Number.isFinite));
+    }
+  }
+});
+
+test('Frog hats keep the same attachment in head coordinates through tilt and croak',()=>{
+  for(const pet of animals.filter(p=>p.species==='青蛙')) {
+    const skin=pet.createSkin();
+    for (const head of ['cap','straw','topHat','cowboyHat','crown','headphones']) {
+      const layer=createDecoration(pet,readOutfit(pet,{head}));
+      function localPositions(clip,q,yaw) {
+        const rig=pet.solve(pet.sample(clip,q,yaw));
+        const rec={gpu:true,count:0,prims:new Float32Array(MAX_PRIMS*12)};
+        skin.build(rec,rig);
+        const start=rec.count;
+        layer(rec,rig,skin.material);
+        const points=[];
+        for (let i=start*12;i<rec.count*12;i+=12) {
+          const [x,y,z]=rec.prims.subarray(i,i+3);
+          points.push(invAxes(rig.axes.head,sub3({x,y,z},rig.joints.head)));
+        }
+        return points;
+      }
+      const rest=localPositions('idle',0,0);
+      assert.ok(rest.length>0);
+      for(const [clip,q] of [['tilt',0.5],['croak',0.31]]) {
+        const next=localPositions(clip,q,0.8);
+        assert.equal(next.length,rest.length);
+        assert.ok(next.every((point,i)=>len3(sub3(point,rest[i]))<0.001),pet.id+' '+head+' '+clip);
+      }
     }
   }
 });

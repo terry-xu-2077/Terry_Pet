@@ -15,6 +15,10 @@ import { Pose } from '../animals/cat/pose.js';
 import { DEG } from '../engine/math.js';
 const {min} = Math;
 
+el('backToDesktop').onclick = () => {
+  history.replaceState(null, '', location.href.split('#')[0]);
+  location.reload();
+};
 const field = el('field');
 const previewApp = el('previewApp');
 const arenaFrame = el('soloArena');

@@ -95,6 +95,90 @@ test('Desktop observation, escape and protection yield immediately to input', t 
   assert.equal(pet.ecology.lastResult.result,null);
 });
 
+test('A former pursuer playing ball does not draw the hamster back into its path', t => {
+  const {pet, frame, actor, step, scale,storage} = desktop(t, 'goldenHamster', {slot:1,saved:{x:600,y:380}});
+  storage.setItem(ballTypeKey,JSON.stringify({visible:true}));
+  pet.onStorage({key:ballTypeKey});
+  actor.yaw = 0;
+  const cat = {slot:0,pet_id:'main',species:'猫',x:actor.x,y:actor.y+115*scale,yaw:Math.PI,
+    scale,available:true,speed:0,pursuing:'other'};
+  frame.peers = [cat];
+  step();
+  assert.equal(pet.ecology.round.phase,'escape');
+  cat.pursuing = null;
+  for(let i=0;i<55;i++) step();
+  assert.equal(pet.ecology.round.cautiousOf,'main');
+  frame.yarn_motion = {x:cat.x,y:cat.y,vx:0,vy:0,play:{phase:'seek',slot:0,free_play:true}};
+  cat.x = actor.x;
+  cat.y = actor.y + 110*scale;
+  for(let i=0;i<90;i++) {
+    step();
+    assert.ok(pet.petPoint().protected);
+    assert.equal(pet.petPoint().play_available,false);
+    assert.equal(pet.petPoint().fleeing_from,null);
+    assert.equal(pet.petPoint().want_yarn,false);
+  }
+  assert.ok(Math.hypot(actor.x-cat.x,actor.y-cat.y)>170*scale);
+  pet.setBehaviorMode({stayInPlace:true});
+  frame.typing_active = true;
+  frame.typing_rate = 5;
+  for(let i=0;i<45;i++) step();
+  assert.ok(pet.typing);
+});
+
+for (const [id,dx,dy] of [['goldenHamster',165,0],['greyHamster',0,160],['silverHamster',-170,-120]]) {
+  test(id+' approaches the bowl, picks one seed up and only then starts eating', t=>{
+    const {pet,actor,frame,step,scale} = desktop(t,id,{saved:{x:620,y:340}});
+    const bowl = frame.treat = {x:actor.x+dx,y:actor.y+dy,remaining:1};
+    const before = pet.care.affinity;
+    const seen = [];
+    for (let i=0;i<570;i++) {
+      step();
+      if (seen.at(-1)!==actor.clip) seen.push(actor.clip);
+      if (actor.clip==='gather') {
+        assert.ok(Math.hypot(actor.x-bowl.x,actor.y-bowl.y)<27*scale);
+        assert.equal(pet.eatingTreat,false);
+        assert.equal(pet.care.affinity,before);
+      }
+      if (pet.eatingTreat) {
+        assert.equal(actor.clip,'eat');
+        bowl.remaining -= 1/(60*3.4);
+        if (bowl.remaining<=0) break;
+      }
+    }
+    assert.ok(seen.includes('walk') || seen.includes('run'),seen.join());
+    assert.deepEqual(seen.slice(seen.indexOf('gather')),['gather','eat'],seen.join());
+    assert.ok(bowl.remaining <= 0);
+    assert.ok(pet.care.affinity>before);
+    frame.treat=null;
+    step();
+    assert.equal(pet.eatingTreat,false);
+    assert.notEqual(actor.clip,'eat');
+  });
+}
+
+test('A removed bowl cancels pickup and direct feeding skips it even while pinned', t=>{
+  const {pet,frame,actor,step}=desktop(t,'goldenHamster',{saved:{x:420,y:380}});
+  actor.yaw=Math.PI/2;
+  frame.treat={x:actor.x+24,y:actor.y,remaining:1};
+  step();
+  assert.equal(actor.clip,'gather');
+  frame.treat=null;
+  for(let i=0;i<75;i++) step();
+  assert.equal(pet.eatingTreat,false);
+  assert.notEqual(actor.clip,'eat');
+  pet.setBehaviorMode({stayInPlace:true});
+  frame.treat={x:actor.x+28,y:actor.y,remaining:1,fedSlot:0};
+  assert.ok(pet.feed());
+  const origin=[actor.x,actor.y];
+  for (let i=0;i<180;i++) {
+    step();
+    assert.equal(actor.clip,'eat');
+    assert.equal(pet.eatingTreat,true);
+  }
+  assert.deepEqual([actor.x,actor.y],origin);
+});
+
 test('Desktop frog sees a moving cat tail, sends a reaction and records only a full recovery', t => {
   const {pet, actor, step, frame, scale} = desktop(t,'frog',{saved:{x:520,y:380},anticRandom:() => 0});
   actor.yaw = Math.PI / 2;
@@ -132,6 +216,37 @@ test('Desktop settings update the event multiplier without recreating a pet', t 
 });
 
 for (const species of ['siamese','duckling','frog','goldenHamster']) {
+  test(species + ' types in place across the desktop, pauses and resumes without walking', t => {
+    const {pet,frame,step,actor} = desktop(t,species,{saved:{x:1080,y:490}});
+    pet.setBehaviorMode({stayInPlace:true});
+    const origin = {x:actor.x,y:actor.y};
+    frame.typing_active = true;
+    frame.text_input = {caret:{x:85,y:80}};
+    pet.receiveForeground(frame);
+    step();
+    assert.equal(pet.typing,false,'wait for confirmed keystrokes');
+    frame.typing_rate = 5;
+    for (let i=0;i<60;i++) step();
+    assert.ok(pet.typing,'a distant caret does not prevent stationary typing');
+    frame.typing_active = false;
+    frame.typing_rate = 0;
+    for (let i=0;i<100;i++) step();
+    assert.ok(pet.typing,'keep the keyboard during a short pause');
+    frame.typing_active = true;
+    frame.typing_rate = 4;
+    frame.text_input = {caret:origin};
+    pet.receiveForeground(frame);
+    for (let i=0;i<40;i++) step();
+    assert.ok(pet.typing);
+    assert.equal(pet.areas().grab,null,'the editor still receives mouse input');
+    frame.typing_active = false;
+    frame.typing_rate = 0;
+    for (let i=0;i<220;i++) step();
+    assert.equal(pet.typing,false);
+    assert.deepEqual({x:actor.x,y:actor.y},origin);
+    assert.equal(pet.getBehaviorMode().stayInPlace,true);
+  });
+
   test(species + ' overloads once during a continuous fast typing bout', t => {
     const {pet, frame, step} = desktop(t,species,{saved:{x:290,y:220},anticRandom:() => 0});
     frame.typing_active = true;

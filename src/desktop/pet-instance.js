@@ -1,3 +1,4 @@
+import {chasePose} from '../behavior/cat-mouse.js';
 import {preferredCorner} from '../ecology/territory.js';
 import {activityRate} from '../ecology/rhythm.js';
 import {createCompanionship, applyAttention} from '../behavior/companionship.js';
@@ -10,7 +11,7 @@ import {animals} from '../animals/catalog.js';
 import {createPoseLayer} from '../engine/runtime.js';
 import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
-import {clamp, follow, mix, smoothstep, TAU, wrapAngle} from '../engine/math.js';
+import {clamp, follow, mix, SE, smoothstep, TAU, wrapAngle} from '../engine/math.js';
 import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
 import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopBall} from './toy-render.js';
@@ -51,6 +52,7 @@ export function createPet(host, slot) {
   let feedingUntil = 0;
   let eatingTreat = false;
   let wasEatingTreat = false;
+  let gatheredBowl = null;
   let sessionSaveTimer = 0;
   let lockedBallId = null;
   let lockedBallUntil = 0;
@@ -157,7 +159,7 @@ export function createPet(host, slot) {
     hunt?.cancel();
     stopExtra();
     hunt = createHunt(id, journal);
-    companionsAI = createCompanionship(id, {storage});
+    companionsAI = createCompanionship(id, {storage, catMouse:true});
     social = createPetSocial(slot);
     encounter = {};
     socialAvailable = false;
@@ -677,6 +679,13 @@ export function createPet(host, slot) {
     const yawBefore = actor.yaw;
     const keyboardRate = frame.typing_rate;
     const stay = behaviorMode.stayInPlace;
+    // A pinned pet already has a seat. Editor overlap still disables mouse hit areas.
+    const atKeyboard = stay || (inRange && !inputCovered);
+    if (stay && keyboardRate > 0 && actions.playing && grabId === null && actor.lift <= 0 &&
+        !napping && !['jump','fly','sleep','lieDown','wake'].includes(actor.clip)) {
+      actions.reset();
+      behavior.selectMode('follow');
+    }
     if (!playZone || grabId !== null || actor.lift > 0) {
       inPlayZone = false;
       zoneEntryTarget = null;
@@ -771,18 +780,37 @@ export function createPet(host, slot) {
     const targetInZone = Boolean(picked.ball) && (!playZone || pointInPolygon(activeBall.x, activeBall.y, playZone));
     const treat = frame.treat && frame.treat.remaining > 0 ? frame.treat : null;
     const treatInZone = Boolean(treat && (!playZone || pointInPolygon(treat.x, treat.y, playZone)));
+    const hamster = animal.species === '仓鼠';
     const seekingTreat = Boolean(treatInZone && !stay && !outsideZone && !typing && !inputCovered &&
       grabId === null && actor.lift <= 0 && !pendingDizzy && actor.mode !== 'fly' &&
-      !actions.playing && !screenToyBusy && (!napping || care.hungry));
+      (hamster || !actions.playing) && !screenToyBusy && (!napping || care.hungry));
+    if (seekingTreat && actions.playing) {
+      actions.reset();
+      behavior.selectMode('follow');
+    }
     if (seekingTreat && napping) {
       napping = false;
       nap.reset();
     }
     const treatDist = seekingTreat ? Math.hypot(treat.x - actor.x, treat.y - actor.y) : Infinity;
-    eatingTreat = seekingTreat && treatDist <= 50 * world.scale;
+    // Ground food starts a single pickup per bowl. A hand-fed pet already holds the seed.
+    const groundSeed = hamster && seekingTreat && treat.fedSlot !== slot;
+    // A paw 29 model units forward projects much closer on screen when facing the camera.
+    const bowlDepth = groundSeed ? (treat.y-actor.y)/SE : 0;
+    const bowlRange = groundSeed ? Math.hypot(treat.x-actor.x,bowlDepth) : Infinity;
+    const atBowl = groundSeed && feedingUntil <= world.simTime && bowlRange <= (gatheredBowl === treat ? 46 : 36)*animal.bodyScale*scale;
+    const bowlTarget = atBowl ? {x:treat.x,y:actor.y+bowlDepth} : null;
+    if (gatheredBowl && (!atBowl || gatheredBowl !== treat)) {
+      gatheredBowl = null;
+      if (actor.mode === 'gather' || (actor.mode === 'eat' && !wasEatingTreat && feedingUntil <= world.simTime)) {
+        behavior.selectMode('follow');
+      }
+    }
+    eatingTreat = groundSeed ? atBowl && gatheredBowl === treat && actor.mode === 'eat' :
+      seekingTreat && treatDist <= 50*scale;
     if (wasEatingTreat && !eatingTreat) {
       care.save();
-      if (grabId === null && !napping && actor.mode === 'eat') behavior.selectMode('follow');
+      if (grabId === null && !napping && actor.mode === 'eat' && feedingUntil <= world.simTime) behavior.selectMode('follow');
       if (!treat) brain.feedback('fed');
     }
     wasEatingTreat = eatingTreat;
@@ -793,17 +821,26 @@ export function createPet(host, slot) {
       canRest: !outsideZone && !stay && !typing && !inputCovered && !seekingTreat && grabId === null && actor.lift <= 0 &&
         !pendingDizzy && actor.mode !== 'fly' && !actions.playing && !screenToyBusy && !wasBeingPetted
     };
-    const socialCanRun = !stay && !frame.typing_active && !resuming && !outsideZone && !seekingTreat && grabId === null && actor.lift <= 0 && !yarnHeld && !playJob &&
+    // A shared ball job can belong to the cat. It must not suspend the hamster's vigilance.
+    const cautious = companionsAI.cautious;
+    const freeToReact = activity === 'rest' || activity === 'wander' || (cautious && activity === 'mouse');
+    const socialCanRun = !stay && !frame.typing_active && !resuming && !outsideZone && !seekingTreat && grabId === null && actor.lift <= 0 && !yarnHeld && (!playJob || cautious) &&
       !screenToyBusy && !inputCovered && !actor.autoPlay && !pendingDizzy && !wasBeingPetted && !napping &&
-      !typing && !actions.playing && (activity === 'rest' || activity === 'wander') &&
+      !typing && !actions.playing && freeToReact &&
       (actor.mode === 'follow' || actor.mode === 'sit') && onFeet;
     if (world.simTime >= nextRhythm) {
       rhythm = activityRate(animal.species, new Date().getHours());
       nextRhythm = world.simTime + 60;
     }
     const companions = companionsAI.prepare({time:world.simTime, actor, peers:frame.peers, species:animal.species,
-      scale, traits:world.petPersonality, bounds:world.bounds, energy:care.energy, activityRate:rhythm,
+      scale, traits:world.petPersonality, energy:care.energy, activityRate:rhythm,
+      bounds:(x,y) => {
+        const p = workPoint(display,x,y);
+        return world.bounds(p.x,p.y);
+      },
+      shelter:frame.shelter,
       available:socialCanRun && !feedingUntil && !extraAction && !mouseTapUntil});
+    const avoidPlay = companionsAI.cautious || Boolean(companions.scores.retreat && animal.species === '仓鼠');
     const socialPeek = companions.socialPeers.length
       ? social.peek(actor, companions.socialPeers, {scale, curiosity, preferCat: animal.species === '鸭'})
       : null;
@@ -838,25 +875,25 @@ export function createPet(host, slot) {
     const choice = brain.decide({antic,
       time:world.simTime, actor, toy: activeBall, scale, traits:world.petPersonality, bounds:world.bounds,
       nearby:!napping && !stay && !outsideZone && !feeding && !seekingTreat && targetInZone && activeBallNearby && !(targetExtraBall ? targetExtraBall.held : (yarnHeld || carrying)),
-      engaged:!napping && !stay && !outsideZone && !feeding && !seekingTreat && targetInZone && (targetExtraBall ? (interest.engaged || activeBallSpeed > 24 || Boolean(extraCueId)) : interest.engaged),
-      cue:napping || stay || outsideZone || feeding || seekingTreat || !targetInZone ? null : (targetExtraBall ? extraCueId : visibleCue?.id),
+      engaged:!avoidPlay && !napping && !stay && !outsideZone && !feeding && !seekingTreat && targetInZone && (targetExtraBall ? (interest.engaged || activeBallSpeed > 24 || Boolean(extraCueId)) : interest.engaged),
+      cue:avoidPlay || napping || stay || outsideZone || feeding || seekingTreat || !targetInZone ? null : (targetExtraBall ? extraCueId : visibleCue?.id),
       blocked:outsideZone || feeding || seekingTreat || grabId !== null || actor.lift > 0 || pendingDizzy || actor.mode === 'fly' ||
         actions.playing || screenToyBusy,
       committed:!napping && !stay && !outsideZone && !feeding && !seekingTreat &&
         (locked || Boolean(extraAction && extraAction.ballId === targetExtraBall?.id)),
-      working:napping || feeding || seekingTreat ? false : (stay || outsideZone ? (inRange && !outsideZone && (frame.typing_active || resuming)) : (frame.typing_active || resuming)),
-      nearOwner:inRange,
+      working:!napping && !feeding && !seekingTreat && !outsideZone && (frame.typing_active || resuming),
+      nearOwner:stay || inRange,
       cling:clinginess(world.petPersonality),
       rest: restFacts, companions, activityRate:rhythm, social: socialFacts, explore: exploreFacts, care: careFacts
     });
     const accompany = choice.intent === 'accompany' && !locked && !outsideZone;
     const reacting = !stay && !outsideZone && !locked && (choice.intent === 'watch' || choice.intent === 'evade');
-    const chase = !stay && !outsideZone && targetInZone && (choice.intent === 'chase' || choice.intent === 'intercept');
+    const chase = !avoidPlay && !stay && !outsideZone && targetInZone && (choice.intent === 'chase' || choice.intent === 'intercept');
     const chasingExtra = Boolean(targetExtraBall && chase && !locked && !activeBall.held && !inputCovered &&
       !napping && !feeding && !seekingTreat && !stay && !outsideZone);
     keepsYarn = !targetExtraBall && !stay && !outsideZone && yarnInZone && interest.engaged && !yarnHeld && (chase || Boolean(locked));
     wantsYarn = keepsYarn && yarnNearby;
-    playAvailable = !stay && !outsideZone && !feeding && !seekingTreat && yarnInZone && !inputCovered && !napping && !yarnHeld && !typing && grabId === null && actor.lift <= 0 &&
+    playAvailable = !avoidPlay && !stay && !outsideZone && !feeding && !seekingTreat && yarnInZone && !inputCovered && !napping && !yarnHeld && !typing && grabId === null && actor.lift <= 0 &&
       actor.mode !== 'fly' && !actions.playing && !encounter.active && !pendingDizzy && !screenToyBusy && !extraAction?.ticket &&
       (playJob?.slot === slot || onFeet);
     const fastThreshold = (animal.species === '鸭' ? 54 : 74) * world.scale;
@@ -909,7 +946,7 @@ export function createPet(host, slot) {
     world.pursuit = outsideZone ? 0.85 : (ownPlay?.phase === 'seek' || joiningYarn || chasingExtra) ? desktopYarnPursuit(Math.max(yarnInterest.value, targetExtraBall ? 0.65 : 0)) :
       choice.intent === 'evade' ? 1 : undefined;
     const screenPlay = screenToy.advance(dt, actor, {
-      allow: !stay && !chasingExtra && choice.intent !== 'beg' && !accompany && !reacting && !inputCovered && !activePlay && !joiningYarn && !yarnHeld && !actor.autoPlay && !napping && !typing && keyboardRate === 0 &&
+      allow: !avoidPlay && !stay && !chasingExtra && choice.intent !== 'beg' && !accompany && !reacting && !inputCovered && !activePlay && !joiningYarn && !yarnHeld && !actor.autoPlay && !napping && !typing && keyboardRate === 0 &&
         !encounter.active && grabId === null && actor.lift <= 0 && !actions.playing && actor.mode !== 'fly',
       automatic: activity === 'rest' && isDesktopIdle(actor) && raw.speed < 32,
       active: frame.visible && !frame.paused, time: world.simTime, scale: world.scale,
@@ -937,18 +974,18 @@ export function createPet(host, slot) {
       wanderTarget = null;
     }
     wasBeingPetted = beingPetted;
-    const canType = () => (keyboardRate > 0 || (typing && resuming)) && inRange &&
-      grabId === null && actor.lift <= 0 && !inputCovered && !napping && !ballBusy &&
-      (accompany || activity === 'rest') && !actions.playing && !pendingDizzy && !encounter.active && !beingPetted;
+    const canType = () => (keyboardRate > 0 || (typing && resuming)) && atKeyboard &&
+      grabId === null && actor.lift <= 0 && !napping && !ballBusy && !feeding && !seekingTreat &&
+      (stay || accompany || activity === 'rest') && !actions.playing && !pendingDizzy && !encounter.active && !beingPetted;
     if (typing && !canType()) {
       typing = false;
       if (grabId === null) behavior.selectMode('follow');
     }
     const socialInterrupted = stay || frame.typing_active || resuming || outsideZone || seekingTreat || feeding || chasingExtra ||
-      grabId !== null || actor.lift > 0 || yarnHeld || Boolean(playJob) || joiningYarn || screenToyBusy ||
+      grabId !== null || actor.lift > 0 || yarnHeld || (playJob && !cautious) || joiningYarn || screenToyBusy ||
       inputCovered || accompany || reacting || actor.autoPlay || pendingDizzy || beingPetted || napping || canType();
     socialAvailable = !socialInterrupted && !typing && !actions.playing &&
-      (activity === 'rest' || activity === 'wander') && (actor.mode === 'follow' || actor.mode === 'sit') &&
+      freeToReact && (actor.mode === 'follow' || actor.mode === 'sit') &&
       ['idle','sit','walk','jog','run'].includes(actor.clip);
     const socialChosen = choice.intent === 'social';
     const interaction = companionsAI.advance(choice.intent, actor, socialAvailable);
@@ -958,6 +995,13 @@ export function createPet(host, slot) {
     });
     encounter = hunt.advance(choice.intent === 'antic' && socialAvailable, actor, scale) ?? interaction ?? greetingPlan;
     if (interaction) world.pursuit = interaction.pursuit;
+    if (interaction?.intent === 'retreat' && animal.species === '仓鼠' && (activity !== 'rest' || inspection)) {
+      // The pre-scare destination can be on the other side of the pursuer.
+      wanderTarget = null;
+      inspection = null;
+      routine.setDown();
+      activity = 'rest';
+    }
     if (encounter.greet) brain.feedback('greeted');
     const canTap = !accompany && !reacting && activity === 'mouse' && !inputCovered && !napping && !typing && !activePlay && !chasingExtra &&
       !joiningYarn && !screenToyBusy && !yarnHeld && !encounter.active && grabId === null &&
@@ -1000,9 +1044,22 @@ export function createPet(host, slot) {
       world.pointer = null;
       world.directMove = false;
       if (actor.mode !== 'eat') behavior.selectMode('eat');
-      if (treat) facePoint(treat, dt, 4.2);
+      if (treat) facePoint(bowlTarget ?? treat, dt, 4.2);
       else faceUser(raw, dt, 2.8);
       if (eatingTreat && treat.fedSlot !== slot) care.eatFromBowl(Math.min(treat.remaining, dt / 3.4));
+    } else if (atBowl) {
+      world.pointer = null;
+      world.directMove = false;
+      facePoint(bowlTarget,dt,6.5);
+      const angle = Math.atan2(treat.x-actor.x,bowlDepth);
+      if (treatDist < 3*scale || Math.abs(wrapAngle(angle-actor.yaw)) < 0.16) {
+        if (actor.mode !== 'gather') {
+          routine.setDown();
+          activity = 'rest';
+          behavior.selectMode('gather');
+        }
+        gatheredBowl = treat;
+      }
     } else if (seekingTreat) {
       inspection = null;
       wanderTarget = null;
@@ -1102,7 +1159,7 @@ export function createPet(host, slot) {
       world.directMove = Boolean(world.pointer);
       if (screenPlay.face && !world.pointer && actor.speed < 11 * world.scale) facePoint(screenPlay.face, dt, 4.8);
     } else if (encounter.active) {
-      if (encounter.target && actor.mode !== 'follow') behavior.selectMode('follow');
+      if ((encounter.target || encounter.catMouse) && actor.mode !== 'follow') behavior.selectMode('follow');
       world.pointer = encounter.target ? workPoint(display, encounter.target.x, encounter.target.y) : null;
       if (!encounter.target && encounter.face && actor.speed < 4 * world.scale) {
         const bearing = Math.atan2(encounter.face.x - actor.x, encounter.face.y - actor.y);
@@ -1138,9 +1195,12 @@ export function createPet(host, slot) {
         if (target && actor.mode !== 'follow') behavior.selectMode('follow');
       }
     }
-    if (!stay && world.pointer && !napping && grabId === null && actor.lift <= 0 &&
+    if (!stay && world.pointer && !napping && !(groundSeed && treatDist < 105*scale) && grabId === null && actor.lift <= 0 &&
         actor.mode !== 'fly' && !pouncing && !extraAction && !encounter.active) {
       world.pointer = steerAroundPeers(actor, slot, world.pointer, frame.peers, scale, world.bounds);
+      if (cautious && !accompany && !seekingTreat && !outsideZone && !reacting && !inputZone) {
+        world.pointer = companionsAI.safeRoute(world.pointer);
+      }
     }
     if (playZone && inPlayZone && world.pointer) {
       world.pointer = clampToPlayZone(world.pointer.x, world.pointer.y, playZone, 14 * scale);
@@ -1152,6 +1212,10 @@ export function createPet(host, slot) {
     if ((pouncing || extraAction?.phase === 'pounce') && animal.species === '青蛙') behavior.resetFeet();
     if (suppressPetting) raw.speed = 0;
     behavior.update(dt);
+    if (encounter.move) {
+      const p = workPoint(display, encounter.move.x, encounter.move.y);
+      Object.assign(actor, world.bounds(p.x,p.y), {yaw:encounter.yaw, turnRate:0, speed:0});
+    }
     if (pouncing) moveDesktopYarnAerial(animal, ownPlay, actor, toy, scale, dt, world.bounds);
     else if (extraAction?.phase === 'pounce') moveDesktopYarnAerial(animal, extraAction, actor, targetExtraBall, scale, dt, world.bounds);
     moveStunt(ownPlay ?? extraAction, actor, extraAction ? targetExtraBall : toy, scale, world.bounds);
@@ -1170,8 +1234,9 @@ export function createPet(host, slot) {
     idleFacing.advance(dt, actor, !inputCovered && !mouseTapUntil && !napping && !typing &&
       !canType() && !encounter.active && !inspection && !activePlay && !extraAction && !joiningYarn && !screenToyBusy &&
       !request && !beingPetted && activity === 'rest' && !actions.playing && isDesktopIdle(actor));
-    if (!stay && grabId === null && actor.lift <= 0) {
-      const spacing = petSpacing(actor, slot, frame.peers, world.scale, dt);
+    if (!stay && grabId === null && actor.lift <= 0 && !(hamster && (feeding || groundSeed && treatDist < 105*scale))) {
+      const neighbors = encounter.catMouse && !encounter.cautious ? frame.peers.filter(p => p.pet_id !== encounter.id) : frame.peers;
+      const spacing = petSpacing(actor, slot, neighbors, world.scale, dt);
       if (spacing.x || spacing.y) Object.assign(actor, world.bounds(actor.x + spacing.x, actor.y + spacing.y));
     }
     care.advance(dt, {
@@ -1199,7 +1264,7 @@ export function createPet(host, slot) {
       }
     }
     const idle = activity === 'rest' && !actions.playing && isDesktopIdle(actor);
-    const ready = idle || (accompany && !world.pointer && isDesktopIdle(actor));
+    const ready = idle || ((stay || accompany) && !world.pointer && isDesktopIdle(actor));
     if (!typing && ready && canType()) {
       if (typingPose.weight === 0) typingBeat = 0;
       behavior.selectMode('sit');
@@ -1230,7 +1295,7 @@ export function createPet(host, slot) {
       if (animal.species === '猫') base.eyes.lookX += gaze.yaw * gaze.weight * 0.4;
       return base;
     });
-    applyAttention(pose, actor, animal.species, encounter);
+    if (!encounter.cautious) applyAttention(pose, actor, animal.species, encounter);
     const wagTime = world.simTime - quickWagAt;
     const wagging = !napping && !activePlay && !typing && grabId === null && wagTime >= 0 && wagTime < 0.78;
     pose = wagPose.apply(animal, pose, dt, wagging ? quickWagAt : null, base => {
@@ -1263,6 +1328,7 @@ export function createPet(host, slot) {
       swayToDesktopMusic(base, world.simTime + slot * 0.22, 1);
       return base;
     });
+    if (encounter.catMouse) pose = chasePose(animal, pose, encounter);
     companionsAI.applySweat(pose, socialAvailable && !request);
     pose = stuntPose(animal, pose, ownPlay ?? extraAction, actor, extraAction ? targetExtraBall : toy, scale, 15.5 / drawScale);
     hunt.apply(pose, actor, scale);
@@ -1317,7 +1383,7 @@ export function createPet(host, slot) {
   }
 
   function pointerDown(x, y, id) {
-    if (grabId !== null || !frame?.visible || frame.paused || coversInput(actor, inputZone)) return false;
+    if (encounter.hidden || grabId !== null || !frame?.visible || frame.paused || coversInput(actor, inputZone)) return false;
     if (!inPetGrabArea(x, y, grabArea())) return false;
     grabId = id;
     grabSpin = 0;
@@ -1330,7 +1396,7 @@ export function createPet(host, slot) {
   }
 
   function contextAt(x, y) {
-    return grabId === null && Boolean(frame?.visible) && !coversInput(actor, inputZone) &&
+    return !encounter.hidden && grabId === null && Boolean(frame?.visible) && !coversInput(actor, inputZone) &&
       inPetGrabArea(x, y, contextArea());
   }
 
@@ -1361,22 +1427,24 @@ export function createPet(host, slot) {
   function petPoint(includeTail = true) {
     if (!active) return null;
     return {
-      pet_id:profileId, species:animal.species, speed:actor.speed, clip:actor.clip,
-      antics_blocked:anticsBlocked || menuOpen || screenToyBusy || actions.playing || Boolean(feedingUntil) || typing,
+      pet_id:profileId, species:animal.species, speed:actor.speed, clip:encounter.roll ? encounter.phase : actor.clip,
+      hidden:Boolean(encounter.hidden), rolling:Boolean(encounter.roll), swat:encounter.swat ?? null,
+      fleeing_from:encounter.catMouse && !encounter.cautious && encounter.intent === 'retreat' ? encounter.id : null,
+      antics_blocked:encounter.catMouse || anticsBlocked || menuOpen || screenToyBusy || actions.playing || Boolean(feedingUntil) || typing,
       group_event:primary ? groupEvent : null, performing:performanceRole ? groupEvent?.id : null,
       goal_ball:extraAction ? String(extraAction.ballId) : wantsYarn || playJob?.slot === slot ? 'primary' :
         lockedBallId != null && ['chase','intercept'].includes(brain.state.intent) ? String(lockedBallId) : null,
-      windup:extraAction?.phase ?? (playJob?.slot === slot ? playJob.phase : null),
+      windup:encounter.phase === 'stalk' ? 'stalk' : extraAction?.phase ?? (playJob?.slot === slot ? playJob.phase : null),
       ...hunt?.signal(),
       ...(includeTail && pose && animal.species === '猫' && frame.peers.some(p => p.species === '青蛙') ?
         tailTip(animal, actor, pose, world.scale) : {}),
-      pursuing:encounter.intent === 'pursue' ? encounter.id : null,
+      pursuing:!menuOpen && encounter.intent === 'pursue' ? encounter.id : null,
       following:['trail','settle'].includes(encounter.intent) ? encounter.id : null,
       protected:encounter.intent === 'retreat' || Boolean(companionsAI?.protected), vocal:actor.clip === 'croak',
       x: actor.x, y: actor.y, scale: world.scale, moving: actor.speed > 13 * world.scale,
       airborne: actor.lift > 0 || grabId !== null || actor.clip === 'fly',
-      available: socialAvailable && !typing, greeting_to: encounter.greetingTo ?? null,
-      approaching: encounter.approaching ?? null, play_available: playAvailable, yaw: actor.yaw,
+      available: socialAvailable && !typing && !menuOpen && !encounter.hidden, greeting_to: encounter.greetingTo ?? null,
+      approaching: encounter.approaching ?? null, play_available: playAvailable && !encounter.catMouse, yaw: actor.yaw,
       ball_reach:animal.ballReach, is_duck: animal.species === '鸭', running: runningFast,
       aerial_clear: Boolean(animal.intercept) && !crossesInput(actor, toy, inputZone), intercept: brain.state.intent === 'intercept',
       ball_drive: world.petPersonality.ballDrive, agility: world.petPersonality.agility, ball_interest: yarnInterest.value, want_yarn: wantsYarn, keeps_yarn: keepsYarn
@@ -1384,7 +1452,7 @@ export function createPet(host, slot) {
   }
 
   function areas() {
-    const clear = !coversInput(actor, inputZone);
+    const clear = !encounter.hidden && !coversInput(actor, inputZone);
     return {
       slot,
       grab: active && clear ? grabArea() : null,
@@ -1407,10 +1475,11 @@ export function createPet(host, slot) {
   }
 
   function canRender() {
-    return Boolean(pose && frame?.visible);
+    return Boolean(!encounter.hidden && pose && frame?.visible);
   }
 
   function render(ctx, ox, oy, dpr) {
+    if (encounter.hidden) return;
     const area = region(ox, oy, dpr);
     const {k} = area;
     const ds = drawScale * k;
@@ -1469,7 +1538,7 @@ export function createPet(host, slot) {
     });
   }
 
-  function init(first) {
+  function init(first, placement) {
     frame = first;
     active = frame.visible && !frame.paused;
     loadSlot();
@@ -1504,6 +1573,15 @@ export function createPet(host, slot) {
     }
     if (playZone && !pointInPolygon(toy.x, toy.y, playZone)) Object.assign(toy, playZoneCenter(playZone));
     actor.yaw = saved?.yaw ?? Math.atan2(toy.x - actor.x, toy.y - actor.y);
+    if (placement) {
+      Object.assign(actor, workPoint(display, placement.x, placement.y), {yaw:placement.yaw});
+      if (placement.goal) {
+        routine.startWalk();
+        activity = 'wander';
+        wanderTarget = workPoint(display, placement.goal.x, placement.goal.y);
+      }
+      if (primary) Object.assign(toy,workPoint(display, placement.ball.x, placement.ball.y));
+    }
     Object.assign(world.rawCursor, {x, y});
     pose = behavior.evaluate(0);
   }
@@ -1563,7 +1641,10 @@ export function createPet(host, slot) {
     wanderTarget = null;
     world.pointer = null;
     world.directMove = false;
-    feedingUntil = world.simTime + 3.2;
+    routine.setDown();
+    activity = 'rest';
+    gatheredBowl = null;
+    feedingUntil = world.simTime + (animal.species === '仓鼠' ? 3.45 : 3.2);
     behavior.selectMode('eat');
     care.feed(amount);
     brain.feedback('fed');
@@ -1624,6 +1705,7 @@ export function createPet(host, slot) {
     get anticsHistory() { return journal.snapshot(); },
     get decision() { return brain.state; }, get typing() { return typing; }, get care() { return care; },
     get eatingTreat() { return eatingTreat || feedingUntil > world.simTime; },
+    get eatingFromBowl() { return eatingTreat || (feedingUntil > world.simTime && frame.treat?.fedSlot === slot); },
     noteStrike(id,petId,ball) { ensemble?.struck(id,petId,ball); },
     get petId() { return profileId; },
     get groupEvent() { return groupEvent; },

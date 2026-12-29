@@ -1,0 +1,88 @@
+<svg class="meadow" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b9e4ed"/><stop offset=".45" stop-color="#fff3cf"/></linearGradient>
+    <linearGradient id="grass" x2=".2" y2="1"><stop stop-color="#daedab"/><stop offset="1" stop-color="#a4d5a1"/></linearGradient>
+    <g id="cloud" fill="#fffef0" opacity=".74"><path d="M0 40Q1 20 31 22C37-12 95-20 112 16Q143 9 153 30Q179 29 182 40Z"/></g>
+    <g id="sprig" stroke="#79b486" stroke-width="4" stroke-linecap="round" fill="none" opacity=".42"><path d="M0 0l-5-7M5-1l3-11M11 1l6-5"/></g>
+    <g id="flower" fill="#fffcee"><circle r="5" cy="-5"/><circle r="5" cy="5"/><circle r="5" cx="-5"/><circle r="5" cx="5"/><circle r="3" fill="#edb448"/></g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H1440V900H0Z"/>
+  <circle cx="1132" cy="182" r="72" fill="#fff7d4" opacity=".48"/><circle cx="1132" cy="182" r="58" fill="#ffecab"/>
+  <use href="#cloud" transform="translate(113 142) scale(1.5)"/><use href="#cloud" transform="translate(620 110) scale(.72)"/><use href="#cloud" transform="translate(1168 180) scale(1.22)"/>
+  <path fill="#a1cbb1" d="M0 269Q190 163 418 279T804 283Q1054 180 1440 288V900H0Z"/>
+  <path fill="#b8dda4" d="M0 248Q191 222 497 305T1080 296Q1298 217 1440 246V900H0Z"/>
+  <path fill="url(#grass)" d="M0 326Q423 261 915 319T1440 314V900H0Z"/>
+  <use href="#sprig" x="132" y="390"/><use href="#sprig" x="850" y="396"/><use href="#sprig" x="1194" y="578"/>
+  <use href="#sprig" x="386" y="664"/><use href="#sprig" x="660" y="805"/><use href="#sprig" x="978" y="718"/>
+  <use href="#sprig" x="172" y="742"/><use href="#sprig" x="1320" y="458"/>
+  <use href="#flower" x="146" y="737"/><use href="#flower" x="192" y="765"/><use href="#flower" x="1149" y="582"/>
+  <use href="#flower" x="1184" y="552"/><use href="#flower" x="364" y="655"/>
+  <path fill="#79b889" opacity=".27" d="M0 802Q232 858 462 857T946 875T1440 794V900H0Z"/>
+</svg>
+<header id="toolbar">
+  <strong><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><ellipse cx="5" cy="13" rx="3.5" ry="4.6"/><ellipse cx="12" cy="6" rx="3.5" ry="4.5"/><ellipse cx="21" cy="7" rx="3.5" ry="4.6"/><ellipse cx="27" cy="14" rx="3.5" ry="4.6"/><path d="M16 13C10 13 3 23 6 27Q8 30 14 28Q16 27 20 29C32 32 25 13 16 13"/></svg>TerryPet <small>桌宠实验台</small></strong>
+  <nav aria-label="实验台">
+    <button id="chaseDemo">猫鼠追逐</button>
+    <button id="pauseLab" aria-label="暂停" title="暂停"><svg viewBox="0 0 20 20"><path d="M7 4v12m6-12v12"/></svg></button>
+    <button id="stepLab" aria-label="逐帧" title="暂停并前进一帧"><svg viewBox="0 0 20 20"><path d="M4 4l8 6-8 6zM16 4v12"/></svg></button>
+    <button id="studioBtn" aria-haspopup="dialog" aria-controls="debugger">动作调试</button>
+    <button id="inspectLab" aria-expanded="false">观察</button>
+    <button id="configureLab">宠物配置</button>
+    <button id="hideLab" aria-label="收起工具栏" title="收起工具栏"><svg viewBox="0 0 20 20"><path d="M4 13l6-6 6 6"/></svg></button>
+  </nav>
+</header>
+<button id="showLab" aria-label="展开工具栏" hidden>⌄</button>
+<aside id="inspector" hidden>
+  <div><b>行为观察</b><output id="labClock">0.0 s</output></div>
+  <section id="readings"></section>
+  <div><button id="musicLab" aria-pressed="false">模拟音乐</button><button id="exportLab">导出快照</button></div>
+  <p>在页面内打字可触发陪打。圆形识别使用模拟道具。</p>
+</aside>
+<div id="labHint">拖动宠物或球 · 右键打开菜单 · 点击纸箱取道具</div>
+<dialog id="debugger" aria-labelledby="debugTitle">
+  <header>
+    <h2 id="debugTitle">动作调试</h2>
+    <button id="petSwitch" aria-expanded="false" aria-controls="petPicker">
+      <canvas width="88" height="80"></canvas><span id="petName"></span>⌄
+    </button>
+    <section id="petPicker" hidden aria-label="选择宠物"><div id="animalList"></div></section>
+    <button id="backToDesktop" autofocus>← 返回实验台</button>
+  </header>
+  <div id="studio">
+    <aside>
+      <h3><span id="clipCount"></span><span id="clipMeta"></span></h3>
+      <div id="clipList"></div>
+      <h3>视角<span id="dirMeta"></span></h3>
+      <input id="yawSlider" type="range" min="0" max="360" value="0" aria-label="旋转视角">
+      <div id="dirList"></div>
+    </aside>
+    <section>
+      <div id="stage">
+        <canvas id="field" aria-label="单宠动作预览，左右拖动旋转"></canvas>
+        <div><strong id="currentClip"></strong><label><input id="bones" type="checkbox">显示骨骼</label></div>
+        <label>大小<input type="range" id="size" min="60" max="160" value="100" aria-label="宠物大小"></label>
+        <span>左右拖动旋转</span>
+      </div>
+      <footer>
+        <div><button id="stPrev">上帧</button><button id="stPlay" aria-pressed="false">暂停</button><button id="stNext">下帧</button></div>
+        <output id="frameInfo" aria-label="当前帧"></output>
+        <div aria-label="播放速度" role="group">
+          <button data-rate="0.25">0.25×</button><button data-rate="0.5">0.5×</button><button data-rate="1" aria-pressed="true">1×</button>
+          <output hidden id="rateMeta">1×</output>
+        </div>
+        <input id="scrub" type="range" aria-label="动作进度" min="0" max="1000" value="0">
+      </footer>
+    </section>
+    <aside id="fitPanel" aria-label="饰品调试">
+      <h3>饰品调试<button id="fitReset" type="button">还原当前</button></h3>
+      <div id="fitSlots"></div>
+      <div id="fitFields"></div>
+      <div id="fitExport">
+        <div><output id="fitCount"></output><button id="fitClear" type="button">全部还原</button></div>
+        <button id="fitCopy" type="button">复制全部改动</button>
+        <details><summary>查看 JSON</summary><textarea id="fitJSON" readonly rows="5" aria-label="饰品改动 JSON"></textarea></details>
+      </div>
+    </aside>
+  </div>
+</dialog>
+<dialog id="configuration"><iframe title="桌宠配置"></iframe><button aria-label="关闭配置" title="放弃未保存的更改">×</button></dialog>

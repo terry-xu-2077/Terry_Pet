@@ -122,7 +122,7 @@ test('Held cats can turn at twice the previous angular speed limit', () => {
 });
 
 test('Desktop idle actions only cycle through gestures that make sense during rest', () => {
-  for (const species of ['猫', '鸭']) {
+  for (const species of ['猫', '鸭', '仓鼠']) {
     const animal = animals.find(entry => entry.species === species);
     const scheduled = new Set(desktopActionSequences[species].flat());
     const played = new Set();
@@ -132,7 +132,7 @@ test('Desktop idle actions only cycle through gestures that make sense during re
       if (clip && clip !== 'follow') played.add(clip);
     }
     assert.deepEqual(played, scheduled);
-    for (const contextual of ['pawLeft', 'pawRight', 'pawBoth', 'peck', 'pounce', 'fly', 'spinFall', 'eat', 'drink', 'swim']) {
+    for (const contextual of ['pawLeft', 'pawRight', 'pawBoth', 'peck', 'pounce', 'fly', 'spinFall', 'eat', 'gather', 'nibble', 'drink', 'swim']) {
       assert.ok(!played.has(contextual), contextual);
     }
     for (const clip of scheduled) {

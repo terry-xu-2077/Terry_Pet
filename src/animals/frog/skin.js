@@ -113,11 +113,10 @@ function buildFor(variant) {
     }
   }
 
-  // Lift the brim with the raised face during swimming and croaking.
-  const lift = Math.max(0, -p.head.pitch - 0.39);
-  rig.hat = {origin:at(j.body, a.body, 0, 10 - flat * 3, -1), axes:a.body, width:28,
-    brimPitch:-0.305 - 0.61 * lift, brimRise:0.6 + 15 * lift - Math.max(0, p.head.pitch) * 5,
-    brimForward:5, strawRoll:0.05};
+  // Undo only the neutral head pitch. Keep the existing rest fit in a rigid head-local frame.
+  const hatAxes = turnAxes(a.head, 0, 0.36, 0);
+  rig.hat = {origin:at(j.head, hatAxes, 0, 4, -14), axes:hatAxes, width:28,
+    brimPitch:-0.305, brimRise:0.6, brimForward:5, strawRoll:0.05};
   rig.collar = {origin:at(j.body, a.body, 0, 9.1 - 1.5 * flat, 12), axes:a.body, solids};
   };
 }

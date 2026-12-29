@@ -58,5 +58,10 @@ export function createDesktopRoutine(random = Math.random) {
     loneSeconds = LONELINESS_SECONDS * (1.05 - 0.55 * cling) * (1 - 0.8 * cling ** 5);
   }
 
-  return {advance, setDown, setPersonality};
+  function startWalk() {
+    activity = 'wander';
+    remaining = 8;
+  }
+
+  return {advance, setDown, setPersonality, startWalk};
 }

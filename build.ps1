@@ -24,17 +24,27 @@ try {
     Write-Host "==> Compiling desktop app ($Mode)"
     $cargoArgs = @('build', '--locked', '--manifest-path', 'src-tauri/Cargo.toml')
     if ($Mode -eq 'release') { $cargoArgs += '--release' }
+    $exe = Join-Path $PSScriptRoot "src-tauri/target/$Mode/terrypet-desktop.exe"
+    Stop-TerryPetExecutable $exe
     cargo.exe @cargoArgs
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 
-    $exe = Get-ChildItem -LiteralPath "src-tauri/target/$Mode" -Filter '*.exe' -File |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $exe) { throw 'Build finished but no exe was found.' }
-    New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
-    $out = Join-Path 'dist' 'TerryPet.exe'
-    Copy-Item -LiteralPath $exe.FullName -Destination $out -Force
-    Write-Host "==> Done: $(Resolve-Path $out)" -ForegroundColor Green
-    if ($Run) { Start-Process -FilePath (Resolve-Path $out) }
+    $dist = New-Item -ItemType Directory -Force -Path 'dist'
+    $out = Join-Path $dist.FullName 'TerryPet.exe'
+    $staged = Join-Path $dist.FullName ([System.IO.Path]::GetRandomFileName())
+    try {
+        Copy-Item -LiteralPath $exe -Destination $staged
+        Stop-TerryPetExecutable $out
+        if (Test-Path -LiteralPath $out -PathType Leaf) {
+            [System.IO.File]::Replace($staged, $out, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [System.IO.File]::Move($staged, $out)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -Force }
+    }
+    Write-Host "==> Done: $out" -ForegroundColor Green
+    if ($Run) { Start-Process -FilePath $out }
 } catch {
     Write-Host "Build failed: $_" -ForegroundColor Red
     exit 1

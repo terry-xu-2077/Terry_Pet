@@ -18,6 +18,7 @@ try {
     }
     node scripts/build-desktop.mjs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Stop-TerryPetExecutable (Join-Path $PSScriptRoot 'src-tauri/target/debug/terrypet-desktop.exe')
     cargo run --locked --manifest-path src-tauri/Cargo.toml
     exit $LASTEXITCODE
 } finally {

@@ -1,6 +1,6 @@
 import {labelFor, slotFor} from '../accessories/catalog.js';
 
-const FIELDS = [
+export const FIELDS = [
   ['x', '左右 X', -20, 20, 0.2, 0, v => v.toFixed(1)],
   ['y', '上下 Y', -20, 20, 0.2, 0, v => v.toFixed(1)],
   ['z', '前后 Z', -20, 20, 0.2, 0, v => v.toFixed(1)],
@@ -28,7 +28,7 @@ function roundFit(f) {
   };
 }
 
-async function copyText(text) {
+export async function copyText(text) {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -39,7 +39,7 @@ async function copyText(text) {
   ta.value = text;
   ta.style.position = 'fixed';
   ta.style.opacity = '0';
-  document.body.append(ta);
+  (document.querySelector('dialog[open]') ?? document.body).append(ta);
   ta.select();
   let ok = false;
   try { ok = document.execCommand('copy'); } catch { ok = false; }

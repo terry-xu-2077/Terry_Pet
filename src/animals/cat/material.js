@@ -1,7 +1,8 @@
+import {matteEye} from '../../engine/render/matte-eye.js';
 import { TAIL_SEGS } from './skeleton.js';
 import { PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PART_TAIL } from './parts.js';
 import {
-  COL_EARIN, COL_EARIN_WARM, COL_EYE, COL_EYE_RIM, COL_EYE_MID, COL_EYE_MATTE, COL_PINK,
+  COL_EARIN, COL_EARIN_WARM, COL_EYE, COL_PINK,
   COL_BLUSH, COL_PAD
 } from './palette.js';
 import { blend32, velvet32 } from '../../engine/render/color.js';
@@ -205,21 +206,7 @@ function prepare(rig, aa, coat, palette, tailCols) {
             }
             if (rNorm < 1.0 + aaN * 1.3) {
               const fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
-              const nzEye = sqrt(max(0, 1 - min(1, rNorm2)));
-              // Broad top-left-front studio light across matte spherical plastic dome
-              const ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0, 1);
-              const rimDark = smoothstep(0.72, 0.98, rNorm);
-              let eCol = blend32(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1 - rimDark * 0.7));
-              // Soft diffused frosted-plastic broad lobe (no sharp specular dot!)
-              const nd2 = ndotl * ndotl;
-              const matteSheen = nd2 * nd2 * smoothstep(0.95, 0.48, rNorm);
-              if (matteSheen > 0.01) {
-                eCol = blend32(eCol, COL_EYE_MATTE, matteSheen * 0.86);
-              }
-              if (rimDark > 0.02) {
-                eCol = blend32(eCol, COL_EYE_RIM, rimDark * 0.65);
-              }
-              if (fE > 0.01) col = blend32(col, eCol, fE);
+              if (fE > 0.01) col = blend32(col, matteEye(nu,nv,rNorm2,rNorm), fE);
             }
           }
         }

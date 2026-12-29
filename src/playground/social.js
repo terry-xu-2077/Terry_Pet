@@ -9,7 +9,7 @@ export function petSpacing(actor, slot, peers, scale, dt) {
   let x = 0, y = 0;
   const moving = (actor.speed ?? 0) > 5 * scale;
   for (const peer of peers) {
-    if (peer.airborne) continue;
+    if (peer.airborne || peer.hidden) continue;
     const dx = actor.x - peer.x, dy = actor.y - peer.y;
     const distance = Math.hypot(dx, dy);
     const gap = petClearance(scale, peer) - distance;
@@ -43,7 +43,7 @@ export function steerAroundPeers(actor, slot, target, peers, scale, bounds) {
   const rightX = -dirY, rightY = dirX;
   let blocker = null, bestAlong = Infinity;
   for (const peer of peers) {
-    if (peer.airborne) continue;
+    if (peer.airborne || peer.hidden) continue;
     const clearance = petClearance(scale, peer);
     const pdx = peer.x - actor.x, pdy = peer.y - actor.y;
     const along = pdx * dirX + pdy * dirY;

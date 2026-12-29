@@ -645,7 +645,7 @@ export function createOnboarding(onComplete, storageKey, {
 
   function swatchIcon(name) {
     const image = document.createElement('img');
-    image.src = 'icons/' + name + '.svg';
+    image.src = typeof TERRY_OFFLINE_ICONS !== 'undefined' ? TERRY_OFFLINE_ICONS[name] : 'icons/' + name + '.svg';
     image.alt = '';
     return image;
   }

@@ -1,6 +1,7 @@
 import { el } from './dom.js';
 import { frameProgress, frameIndex } from '../engine/runtime.js';
-import { TAU, DEG, clamp, frac } from '../engine/math.js';
+import {drawDesktopTreat} from '../engine/render/treat.js';
+import { TAU, DEG, SE, clamp, frac } from '../engine/math.js';
 import {drawPlayground} from '../playground/draw.js';
 import {strikePhase, pouncePhase} from '../toys/ball.js';
 const {abs, min, round} = Math;
@@ -111,22 +112,27 @@ export function createStudio(animal, renderScene, initialClip) {
     studio.progress = frac(studio.progress + dt * studio.rate / clip.duration);
   }
 
-  function draw(ctx, {width, height, scale}, showBones, decorate) {
+  function draw(ctx, {width, height, scale, centered = false}, showBones, decorate) {
     const def = animal.clips[studio.clip];
-    const narrow = width <= 700;
-    const cx = narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
+    const narrow = !centered && width <= 700;
+    const cx = centered || narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
     const showBall = animal.ballReach && ['tap', 'pounce', 'pickup'].includes(studio.clip);
     const cy = showBall ? height * (narrow ? 0.27 : 0.5) : height * (narrow ? 0.39 : 0.58);
-    const sc = min(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
+    const zoom = centered ? (animal.species === '仓鼠' ? 2.25 : animal.species === '青蛙' ? 1.7 : 1.15) : 1;
+    const sc = centered ? scale*1.48*zoom : min(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
     ctx.save();
     ctx.strokeStyle = '#9da9bf';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, 68 * sc, 24 * sc, 0, 0, TAU);
+    ctx.ellipse(cx, cy + 4, 68 * sc/zoom, 24 * sc/zoom, 0, 0, TAU);
     ctx.stroke();
     ctx.restore();
     const p = animal.sample(studio.clip, studio.progress, studio.yawDeg * DEG);
+    if (studio.clip === 'gather') {
+      const reach = 34*sc*animal.bodyScale;
+      drawDesktopTreat(ctx, cx+Math.sin(p.root.yaw)*reach, cy+Math.cos(p.root.yaw)*reach*SE, sc/1.18);
+    }
     if (showBall) {
       // Scrubbing uses the same bite anchor and pickup timing as live play.
       const pickup = studio.clip === 'pickup';

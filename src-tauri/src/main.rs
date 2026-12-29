@@ -60,7 +60,18 @@ struct PetEvent {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+struct PawContact {
+    serial: u32,
+    yaw: f64,
+    turns: u8,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 struct PetPoint {
+    hidden: Option<bool>,
+    rolling: Option<bool>,
+    fleeing_from: Option<String>,
+    swat: Option<PawContact>,
     group_event: Option<PetEvent>,
     performing: Option<String>,
     windup: Option<String>,

@@ -1,11 +1,12 @@
 import {addOval, addBall, addSpineSweep} from '../../engine/render/surface.js';
 import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
+import {COL_EYE, matteEye} from '../../engine/render/matte-eye.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
 import {drawPetCall} from '../../engine/render/pet-call.js';
 import {drawSoftGroundShadow} from '../../engine/render/ground-shadow.js';
 import {softKnee} from '../../engine/skeleton.js';
 import {
-  V3, add3, sub3, mul3, nrm3, lerp3, cross3, xfAxesXYZ, turnAxes, smoothstep, mix
+  V3, add3, sub3, mul3, dot3, nrm3, lerp3, cross3, xfAxesXYZ, turnAxes, smoothstep, mix
 } from '../../engine/math.js';
 import {HAMSTER_COAT_IDS} from '../../engine/render/gpu.js';
 import {coatPalette} from '../coat-colors.js';
@@ -81,7 +82,8 @@ export const skeleton = {
     {id: 'mouth', parent: 'head', offset: V3(0, -3.5, 21.0)},
     {id: 'tail', parent: 'pelvis', offset: V3(0, -5.5, -17.5)},
     ...sides.flatMap(([s, d]) => [
-      {id: s + 'Eye', parent: 'head', offset: V3(d * 9.5, 2.6, 13.8)},
+      {id: s + 'Eye', parent: 'head', offset: V3(d * 9.5, 2.6, 13.8),
+        frame: r => turnAxes(r.headAxes, d * 0.34, -0.04, 0)},
       {id: s + 'Ear', parent: 'head', offset: V3(d * 12.6, 12.0, -0.5)},
       {id: s + 'Shoulder', parent: 'chest', point: r => r.limbs[s].sh},
       {id: s + 'Elbow', parent: s + 'Shoulder', point: r => r.limbs[s].elbow},
@@ -97,6 +99,25 @@ function seg(surface, start, end, r1, r2, part, steps = 3) {
   for (let i = 0; i <= steps; i++) {
     addBall(surface, lerp3(start, end, i / steps), mix(r1, r2, i / steps), part);
   }
+}
+
+const eyeRadius = 3.15;
+const eyeHeight = blink => 3.25 * (1 - 0.88 * blink);
+
+// Each pair of planes projects a surface point onto the same oval used by the mesh.
+function eyePlanes(rig, out = new Float32Array(16)) {
+  function plane(offset, axis, center, radius) {
+    out[offset] = axis.x / radius;
+    out[offset+1] = axis.y / radius;
+    out[offset+2] = axis.z / radius;
+    out[offset+3] = -dot3(axis,center) / radius;
+  }
+  for (const [side, sign] of sides) {
+    const key = side + 'Eye', offset = sign > 0 ? 0 : 8;
+    plane(offset, rig.axes[key].side, rig.joints[key], eyeRadius);
+    plane(offset+4, rig.axes[key].up, rig.joints[key], eyeHeight(rig.pose.face.blink));
+  }
+  return out;
 }
 
 function build(surface, rig) {
@@ -141,12 +162,12 @@ function build(surface, rig) {
     addOval(surface, earPos, earAxes, 6.8, 7.5, 3.1, EAR_OUT);
     addOval(surface, at(earPos, earAxes, 0, -0.35, 1.35), earAxes, 4.6, 5.2, 2.3, EAR_IN);
 
-    // Solid matte black bead eyes
+    // Matte eyes flatten into a plain lid when closed.
     const eyePos = j[side + 'Eye'];
-    const gaze = turnAxes(a.head, d * 0.34, -0.04, 0);
+    const gaze = a[side + 'Eye'];
     const blink = p.face.blink;
     if (blink < 0.9) {
-      addOval(surface, eyePos, gaze, 3.15, 3.25 * (1 - 0.88 * blink), 2.05, EYE);
+      addOval(surface, eyePos, gaze, eyeRadius, eyeHeight(blink), 2.05, EYE);
     } else {
       for (let i = -2; i <= 2; i++) {
         addBall(surface, at(eyePos, gaze, i * 1.15, -0.25 - i * i * 0.14, 0.85 - i * i * 0.06), 0.88, EYE);
@@ -231,11 +252,19 @@ function material(palette, variant = 0) {
     prepare(rig) {
       const {head, body} = rig.joints;
       const ha = rig.axes.head, ba = rig.axes.body;
+      const planes = rig.pose.face.blink < 0.9 ? eyePlanes(rig) : null;
       const open = rig.pose.face.open || 0;
       const blushAmt = rig.pose.face.blush ?? 0.45;
 
       return (id, x, y, z, light, rim) => {
-        if (id === EYE) return dark;
+        if (id === EYE) {
+          if (!planes) return COL_EYE;
+          const side = (x-head.x)*ha.side.x + (y-head.y)*ha.side.y + (z-head.z)*ha.side.z;
+          const i = side >= 0 ? 0 : 8;
+          const u = planes[i]*x + planes[i+1]*y + planes[i+2]*z + planes[i+3];
+          const v = planes[i+4]*x + planes[i+5]*y + planes[i+6]*z + planes[i+7];
+          return matteEye(u,v);
+        }
         if (id === NOSE || id === PAW || id === EAR_IN) return velvet32(c3, light, rim);
         if (id === EAR_OUT) return velvet32(earOuterCol, light, rim);
         if (id === SEED_DARK) return velvet32(seedShell, light, rim);
@@ -320,7 +349,7 @@ export function createSkin(colors, id = 'goldenHamster') {
     build,
     material: material(palette, variant),
     shadow,
-    gpuSpec: {kind: 'hamster', variant, palette},
+    gpuSpec: {kind: 'hamster', variant, palette, eyePlanes},
     effects(ctx, rig, p) {
       drawSleepEffect(ctx, rig.joints.head, p.fx.zzz, p.fx.phase, '#64504c');
       drawPetCall(ctx, rig.joints.head, p.fx.squeak, '吱～');

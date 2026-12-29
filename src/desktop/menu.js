@@ -215,7 +215,7 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
   if (configure) {
     const settingsBtn = document.createElement('button');
     settingsBtn.type = 'button';
-    settingsBtn.innerHTML = '<img class="menu-icon" src="icons/settings.svg" alt="">宠物配置';
+    settingsBtn.replaceChildren(...Array.from(document.getElementById('menuSettings').childNodes, n => n.cloneNode(true)));
     settingsBtn.onclick = () => {
       close();
       configure();
@@ -228,7 +228,8 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
     const quitBtn = document.createElement('button');
     quitBtn.type = 'button';
     quitBtn.className = 'menu-quit';
-    quitBtn.innerHTML = `${TABLER.power}退出 TerryPet`;
+    quitBtn.innerHTML = TABLER.power;
+    quitBtn.append(document.getElementById('menuQuit').textContent.trim());
     quitBtn.onclick = () => {
       close();
       quit();

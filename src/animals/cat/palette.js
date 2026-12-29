@@ -12,10 +12,7 @@ export const PAL = {
 
 export const COL_EARIN     = packRGBA(0x9A, 0x7A, 0x6D);
 export const COL_EARIN_WARM= packRGBA(0xC8, 0x95, 0x8A);
-export const COL_EYE       = packRGBA(0x16, 0x12, 0x11);
-export const COL_EYE_RIM   = packRGBA(0x0F, 0x0C, 0x0B);
-export const COL_EYE_MID   = packRGBA(0x28, 0x22, 0x20);
-export const COL_EYE_MATTE = packRGBA(0x4E, 0x44, 0x40);
+export {COL_EYE, COL_EYE_RIM, COL_EYE_MID, COL_EYE_MATTE} from '../../engine/render/matte-eye.js';
 export const COL_PINK      = packRGBA(0xEA, 0x9D, 0x95);
 export const COL_BLUSH     = packRGBA(0xEE, 0x8C, 0x88);
 export const COL_PAD       = packRGBA(0x84, 0x5C, 0x52);

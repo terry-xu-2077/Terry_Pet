@@ -10,7 +10,8 @@ import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
 import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTexture} from './toy-render.js';
 
-const {invoke} = window.__TAURI__.core;
+const lab = window.terryLab;
+const {invoke} = (lab ?? window.__TAURI__).core;
 const canvas = document.getElementById('pet');
 document.body.classList.add('overlay');
 const sprites = new Map();
@@ -588,7 +589,7 @@ function syncRoster() {
   for (let slot = 0; slot < count; slot++) {
     if (pets.has(slot)) continue;
     const pet = createPet(host, slot);
-    pet.init(frame);
+    pet.init(frame, lab?.placement(slot));
     pets.set(slot, pet);
   }
   for (const [slot, pet] of [...pets]) {
@@ -615,7 +616,8 @@ function frameFor(pet) {
     hidden: (!pet.primary && pets.get(0)?.groupEvent?.ball?.id === String(b.id)) || [...pets.values()].some(other => other !== pet && other.stuntBallId === b.id),
     freshCue: nowMs < (b.cueUntil ?? 0), cueId: b.cueId
   }));
-  return {...frame, peers, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
+  const shelter = propBoxState.visible && !propBoxDrag ? propBoxPos() : null;
+  return {...frame, peers, shelter, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
 }
 
 const boundsFor = display => ({
@@ -969,7 +971,7 @@ function render(now) {
   if (boxPos) {
     const k = displayAt(boxPos.x, boxPos.y).scale / dpr;
     const x = (boxPos.x - origin.x) / dpr, y = (boxPos.y - origin.y) / dpr;
-    const open = boxMenu.visible || yarnOverBox;
+    const open = boxMenu.visible || yarnOverBox || [...points.values()].some(p => p.hidden);
     const padX = 60 * k, padY = 60 * k;
     renderSprite('propbox', {x: x - padX, y: y - padY, w: padX * 2, h: padY * 2}, layer++,
       ctx => drawPropBox(ctx, x, y, k, {open, dropHighlight: yarnOverBox}),
@@ -1017,7 +1019,8 @@ function render(now) {
 }
 
 async function tick(now) {
-  const dt = Math.min((now - (lastTime || now)) / 1000, 0.04);
+  const dt = lab?.step() ?? Math.min((now - (lastTime || now)) / 1000, 0.04);
+  if (lab && dt === 0) { lastTime = now; return; }
   lastTime = now;
   const scale = window.devicePixelRatio || 1;
   if (scale !== dpr) redraw = true;
@@ -1035,7 +1038,7 @@ async function tick(now) {
         ballSpec = writeDesktopBall({...ballSpec, colorIdx: yarnState.colorIdx});
       }
     }
-    if (pet.eatingTreat) eaters++;
+    if (pet.eatingFromBowl) eaters++;
     const extraHit = pet.consumeExtraBallHit?.();
     if (extraHit) {
       const target = extraBalls.find(b => b.id === extraHit.id);
@@ -1064,6 +1067,7 @@ async function tick(now) {
     const point = pet.petPoint();
     if (point) nextPoints.set(pet.slot, point);
   }
+  lab?.inspect(ordered, nextPoints, dt);
   points.clear();
   for (const [slot, point] of nextPoints) points.set(slot, point);
   if (treat && eaters > 0) {
@@ -1153,7 +1157,8 @@ function schedule() {
   // A frame timestamp can predate the last timer callback when resuming.
   // Sample the same monotonic clock at callback entry in both modes.
   const next = () => tick(performance.now()).catch(console.error).finally(schedule);
-  if (frame.paused || !frame.visible) setTimeout(next, 125);
+  if (lab?.paused()) lab.wait(next);
+  else if (frame.paused || !frame.visible) setTimeout(next, 125);
   else requestAnimationFrame(next);
 }
 

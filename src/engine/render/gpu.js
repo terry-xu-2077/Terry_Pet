@@ -189,6 +189,7 @@ uniform vec3 uEarBase[2], uEarSide[2], uEarUp[2], uEarNose[2];
 uniform vec3 uPawCenter[4], uLegUp[4], uPawSide[4], uPawUp[4], uPawNose[4];
 uniform float uLegSole[4];
 uniform float uSitS;
+uniform vec4 uHamsterEyes[4]; // U and V planes for each eye
 uniform vec4 uEyeParam1;  // lookX, lookY, open, happy
 uniform vec4 uEyeParam2;  // dizzy, mOpen, blush, eyePhase
 uniform vec4 uEyeL;       // ex0, ez0, tanX, tanZ
@@ -464,6 +465,17 @@ vec3 catCoatLeg(int v, float h, float sitS, int legIdx) {
   return mix(mix(COL_FUR, COL_AIRBRUSH, fMid * 0.85), COL_POINT, fDeep);
 }
 
+vec3 matteEye(float nu, float nv, float rNorm2, float rNorm) {
+  float nzEye = sqrt(max(0.0, 1.0 - min(1.0, rNorm2)));
+  float ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0.0, 1.0);
+  float rimDark = smoothstep(0.72, 0.98, rNorm);
+  vec3 eCol = mix(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1.0 - rimDark * 0.7));
+  float nd2 = ndotl * ndotl;
+  float sheen = nd2 * nd2 * (1.0 - smoothstep(0.48, 0.95, rNorm));
+  eCol = mix(eCol, COL_EYE_MATTE, sheen * 0.86);
+  return mix(eCol, COL_EYE_RIM, rimDark * 0.65);
+}
+
 vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
   int v = uVariant;
   if (id == 1) { // PART_TRUNK
@@ -563,15 +575,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
           if (hasIris) col = mix(col, irisCol, smoothstep(irisR + aaN, irisR - aaN, rNorm));
           if (rNorm < 1.0 + aaN * 1.3) {
             float fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
-            float nzEye = sqrt(max(0.0, 1.0 - min(1.0, rNorm2)));
-            float ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0.0, 1.0);
-            float rimDark = smoothstep(0.72, 0.98, rNorm);
-            vec3 eCol = mix(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1.0 - rimDark * 0.7));
-            float nd2 = ndotl * ndotl;
-            float sheen = nd2 * nd2 * smoothstep(0.95, 0.48, rNorm);
-            eCol = mix(eCol, COL_EYE_MATTE, sheen * 0.86);
-            eCol = mix(eCol, COL_EYE_RIM, rimDark * 0.65);
-            col = mix(col, eCol, fE);
+            col = mix(col, matteEye(nu, nv, rNorm2, rNorm), fE);
           }
         }
       }
@@ -680,7 +684,14 @@ vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
 
 vec3 shadeHamsterPixel(int id, vec3 q, float shade, float rim) {
   vec3 ink = vec3(28.0, 22.0, 18.0) / 255.0;
-  if (id == 5) return ink;
+  if (id == 5) {
+    if (uEyeParam2.z >= 0.9) return COL_EYE;
+    int i = dot(q - uHeadPos, uFaceSide) >= 0.0 ? 0 : 2;
+    float u = dot(uHamsterEyes[i], vec4(q,1.0));
+    float v = dot(uHamsterEyes[i+1], vec4(q,1.0));
+    float r2 = u*u + v*v;
+    return matteEye(u,v,r2,sqrt(r2));
+  }
   bool silver = uVariant == 1;
   bool grey = uVariant == 2;
   vec3 c0 = uCoat[0], c1 = uCoat[1], c2 = uCoat[2], c3 = uCoat[3];
@@ -1053,13 +1064,14 @@ function createGpuContext(owner) {
     'uHipsPos', 'uBodyFwd', 'uBodyBack', 'uBodySide', 'uInvSpan',
     'uEarBase', 'uEarSide', 'uEarUp', 'uEarNose',
     'uPawCenter', 'uLegUp', 'uPawSide', 'uPawUp', 'uPawNose', 'uLegSole',
-    'uSitS', 'uEyeParam1', 'uEyeParam2', 'uEyeL', 'uEyeR', 'uFaceGeom1', 'uFaceGeom2', 'uTailCols',
+    'uSitS', 'uHamsterEyes', 'uEyeParam1', 'uEyeParam2', 'uEyeL', 'uEyeR', 'uFaceGeom1', 'uFaceGeom2', 'uTailCols',
     'uBodyFramePos', 'uBodyFrameSide', 'uBodyFrameUp', 'uBodyFrameNose'
   ];
   const uShade = {};
   for (const name of uNames) uShade[name] = gl.getUniformLocation(pShade, name);
 
   // Scratch arrays to avoid GC churn per frame
+  const eyePlanes = new Float32Array(16);
   const paletteBuffer = new Float32Array((TAIL_SEGS + 1) * 3);
   function uploadPalette(location, palette) {
     const count = palette.length;
@@ -1215,7 +1227,9 @@ function createGpuContext(owner) {
           const {curve, lip, smile} = gpuSpec.mouth(rig);
           gl.uniform4f(uShade.uEyeParam2, curve, rig.pose.face.open, lip, smile);
         } else if (gpuSpec.kind === 'hamster') {
-          gl.uniform4f(uShade.uEyeParam2, rig.pose.face.open || 0, rig.pose.face.blush ?? 0.45, 0, 0);
+          const {open, blush, blink} = rig.pose.face;
+          gl.uniform4f(uShade.uEyeParam2, open || 0, blush ?? 0.45, blink, 0);
+          if (blink < 0.9) gl.uniform4fv(uShade.uHamsterEyes, gpuSpec.eyePlanes(rig, eyePlanes));
         }
         const h0 = rig.joints.head, ha = rig.axes.head;
         const b0 = rig.joints.body, ba = rig.axes.body;

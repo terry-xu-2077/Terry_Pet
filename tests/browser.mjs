@@ -10,7 +10,9 @@ try {
   const errors = [], requests = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => requests.push(r.url()));
-  const url = new URL('../index.html', import.meta.url).href;
+  const {legacyPreview} = await import('./legacy-preview.mjs');
+  const url = 'http://terrypet.test/';
+  await page.route(url, route => route.fulfill({contentType:'text/html',body:legacyPreview}));
   await page.goto(url);
   assert.deepEqual(errors, []);
   assert.equal(await page.locator('#actions button').count(), 8);
@@ -131,7 +133,7 @@ try {
     if (top(150) - Math.max(top(105), top(195)) < 6) throw Error('Frog needs two raised brows in front view');
     return draws;
   });
-  assert.equal(result, 3024);
+  assert.equal(result, 3048);
   await page.click('#studioBtn');
   assert.equal(await page.locator('#actions button').count(), 10);
   await page.click('[data-mode="run"]');

@@ -24,6 +24,10 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
       if (name === 'walk' || name === 'run') return evalLocomotion(gaitMix, gaitPhase);
     },
     onEnd(name) {
+      if (name === 'gather') {
+        actor.mode = 'eat';
+        return;
+      }
       if (name === 'roll' || name === 'rollForward') {
         landSpring.vel -= 3.8;
         squashSpring.vel -= 2.0;

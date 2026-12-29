@@ -7,6 +7,24 @@ $NodeRoot = Join-Path $ToolchainRoot $NodeName
 $LocalCargo = Join-Path $ToolchainRoot 'cargo'
 $LocalRustup = Join-Path $ToolchainRoot 'rustup'
 
+# Stop only the copy that Windows would lock during this build or replacement.
+function Stop-TerryPetExecutable([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    $target = (Get-Item -LiteralPath $Path).FullName
+    $name = [System.IO.Path]::GetFileNameWithoutExtension($target)
+    foreach ($app in (Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+        if ($app.Path -ne $target -or $app.HasExited) { continue }
+        Write-Host "==> Closing $target (PID $($app.Id))"
+        try {
+            if ($app.CloseMainWindow() -and $app.WaitForExit(5000)) { continue }
+            if (-not $app.HasExited) { Stop-Process -InputObject $app -Force -ErrorAction Stop }
+            if (-not $app.WaitForExit(5000)) { throw "Timed out closing $target" }
+        } catch {
+            if (-not $app.HasExited) { throw }
+        }
+    }
+}
+
 function Add-ToolPath([string]$Path) {
     if ((Test-Path -LiteralPath $Path -PathType Container) -and ($env:Path -split ';' -notcontains $Path)) {
         $env:Path = "$Path;$env:Path"
