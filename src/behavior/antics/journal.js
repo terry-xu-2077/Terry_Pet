@@ -31,7 +31,7 @@ export function historyForPet(history, petId) {
 
 // Desktop windows share this short lease. Only the initiating controller commits.
 // Labs have their own in-memory journal and simulation clock.
-export function createJournal({storage, now = Date.now, random = Math.random} = {}) {
+export function createJournal({storage, now = Date.now, random = Math.random, percent = () => 100} = {}) {
   let memory = empty();
   function read() {
     if (!storage) return memory;
@@ -61,7 +61,8 @@ export function createJournal({storage, now = Date.now, random = Math.random} = 
     const cooled = (at, ms) => !Number.isFinite(at) || start < at || start - at >= ms;
     if (!cooled(recent?.at, 60000) || !cooled(pets.length > 1 ? previous?.lastAt : event?.lastAt, spec.minutes * 60000)) return null;
     const learned = previous && pets.length > 1 ? 0.25 : 1;
-    if (random() >= spec.chance * learned) return null;
+    const chance = Math.min(1, spec.chance * learned * percent() / 100);
+    if (!(chance > 0) || random() >= chance) return null;
     const token = globalThis.crypto?.randomUUID?.() ?? String(start) + '-' + Math.random();
     data.lease = {token, until:start + 6000};
     save(data);

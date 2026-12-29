@@ -53,6 +53,8 @@ modal.querySelector('.catalog-footer').remove();
 modal.classList.add('desktop-studio');
 
 const shelf = document.getElementById('desktopPetShelf');
+const anticPercent = document.getElementById('anticPercent');
+const anticPercentValue = document.getElementById('anticPercentValue');
 const size = document.getElementById('desktopPetSize');
 const sizeValue = document.getElementById('desktopPetSizeValue');
 const add = document.getElementById('addDesktopPet');
@@ -171,6 +173,8 @@ async function open() {
     return;
   }
   roster = readRoster();
+  anticPercent.value = roster.anticPercent;
+  anticPercentValue.value = roster.anticPercent + '%';
   size.value = roster.size;
   sizeValue.value = roster.size + '%';
   renderShelf();
@@ -232,6 +236,10 @@ removeDialog.addEventListener('close', () => {
   showSelection(next);
   portraits.get(next).button.focus();
 });
+anticPercent.oninput = () => {
+  roster.anticPercent = Number(anticPercent.value);
+  anticPercentValue.value = roster.anticPercent + '%';
+};
 size.oninput = () => {
   roster.size = Number(size.value);
   sizeValue.value = roster.size + '%';

@@ -24,7 +24,7 @@ try {
       localStorage.setItem(key, JSON.stringify({pets: enabled.map(id => ({id})), enabled, size: 100}));
       dispatchEvent(new StorageEvent('storage', {key}));
     };
-    window.qaRoster(5);
+    if (location.pathname === '/index.html' || !localStorage.getItem('TerryPet.desktop.roster.v1')) window.qaRoster(5);
     localStorage.setItem('TerryPet.desktop.propbox.v2', JSON.stringify({visible:false}));
     if (location.pathname === '/index.html') {
       localStorage.setItem('TerryPet.desktop.profile.v1', JSON.stringify({
@@ -153,6 +153,10 @@ try {
     localStorage.setItem('TerryPet.desktop.antics.v1', JSON.stringify({version:1,recent:[],
       events:{tailHunt:{count:2,groups:{'["main","test-1"]':group}}}}));
   });
+  const frequency = page.locator('#anticPercent');
+  assert.equal(await frequency.inputValue(), '100');
+  await frequency.fill('250');
+  assert.equal(await page.locator('#anticPercentValue').textContent(), '250%');
   await page.click('#showHistory');
   assert.match(await page.textContent('#historyRows'),/尾巴尖上的猎物2 次/);
   assert.match(await page.textContent('#historySummary'),/1 种趣事，共 2 次/);
@@ -306,8 +310,10 @@ try {
   assert.deepEqual(await values(), randomized);
   await avatars.first().click();
   assert.deepEqual(await swatches(), original);
+  await frequency.fill('250');
   await page.click('#submitProfileBtn');
   await page.waitForFunction(() => qa.saved);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).anticPercent),250);
   const newPet = await page.evaluate(() => {
     const {id} = JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).pets.at(-1);
     return JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1.' + id));
@@ -316,6 +322,7 @@ try {
   assert.deepEqual(newPet.outfit.coat.colors.slice(0, 2), ['#00ff00', '#ff0000']);
   assert.equal(newPet.pointBudget, 32);
   await page.reload();
+  await page.waitForFunction(() => document.getElementById('anticPercent')?.value === '250');
   await coat.getByRole('button', {name:'随机毛色'}).click();
   assert.notDeepEqual(await swatches(), original);
   assert.deepEqual(await values(), initial);

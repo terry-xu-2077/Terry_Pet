@@ -174,11 +174,12 @@ export function readRoster() {
       return {
         pets: roster.pets.map(({id}) => ({id})),
         enabled: roster.enabled,
+        anticPercent: Number.isFinite(roster.anticPercent) ? clamp(roster.anticPercent, 0, 500) : 100,
         size: Number.isFinite(size) ? clamp(size, 70, 140) : 100
       };
     }
   } catch {}
-  return {pets: [{id: 'main'}], enabled: ['main'], size: 100};
+  return {pets: [{id: 'main'}], enabled: ['main'], size: 100, anticPercent: 100};
 }
 
 export function writeRoster(roster) {

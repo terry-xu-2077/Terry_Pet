@@ -8,6 +8,21 @@ import {createBallPlay} from '../src/behavior/play.js';
 const frog = {pet_id:'f', species:'青蛙', x:0,y:0,yaw:Math.PI/2,scale:1,speed:0};
 const cat = {pet_id:'c', species:'猫', x:111,y:27,tip_x:69,tip_y:-34,clip:'idle',speed:0,scale:1,available:true};
 
+test('Global percentage scales every event live, including zero, without bypassing cooldowns', () => {
+  for (const [id,spec] of Object.entries(antics)) {
+    let percent = 0, roll = 0;
+    const journal = createJournal({percent:() => percent,random:() => roll});
+    assert.equal(journal.begin(id,[frog]),null);
+    percent = 100;
+    roll = spec.chance * 1.5;
+    assert.equal(journal.begin(id,[frog]),null);
+    percent = 200;
+    assert.ok(journal.begin(id,[frog]).complete());
+    percent = 500;
+    assert.equal(journal.begin(id,[frog]),null);
+  }
+});
+
 function fixture() {
   const data = new Map();
   const storage = {getItem:k => data.get(k), setItem:(k,v) => data.set(k,v)};

@@ -79,9 +79,9 @@
     .desktop-pet-add { border: 0; padding: 0; background: transparent; }
     .desktop-pet-add[hidden] { display: none; }
     .desktop-pet-add-icon { border-style: dashed; font-size: 22px; font-weight: 400; }
-    .desktop-tools { display: grid; gap: 8px; width: 212px; }
+    .desktop-tools { display: grid; gap: 3px; width: 240px; }
     .desktop-studio-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .desktop-size { display: grid; grid-template-columns: auto minmax(0, 1fr) 36px; align-items: center; gap: 8px;
+    .desktop-size { display: grid; grid-template-columns: 6em minmax(0, 1fr) 36px; align-items: center; gap: 8px;
       color: #654d3c; font: 600 12px/24px 'Microsoft YaHei UI', sans-serif; }
     .desktop-size input { width: 100%; min-width: 0; margin: 0; accent-color: #27847c; }
     .desktop-size output { text-align: right; font-variant-numeric: tabular-nums; }
@@ -168,7 +168,7 @@
     @media (max-width: 840px) {
       .desktop-studio { --studio-gutter: 12px; --studio-inset: 14px; }
       .desktop-pets { gap: 4px; }
-      .desktop-tools { width: 188px; }
+      .desktop-tools { width: 217px; }
     }
   </style>
 </head>
@@ -185,6 +185,10 @@
       <label class="desktop-size">全局大小
         <input id="desktopPetSize" type="range" min="70" max="140" value="100">
         <output id="desktopPetSizeValue" for="desktopPetSize">100%</output>
+      </label>
+      <label class="desktop-size" title="所有宠物共用。0% 关闭，100% 为默认概率，500% 为默认的五倍。冷却时间不变。">随机事件概率
+        <input id="anticPercent" type="range" min="0" max="500" step="10" value="100" aria-label="随机事件概率">
+        <output id="anticPercentValue" for="anticPercent">100%</output>
       </label>
     </div>
   </template>

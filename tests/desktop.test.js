@@ -36,7 +36,7 @@ test('Legacy pet sizes migrate to one global scale from the first enabled pet', 
   let stored = {pets:[{id:'main', size:85}, {id:'duck', size:125}], enabled:['duck', 'main']};
   Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{getItem:() => JSON.stringify(stored)}});
   try {
-    assert.deepEqual(readRoster(), {pets:[{id:'main'}, {id:'duck'}], enabled:['duck','main'], size:125});
+    assert.deepEqual(readRoster(), {pets:[{id:'main'}, {id:'duck'}], enabled:['duck','main'], size:125, anticPercent:100});
     stored = {...stored, size:105};
     assert.equal(readRoster().size, 105);
   } finally {

@@ -103,7 +103,7 @@ export function createPet(host, slot) {
   const nap = createPetNap();
   let storage;
   try { storage = globalThis.localStorage; } catch { /* session only */ }
-  const journal = createJournal({storage, random:host.anticRandom});
+  const journal = createJournal({storage, random:host.anticRandom, percent:() => roster.anticPercent});
   const yarnPlay = createDesktopYarnPlay(Math.random, journal);
   let hunt, anticsBlocked = false;
   const gazePose = createPoseLayer();
