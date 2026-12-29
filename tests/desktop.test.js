@@ -820,7 +820,7 @@ test('A settled ball can be picked up and dropped, or caught and returned by a p
 
 test('Ducks seek a stationary cat and will peck at a rolling ball without a partner', () => {
   const duck = createPetSocial(1, () => 0.1);
-  const cat = {slot:0, x:195, y:0, scale:1, available:true, moving:false,is_duck:false};
+  const cat = {slot:0, x:195, y:0, scale:1, available:true, moving:false,species:'猫',is_duck:false};
   const actor = {slot:1, x:0, y:0, yaw:Math.PI/2, scale:1, play_available:true, is_duck:true};
   const plan = duck.advance(3, actor, [cat], {
     available:true, ready:true, scale:1, curiosity:0.52, preferCat:true

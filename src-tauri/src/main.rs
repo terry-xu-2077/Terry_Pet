@@ -34,8 +34,21 @@ struct DesktopState {
     overlay_layout: Mutex<Option<OverlayLayout>>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct PetPoint {
+    pet_id: Option<String>,
+    species: Option<String>,
+    speed: Option<f64>,
+    clip: Option<String>,
+    tip_x: Option<f64>,
+    tip_y: Option<f64>,
+    antic_target: Option<String>,
+    antic_time: Option<f64>,
+    antics_blocked: Option<bool>,
+    pursuing: Option<String>,
+    following: Option<String>,
+    protected: Option<bool>,
+    vocal: Option<bool>,
     x: f64,
     y: f64,
     scale: f64,
@@ -94,6 +107,16 @@ struct YarnFrame {
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum BallAntic {
+    CatBalance,
+    DuckBalance,
+    HamsterWheel,
+    StickyBall,
+    Skid,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
 struct YarnCue {
     id: u32,
     speed: f64,
@@ -104,6 +127,10 @@ struct YarnCue {
 struct YarnPlay {
     slot: usize,
     phase: YarnPhaseOfPlay,
+    antic_id: Option<BallAntic>,
+    start_x: Option<f64>,
+    start_y: Option<f64>,
+    antic_angle: Option<f64>,
     elapsed: f64,
     struck: Option<usize>,
     #[serde(default)]
@@ -118,6 +145,7 @@ struct YarnPlay {
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum YarnPhaseOfPlay {
+    Stunt,
     Seek,
     Lift,
     Carry,
@@ -648,7 +676,7 @@ fn desktop_frame(
         .filter(|(label, _)| label.as_str() != window.label())
         .map(|(label, point)| Peer {
             slot: slot(label),
-            pet: *point,
+            pet: point.clone(),
         })
         .collect();
     if primary && visible {
@@ -867,8 +895,11 @@ fn overlay_frame(
         let mut known = state.peers.lock().map_err(|err| err.to_string())?;
         known.clear();
         known.extend(
-            pets.iter()
-                .filter_map(|pet| pet.point.map(|point| (format!("slot-{}", pet.slot), point))),
+            pets.iter().filter_map(|pet| {
+                pet.point
+                    .clone()
+                    .map(|point| (format!("slot-{}", pet.slot), point))
+            }),
         );
     }
     if let Some(yarn) = yarn {

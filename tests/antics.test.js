@@ -1,0 +1,150 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createPreview} from '../src/app/antics-preview.js';
+import {antics, createJournal, historyForPet, journalKey} from '../src/behavior/antics/journal.js';
+import {createHunt} from '../src/behavior/antics/hunt.js';
+import {createBallPlay} from '../src/behavior/play.js';
+
+const frog = {pet_id:'f', species:'青蛙', x:0,y:0,yaw:Math.PI/2,scale:1,speed:0};
+const cat = {pet_id:'c', species:'猫', x:111,y:27,tip_x:69,tip_y:-34,clip:'idle',speed:0,scale:1,available:true};
+
+function fixture() {
+  const data = new Map();
+  const storage = {getItem:k => data.get(k), setItem:(k,v) => data.set(k,v)};
+  let at = 1000, roll = 0;
+  const open = () => createJournal({storage,now:() => at,random:() => roll});
+  return {open, data, wait:ms => at += ms, setRoll:value => roll = value};
+}
+
+test('Shared journal credits both participants exactly once, preserving aggregate history across restarts', () => {
+  const {open,wait} = fixture();
+  const a = open(), b = open();
+  const ticket = a.begin('tailHunt',[frog,cat]);
+  assert.equal(b.begin('stickyBall',[frog]),null);
+  assert.deepEqual(b.snapshot().events,{});
+  wait(1600);
+  assert.ok(ticket.complete());
+  assert.equal(ticket.complete(),false);
+  assert.equal(b.begin('stickyBall',[frog]),null);
+  for (let i=0; i<70; i++) {
+    wait(8*60000);
+    assert.ok(b.begin('stickyBall',[frog]).complete());
+  }
+  const history = open().snapshot();
+  assert.equal(history.recent.length,64);
+  assert.equal(history.events.stickyBall.count,70);
+  assert.equal(history.events.tailHunt.firstAt,2600);
+  assert.equal(historyForPet(history,'f').length,2);
+  assert.deepEqual(historyForPet(history,'c')[0].partners,[{id:'f',species:'青蛙'}]);
+  assert.deepEqual(historyForPet(history,'another'),[]);
+});
+
+test('Tail hunting rolls below 0.5% per encounter, cools down per pair for two hours and learns', () => {
+  const {open,wait,setRoll} = fixture();
+  const journal = open();
+  const attempt = () => journal.begin('tailHunt',[frog,cat]);
+  setRoll(0.005);
+  assert.equal(attempt(),null);
+  setRoll(0.00499);
+  attempt().complete();
+  wait(7199999);
+  setRoll(0);
+  assert.equal(attempt(),null);
+  wait(1);
+  setRoll(0.002);
+  assert.equal(attempt(),null);
+  setRoll(0.001);
+  attempt().complete();
+  assert.equal(journal.snapshot().events.tailHunt.count,2);
+});
+
+test('Aborts and stale reservations cannot earn credit or erase another window’s progress', () => {
+  const {open,data,wait} = fixture();
+  data.set(journalKey,'{broken');
+  const journal = open();
+  const a = journal.begin('tailHunt',[frog,cat]);
+  a.cancel();
+  assert.equal(a.complete(),false);
+  const b = journal.begin('tailHunt',[frog,cat]);
+  wait(6100);
+  const c = open().begin('stickyBall',[frog]);
+  assert.equal(b.complete(),false);
+  c.complete();
+  assert.deepEqual(Object.keys(journal.snapshot().events),['stickyBall']);
+});
+
+test('A stationary, hidden or distant tail never triggers. Nearby movement gets one roll until separation', () => {
+  let rolls = 0;
+  const hunt = createHunt('f',createJournal({random:() => { rolls++; return 1; }}));
+  const watch = (t,p) => hunt.prepare(t,frog,[p],1,true);
+  for (let i=0;i<900;i++) {
+    const t = i/60;
+    const motion = {tip_y:-34 + 10*Math.sin(t*6)};
+    if (i < 120) watch(t,cat);
+    else if (i < 240) watch(t,{...cat,...motion,hidden:true});
+    else if (i < 360) watch(t,{...cat,...motion,x:300,tip_x:248});
+    else watch(t,{...cat,...motion});
+    assert.equal(rolls <= (i < 360 ? 0 : 1),true);
+  }
+  assert.equal(rolls,1);
+  for (let i=0;i<240;i++) hunt.prepare(15 + i/60,frog,[cat],1,false);
+  watch(19,cat);
+  watch(19.2,{...cat,tip_x:73});
+  assert.equal(rolls,1);
+  watch(23,cat);
+  watch(23.2,{...cat,tip_x:73});
+  assert.equal(rolls,2);
+});
+
+test('Target disappears before contact or during recovery, no completion and no stale cue', () => {
+  for (const lostAt of [0.3,0.9]) {
+    const journal = createJournal({random:() => 0});
+    const hunt = createHunt('f',journal);
+    const moving = {...cat,tip_x:73};
+    hunt.prepare(0,frog,[cat],1,true);
+    assert.ok(hunt.prepare(0.2,frog,[moving],1,true));
+    hunt.advance(true,frog,1);
+    if (lostAt > 0.6) {
+      hunt.prepare(0.67,frog,[moving],1,true);
+      hunt.advance(true,frog,1);
+      assert.equal(hunt.signal().antic_target,'c');
+    }
+    assert.equal(hunt.prepare(lostAt,frog,[],1,true),false);
+    assert.deepEqual(hunt.signal(),{});
+    assert.equal(journal.snapshot().recent.length,0);
+  }
+});
+
+test('Taking the ball interrupts balance without a strike, reassignment or completion', () => {
+  const journal = createJournal({random:() => 0});
+  const play = createBallPlay(() => 0.5,journal);
+  const pet = {...cat,x:0,y:0,slot:0,yaw:0,play_available:true,keeps_yarn:true,want_yarn:true,ball_interest:1,running:true};
+  const input = {pets:[pet],toy:{x:0,y:100,vx:0,vy:0},land:(x,y)=>({x,y}),invited:'interested'};
+  assert.equal(play.advance(0.01,input).job.phase,'pounce');
+  input.toy.y = 35;
+  const result = play.advance(1.14,input);
+  assert.equal(result.job.antic_id,'catBalance');
+  assert.equal(result.launched,false);
+  assert.deepEqual(play.advance(0.1,{...input,held:true}),{});
+  assert.deepEqual(play.advance(3,{...input,invited:null}),{});
+  assert.deepEqual(journal.snapshot().events,{});
+});
+
+for (const id of Object.keys(antics)) {
+  test('Preview plays through ' + id + ' once with finite motion and an isolated journal', () => {
+    const preview = createPreview(id);
+    let touches = 0, mounts = 0;
+    for (let i=0;i<240;i++) {
+      const {actor,pose,world,play,animal} = preview.advance(1/60);
+      if (id === 'hamsterWheel') assert.notEqual(play?.phase,'pounce');
+      if (pose.tongue?.extend > 0.94) touches++;
+      if (pose.root.y > 13 && play?.phase === 'stunt' && Math.abs(actor.x-world.toy.x) < 1) mounts++;
+      for (const value of [actor.x,actor.y,actor.yaw,pose.root.y,pose.head.yaw,world.toy.x,world.toy.y]) {
+        assert.ok(Number.isFinite(value),animal.species);
+      }
+    }
+    if (['tailHunt','rollingHamster','stickyBall'].includes(id)) assert.ok(touches > 2);
+    if (['catBalance','duckBalance','hamsterWheel'].includes(id)) assert.ok(mounts >= 55);
+    assert.deepEqual(preview.journal.snapshot().recent.map(event => event.id),[id]);
+  });
+}

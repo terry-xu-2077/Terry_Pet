@@ -19,11 +19,12 @@ export function pursuitSpeed(interest) {
   return interest < 0.40 ? 0 : 0.72 + 0.28 * smoothstep(0.40, 0.85, interest);
 }
 
-export function createBallPlay(random = Math.random) {
+export function createBallPlay(random = Math.random, journal = null) {
   return createYarnPlay(random, {
-    interestDriven: true,
+    interestDriven: true, journal,
     aerial: {
       canStart(pet, range, angle, speed) {
+        if (pet.species === '仓鼠') return false;
         const minInterest = pet.is_duck ? 0.40 : 0.46;
         const maxAngle = pet.is_duck ? 0.80 : 0.76;
         if (!pet.running || pet.aerial_clear === false || pet.ball_interest < minInterest || angle >= maxAngle) return false;

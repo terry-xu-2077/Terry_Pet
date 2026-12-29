@@ -199,7 +199,7 @@ function traceLilyPad(ctx, cx, cy, rx, ry, notchA, notchB, notchTipX, notchTipY)
   ctx.closePath();
 }
 
-function drawSleepLilyPad(ctx, p, alpha) {
+export function drawSleepLilyPad(ctx, p, alpha) {
   const air = smoothstep(0, 45, p.root.y);
   const vis = alpha * (1 - air);
   if (vis <= 0.01) return;

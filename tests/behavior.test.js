@@ -273,10 +273,11 @@ test('Playground migrates rest/wake, explore, and social into brain decisions wi
   assert.equal(sawExplore, true);
   assert.ok(events.some(e => e.intent === 'explore' && e.result === 'explored'));
 
-  // Place a moving companion nearby; the friendly pet chooses social and greets it.
+  // Place a moving companion in view; the friendly pet chooses social and greets it.
+  scene.actor.yaw = Math.PI / 2;
   const peer = {
     slot: 1, x: scene.actor.x + 150, y: scene.actor.y, yaw: 0, scale: 1,
-    moving: true, available: true, airborne: false, is_duck: false
+    moving: true, available: true, airborne: false, species: '猫', is_duck: false
   };
   let sawSocial = false;
   for (let i = 0; i < 600; i++) {

@@ -1,3 +1,4 @@
+import {comparePeers, peerId} from '../ecology/species.js';
 import {clamp} from '../engine/math.js';
 
 export function petClearance(scale, peer) {
@@ -73,6 +74,25 @@ export function socialCuriosity(personality, petId, animalId) {
     0.12 * personality.talkative + 0.18 * ((character % 101) / 100), 0, 1);
 }
 
+// Preview, execution and the arena must rank the same eligible peer.
+export function socialCandidate(actor, peers, {scale, curiosity, preferCat}) {
+  let candidate = null, preferred = false, nearest = Infinity;
+  for (const peer of peers) {
+    const cat = Boolean(preferCat) && peer.species === '猫';
+    if (peer.hidden || !peer.available || peer.airborne || (!peer.moving && !cat)) continue;
+    const distance = Math.hypot(actor.x - peer.x, actor.y - peer.y);
+    if (distance > (250 + 270 * curiosity + (cat ? 135 : 0)) * scale ||
+        distance <= petClearance(scale, peer) * (cat ? 0.72 : 1)) continue;
+    if (!candidate || cat && !preferred || cat === preferred &&
+        (distance < nearest || distance === nearest && comparePeers(peer, candidate) < 0)) {
+      candidate = peer;
+      nearest = distance;
+      preferred = cat;
+    }
+  }
+  return {candidate, preferred};
+}
+
 export function createPetSocial(slot, random = Math.random) {
   let approach;
   let reply;
@@ -120,17 +140,13 @@ export function createPetSocial(slot, random = Math.random) {
 
     if (!approach && time >= nextAttempt) {
       nextAttempt = time + 1.3 + (1 - curiosity) * 3;
-      const preferred = other => preferCat && other.is_duck === false;
-      const peer = peers.filter(other => (other.moving || preferred(other)) && other.available && !other.airborne &&
-        distance(other) <= (250 + 270 * curiosity + (preferred(other) ? 135 : 0)) * scale &&
-        distance(other) > petClearance(scale, other) * (preferred(other) ? 0.72 : 1))
-        .sort((a, b) => (Number(preferred(b)) - Number(preferred(a))) || distance(a) - distance(b))[0];
-      if (peer && random() < (preferred(peer) ? Math.max(0.72, curiosity) : curiosity)) {
-        approach = {slot: peer.slot, until: time + 7};
+      const {candidate: peer, preferred} = socialCandidate(actor, peers, {scale, curiosity, preferCat});
+      if (peer && random() < (preferred ? Math.max(0.72, curiosity) : curiosity)) {
+        approach = {slot: peer.slot, id:peerId(peer), until: time + 7};
       }
     }
     if (!approach) return {};
-    const peer = peers.find(other => other.slot === approach.slot);
+    const peer = peers.find(other => other.slot === approach.slot && peerId(other) === approach.id);
     if (!peer?.available || peer.airborne || approach.until < time ||
         (peer.approaching === slot && peer.slot < slot)) {
       approach = null;
@@ -159,16 +175,13 @@ export function createPetSocial(slot, random = Math.random) {
     const invited = peers.some(peer => peer.greeting_to === slot && !answered.has(peer.slot) &&
       distance(peer) <= petClearance(scale, peer) + 70 * scale);
     const active = hold > 0 || Boolean(reply && invited) ||
-      Boolean(approach && peers.some(other => other.slot === approach.slot && other.available && !other.airborne));
-    const preferred = other => preferCat && other.is_duck === false;
-    const candidate = peers.find(other => (other.moving || preferred(other)) && other.available && !other.airborne &&
-      distance(other) <= (250 + 270 * curiosity + (preferred(other) ? 135 : 0)) * scale &&
-      distance(other) > petClearance(scale, other) * (preferred(other) ? 0.72 : 1));
+      Boolean(approach && peers.some(other => other.slot === approach.slot && peerId(other) === approach.id && other.available && !other.airborne));
+    const {candidate, preferred} = socialCandidate(actor, peers, {scale, curiosity, preferCat});
     return {
       active,
       invited,
       candidate: Boolean(candidate),
-      preferred: Boolean(candidate && preferred(candidate))
+      preferred
     };
   }
 

@@ -109,6 +109,11 @@
     }
     .desktop-studio .card-ribbon h2 { margin: 0; font: 800 14px/20px 'Microsoft YaHei UI', sans-serif; }
     .desktop-preview-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    #showHistory, #removeDesktopPet { flex-shrink:0; }
+    #historyRows { list-style:none; padding:0; }
+    #historyRows li { display:grid; grid-template-columns:1fr auto; gap:4px; border-top:1px solid #efdfcc; padding:10px 0; }
+    #historyRows strong { color:#236a61; }
+    #historyRows small { grid-column:1/-1; overflow-wrap:anywhere; color:#816953; }
     .desktop-studio .desktop-remove { color: #963a35; background: #fff4ee; border-color: #e5c1b5; }
     .desktop-studio .desktop-remove:disabled { opacity: 0.48; }
     .desktop-studio .desktop-remove:not(:disabled):hover { background: #fce3db; }
@@ -185,9 +190,16 @@
   </template>
   <template id="desktopPreviewTools">
     <div class="desktop-preview-tools">
+      <button id="showHistory" class="studio-action" type="button">趣事记录</button>
       <button id="removeDesktopPet" class="studio-action desktop-remove" type="button">移除宠物</button>
     </div>
   </template>
+  <dialog id="historyDialog" class="desktop-remove-dialog" aria-labelledby="historyTitle">
+    <h2 id="historyTitle">趣事记录</h2>
+    <p id="historySummary"></p>
+    <ul id="historyRows"></ul>
+    <form method="dialog"><button>关闭</button></form>
+  </dialog>
   <dialog id="removePetDialog" class="desktop-remove-dialog" aria-labelledby="removePetTitle">
     <h2 id="removePetTitle">移除宠物</h2>
     <p id="removePetMessage"></p>

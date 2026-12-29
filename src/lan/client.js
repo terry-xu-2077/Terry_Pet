@@ -1933,7 +1933,7 @@ function loop(ts) {
     strike_elapsed:remotePlay.job.strike_elapsed + max(0, ts - remotePlay.received) / 1000};
   const companions = [...peers.values()].map(peer => ({
     slot:peer.uuid, x:peer.x, y:peer.y, yaw:peer.yaw, scale:world.scale, moving:peer.remoteSpeed > 12 * world.scale,
-    is_duck:peer.animal.species === '鸭', ball_reach:peer.animal.ballReach,
+    pet_id:peer.uuid, species:peer.animal.species, is_duck:peer.animal.species === '鸭', ball_reach:peer.animal.ballReach,
     airborne:peer.lift > 0 || peer.clip === 'fly',
     play_available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
     available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),

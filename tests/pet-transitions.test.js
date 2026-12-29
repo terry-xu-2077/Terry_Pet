@@ -12,7 +12,7 @@ const dt = 1 / 60;
 const display = {left:0, top:0, right:1280, bottom:720, workLeft:0, workTop:0, workRight:1280, workBottom:680, scale:1};
 const animalFor = id => animals.find(a => a.id === id);
 
-function desktop(t, id, {hungry = false, slot = 0, saved} = {}) {
+function desktop(t, id, {hungry = false, slot = 0, saved, anticRandom = () => 1} = {}) {
   const old = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const data = new Map();
   const storage = {getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, String(value))};
@@ -30,10 +30,12 @@ function desktop(t, id, {hungry = false, slot = 0, saved} = {}) {
   if (saved) data.set(sessionStateKey(key), JSON.stringify(saved));
   const frame = {ready:true, visible:true, paused:false, displays:[display], cursor_x:200, cursor_y:200,
     typing_active:false, typing_rate:0, music_playing:false, peers:[], yarn_events:[], extra_balls:[]};
-  const pet = createPet({scanCircle:async () => null, paintCircle:() => false, status() {}, releaseCapture() {}}, slot);
+  const pet = createPet({anticRandom, scanCircle:async () => null, paintCircle:() => false, status() {}, releaseCapture() {}}, slot);
   pet.init(frame);
   const {actor} = pet;
   const point = pet.petPoint();
+  assert.equal(point.pet_id,key);
+  assert.equal(point.species,animalFor(id).species);
   assert.equal(point.is_duck, animalFor(id).species === '鸭');
   assert.equal(point.ball_reach, animalFor(id).ballReach);
   const step = () => pet.update(frame, dt, false);
@@ -72,6 +74,43 @@ for (const id of ['siamese', 'duckling', 'frog', 'goldenHamster']) {
     }
   });
 }
+
+test('Desktop observation, escape and protection yield immediately to input', t => {
+  const {pet, frame, actor, step, scale} = desktop(t, 'goldenHamster', {saved:{x:600,y:380}});
+  actor.yaw = 0;
+  const cat = {slot:1, pet_id:'other', species:'猫', x:actor.x, y:actor.y + 131 * scale,
+    yaw:Math.PI / 2, scale, available:true, moving:true, speed:140 * scale};
+  frame.peers = [cat];
+  step();
+  assert.equal(pet.decision.intent,'observe');
+  cat.yaw = Math.PI;
+  step();
+  assert.equal(pet.decision.intent,'retreat');
+  assert.ok(pet.petPoint().protected);
+  for (let i = 0; i < 42; i++) step();
+  assert.ok(actor.y < 375);
+  frame.typing_active = true;
+  step();
+  assert.equal(pet.ecology.intent,undefined);
+  assert.equal(pet.ecology.lastResult.result,null);
+});
+
+test('Desktop frog sees a moving cat tail, sends a reaction and records only a full recovery', t => {
+  const {pet, actor, step, frame, scale} = desktop(t,'frog',{saved:{x:520,y:380},anticRandom:() => 0});
+  actor.yaw = Math.PI / 2;
+  const cat = {slot:1,pet_id:'other',species:'猫',x:actor.x + 119*scale,y:actor.y + 27*scale,clip:'idle',
+    yaw:Math.PI/2,scale,available:true,speed:0,tip_x:actor.x + 77*scale,tip_y:actor.y - 28*scale};
+  frame.peers = [cat];
+  let signalled = false;
+  for (let i=0;i<146;i++) {
+    cat.tip_y = 380 + (-28 + 8*Math.sin(i/10))*scale;
+    step();
+    if (pet.petPoint().antic_target === 'other') signalled = true;
+  }
+  assert.ok(signalled);
+  assert.equal(pet.anticsHistory.events.tailHunt.count,1);
+  assert.equal(pet.petPoint().antic_target,undefined);
+});
 
 test('Typing takes priority and moving away dismisses an active request', t => {
   const {pet, actor, frame, step} = desktop(t, 'siamese', {hungry:true});
@@ -158,6 +197,31 @@ for (const id of ['goldenHamster', 'silverHamster', 'greyHamster']) {
   });
 }
 
+for (const interrupt of [false,true]) {
+  test('Extra ball hamster wheel ' + (interrupt ? 'cancels when held' : 'finishes on the ground'), t => {
+    const {pet,actor,frame,step} = desktop(t,'goldenHamster',{slot:1,anticRandom:() => 0});
+    const ball = extraBall(frame,actor);
+    let start;
+    for (let i=0;i<240;i++) {
+      step();
+      assert.equal(pet.aerialPouncing,false);
+      const command = pet.consumeExtraBallHit();
+      if (command?.steering) {
+        start ??= i;
+        ball.vx = command.vx;
+        ball.vy = command.vy;
+        ball.x += ball.vx*dt;
+        ball.y += ball.vy*dt;
+        if (interrupt && i-start > 20) ball.held = true;
+      }
+      if (start && !pet.stuntBallId) break;
+    }
+    assert.ok(start);
+    assert.equal(pet.stuntBallId,null);
+    assert.equal(pet.anticsHistory.events.hamsterWheel?.count ?? 0,interrupt ? 0 : 1);
+  });
+}
+
 test('An extra ball moved out of reach during the windup cannot be struck', t => {
   const {pet, actor, frame, step} = desktop(t, 'goldenHamster');
   const ball = extraBall(frame, actor);
@@ -219,3 +283,41 @@ for (const id of ['duckling', 'frog', 'goldenHamster']) {
     assert.ok(actor.x > x + 20);
   });
 }
+
+test('Four desktop species share snapshots, respect pause and release all social motion while typing', t => {
+  const {pet,frame,storage} = desktop(t,'siamese',{saved:{x:360,y:380}});
+  let seed = 82;
+  t.mock.method(Math,'random',() => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296));
+  const enabled = ['main','duck','frog','hamster'];
+  storage.setItem(rosterKey,JSON.stringify({enabled,pets:enabled.map(id => ({id})),size:100}));
+  const pets = [pet];
+  for (const [slot,animalId,x,y] of [[1,'duckling',192,345],[2,'frog',775,421],[3,'goldenHamster',560,392]]) {
+    storage.setItem(profileKey(enabled[slot]),JSON.stringify({animalId,username:'QA',petName:animalId}));
+    storage.setItem(sessionStateKey(enabled[slot]),JSON.stringify({x,y}));
+    const other = createPet({scanCircle:async () => null,paintCircle:() => false,status() {},releaseCapture() {}},slot);
+    other.init(frame);
+    pets.push(other);
+  }
+  const starts = new Map();
+  let sawEncounter = false;
+  for (let i=0; i<2400; i++) {
+    const points = pets.map(p => ({...p.petPoint(),slot:p.slot}));
+    frame.paused = i >= 720 && i < 780;
+    frame.typing_active = i >= 1080 && i < 1590;
+    frame.typing_rate = frame.typing_active ? 4 : 0;
+    for (const p of pets) {
+      const before = [p.actor.x,p.actor.y,p.actor.clipTime];
+      p.update({...frame,peers:points.filter(o => o.slot !== p.slot)},dt,false);
+      const {intent} = p.ecology;
+      sawEncounter ||= Boolean(intent);
+      if (frame.paused) assert.deepEqual([p.actor.x,p.actor.y,p.actor.clipTime],before);
+      if (frame.typing_active) assert.equal(intent,undefined);
+      if (intent && starts.get(p.slot)?.intent === intent) {
+        assert.ok(i - starts.get(p.slot).index < 435,'Interaction must finish despite a one second pause');
+      } else starts.set(p.slot,{intent,index:i});
+      assert.ok(Number.isFinite(p.actor.x + p.actor.y + p.actor.yaw));
+      if (p.slot === 3) assert.notEqual(p.actor.clip,'pounce');
+    }
+  }
+  assert.ok(sawEncounter);
+});

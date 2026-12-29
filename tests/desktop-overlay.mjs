@@ -69,6 +69,9 @@ try {
   await page.goto('http://terrypet.test/index.html');
   await page.waitForFunction(() => window.qa.last?.pets?.length === 5 && document.querySelectorAll('.desktop-sprite').length === 6);
   assert.equal(await page.locator('#pet').evaluate(el => el.width), 300);
+  assert.deepEqual(await page.evaluate(() => qa.last.pets.map(p => p.point.pet_id)),
+    ['main','test-1','test-2','test-3','test-4']);
+  assert.equal(await page.evaluate(() => qa.last.pets[0].point.species),'青蛙');
   assert.ok(await page.locator('.desktop-sprite').evaluateAll(nodes => nodes.every(el =>
     el.getContext('2d').getImageData(0, 0, el.width, el.height).data.some((alpha, i) => i % 4 === 3 && alpha > 200))));
   assert.equal(await page.locator('.desktop-sprite').evaluateAll(nodes => nodes.filter(el => el.width >= 500).length), 5);
@@ -132,6 +135,8 @@ try {
   await page.setViewportSize({width: 360, height: 300});
   await page.goto('http://terrypet.test/index.html?renderer=legacy');
   await page.waitForFunction(() => qa.last?.petPoint && qa.last.grabArea);
+  assert.equal(await page.evaluate(() => qa.last.petPoint.pet_id),'main');
+  assert.ok(await page.evaluate(() => Boolean(qa.last.petPoint.species)));
   await page.evaluate(() => { qa.typing = true; });
   await page.waitForFunction(() => qa.last?.petPoint && qa.last.grabArea === null);
   assert.ok(await page.locator('#pet').evaluate(canvas =>
@@ -142,6 +147,16 @@ try {
   await page.setViewportSize({width: 1080, height: 740});
   await page.goto('http://terrypet.test/settings.html');
   await page.getByRole('heading', {name: '性格与能力'}).waitFor();
+  await page.evaluate(() => {
+    const participants = [{id:'main',species:'青蛙'},{id:'test-1',species:'猫'}];
+    const group = {count:2,firstAt:1,lastAt:2,participants};
+    localStorage.setItem('TerryPet.desktop.antics.v1', JSON.stringify({version:1,recent:[],
+      events:{tailHunt:{count:2,groups:{'["main","test-1"]':group}}}}));
+  });
+  await page.click('#showHistory');
+  assert.match(await page.textContent('#historyRows'),/尾巴尖上的猎物2 次/);
+  assert.match(await page.textContent('#historySummary'),/1 种趣事，共 2 次/);
+  await page.click('#historyDialog button');
   const sliders = page.locator('.trait-card input[type=range]');
   const names = ['话痨', '贪玩', '爱睡', '兴趣', '好奇', '粘人', '敏捷', '耐力'];
   assert.deepEqual(await sliders.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), names);

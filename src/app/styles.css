@@ -317,6 +317,10 @@ footer {
 #behaviorControls .primary-button:hover { background:#1e6860; }
 .scenario-grid, .scenario-options, .lab-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
 .scenario-options { margin:10px 0; }
+.antics-tools { grid-template-columns:minmax(0,1fr) 72px; align-items:end; }
+#anticDialog { color:var(--ink); padding:16px; width:min(580px,90vw); background:#fffaf1; border:1px solid var(--line); border-radius:16px; }
+#anticDialog::backdrop { background:#28231f66; }
+#anticStage { display:block; width:100%; height:auto; background:#f6eddd; border-radius:10px; margin:12px 0; }
 .scenario-options label, #labTraitInputs fieldset label { display:grid; min-width:0; gap:3px; color:var(--muted); font-size:12px; }
 .scenario-options label > span, #labTraitInputs fieldset label > span { display:flex; justify-content:space-between; }
 .scenario-options select {

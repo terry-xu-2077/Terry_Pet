@@ -1,3 +1,4 @@
+import {drawInBox} from './habitat.js';
 import { drawTennisBall } from '../toys/tennis-draw.js';
 import {drawFoodBubble} from '../engine/render/treat.js';
 import { mix, TAU } from '../engine/math.js';
@@ -7,6 +8,11 @@ const {min} = Math;
 export function drawPlayground(ctx, scene, showBones, decorate) {
   const {world, animal, actor, pose: livePose} = scene;
   const {ripple, simTime, scale, toy, dragId} = world;
+  if (scene.encounter?.hidden) {
+    drawInBox(ctx,animal,livePose,scene.encounter,scale,decorate);
+    drawTennisBall(ctx,toy.x,toy.y,min(1.08,scale*0.86),toy.spin);
+    return;
+  }
   if (ripple && simTime - ripple.t < 0.55) {
     const t = (simTime - ripple.t) / 0.55;
     ctx.save();

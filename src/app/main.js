@@ -1,5 +1,6 @@
 import { DIRS, createStudio } from './studio.js';
 import { el } from './dom.js';
+import {drawHabitat, drawInBox} from '../playground/habitat.js';
 import { drawPlayground } from '../playground/draw.js';
 import {createBehaviorLab, labStep} from './behavior-lab.js';
 import { drawTennisBall } from '../toys/tennis-draw.js';
@@ -44,10 +45,12 @@ function renderScene() {
   const layer = layerFor(scene.animal);
   if (studioOpen) preview.draw(ctx, viewport, showBones, layer);
   else {
+    drawHabitat(ctx,lab.habitat,world,lab.climate);
     const companion = lab.companion;
     const drawCompanion = () => {
       const {animal, actor, clip, phase} = companion;
-      const pose = animal.sample(clip, phase, actor.yaw);
+      if (actor.hidden) return drawInBox(ctx,animal,companion.pose,companion.shelter,world.scale,layerFor(animal));
+      const pose = companion.pose ?? animal.sample(clip, phase, actor.yaw);
       animal.draw(ctx, actor.x, actor.y, world.scale, pose, showBones, layerFor(animal));
     };
     if (companion && companion.actor.y < scene.actor.y) drawCompanion();

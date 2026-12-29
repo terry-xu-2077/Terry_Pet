@@ -106,11 +106,31 @@
       </label>
       <label>预设同伴<select id="companionAnimal">
         <option value="duckling">小黄鸭</option><option value="siamese">暹罗猫</option><option value="ginger">田园橘白</option>
+        <option value="frog">小青蛙</option><option value="goldenHamster">金丝熊</option>
       </select></label>
       <label>同伴轨迹<select id="companionRoute">
         <option value="still">原地休息</option><option value="approach">慢慢靠近</option><option value="pass">快速擦身</option>
+        <option value="live">双向互动</option>
+      </select></label>
+      <label>互动环境<select id="habitat">
+        <option value="none">空地</option><option value="cache">散粮和纸箱</option><option value="pond">荷叶和飞虫</option>
+      </select></label>
+      <label>时间与天气<select id="climate">
+        <option value="normal">默认</option><option value="morning">清晨</option><option value="night">深夜</option><option value="rain">雨天</option>
       </select></label>
     </div>
+    <div class="scenario-options antics-tools">
+      <label>趣味事件<select id="anticPicker"></select></label>
+      <button type="button" id="tryAntic">试演</button>
+    </div>
+    <dialog id="anticDialog" aria-labelledby="anticTitle">
+      <form method="dialog">
+        <div class="panel-heading"><h2 id="anticTitle"></h2><button>关闭</button></div>
+        <canvas id="anticStage" width="920" height="392"></canvas>
+        <div class="panel-heading"><span class="lab-note">试演不计入桌宠的完成记录</span>
+          <button type="button" id="repeatAntic" class="primary-button">再看一次</button></div>
+      </form>
+    </dialog>
     <div class="lab-toolbar">
       <button id="replayScenario" class="primary-button" type="button">重放场景</button>
       <button id="stepScenario" type="button">逐帧</button>

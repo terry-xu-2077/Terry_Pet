@@ -1,3 +1,4 @@
+import {createJournal, historyForPet} from '../behavior/antics/journal.js';
 import {createOnboarding, createUuid, randomPet, saveProfile} from '../lan/onboarding.js';
 import {animals} from '../animals/catalog.js';
 import {createDecoration} from '../accessories/render.js';
@@ -188,6 +189,29 @@ add.onclick = () => {
   roster.enabled.push(id);
   renderShelf();
   showSelection(id);
+};
+document.getElementById('showHistory').onclick = () => {
+  const history = createJournal({storage:localStorage}).snapshot();
+  const rows = historyForPet(history, selected);
+  const name = petName.value.trim() || animalFor(profileFor(selected)).label;
+  document.getElementById('historySummary').textContent = rows.length ?
+    name + ' 已经历 ' + rows.length + ' 种趣事，共 ' + rows.reduce((sum,row) => sum + row.count,0) + ' 次' :
+    name + ' 还没有趣事记录。和球或同伴玩耍时，偶尔会有意外惊喜。';
+  const list = document.getElementById('historyRows');
+  list.replaceChildren();
+  for (const row of rows) {
+    const item = document.createElement('li');
+    const count = document.createElement('strong');
+    const detail = document.createElement('small');
+    count.textContent = row.count + ' 次';
+    const names = row.partners.map(p => roster.pets.some(pet => pet.id === p.id) ?
+      profileFor(p.id).petName || p.species : p.species);
+    detail.textContent = '最近一次 · ' + new Date(row.lastAt).toLocaleString('zh-CN',{dateStyle:'short', timeStyle:'short'}) +
+      (names.length ? ' · 和' + names.join('、') + '一起' : '');
+    item.append(row.name,count,detail);
+    list.append(item);
+  }
+  document.getElementById('historyDialog').showModal();
 };
 remove.onclick = () => {
   const name = petName.value.trim() || animalFor(profileFor(selected)).label;

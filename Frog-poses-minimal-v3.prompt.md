@@ -1,0 +1,9 @@
+# TerryPet 青蛙设定图 · 第三版
+
+使用内置 imagegen 调整第二版。输入依次为 Frog-poses-minimal-v2.png、用户的照片 1 和 Siamese-poses-minimal.png。下方为完整生成提示词。
+
+Use case: precise-object-edit. Image 1 is the actual frog model sheet to edit. Image 2 (the plush frog photos) is a reference ONLY for the delicate peach cheek blush. Image 3 (the Siamese cat) is the project ink and flat illustration style guide only. Return the full edited Image 1 as a white portrait 3:4 character sheet.
+Make ONLY these two localized adjustments to the existing frog's face across the 12 drawings, to give it a little more sweetness while keeping the endearing, quietly deadpan character:
+1. Increase the diameter of each visible open black bead eye by about 22–25% around the same center, keeping the wide spacing and the original subtle pale crescent around its outside. The dark eyes remain filled solid matte near-black, no white dots, no shine, no glassy reflections, no iris details. The sleeping frog's closed eyes stay closed.
+2. On visible cheeks add a soft hint of pale peach-pink blush like the frog in image 2. Small, faint warm apricot-pink ovals just OUTSIDE and slightly BELOW each eye near the smile corners, understated low saturation, with very soft edges and no stroke. Each subtle blush is about one enlarged eye wide and half as tall, lying on the green cheeks, clear of the eyes and the mouth. Keep it tender and delicate, not bright red discs, not lines or sparkles. Allow for perspective, only the visible cheek in profile, no marks on the back, no new face in the rear view.
+Preserve the original twelve poses, views, framing, scale, spacing, plump humped body, golden pear-green hue, creamy underside, characteristic long almost horizontal smile, small tucked feet, warm dark rounded outlines, clear flat colors and white background EXACTLY as in image 1. Do not redesign the frog or add other elements. No captions, props, borders, lettering, shadow, textures or watermarks.

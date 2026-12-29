@@ -17,7 +17,7 @@ export function createDesktopRoutine(random = Math.random) {
     remaining = seconds;
   }
 
-  function advance(dt, {arrived = false, performing = false} = {}) {
+  function advance(dt, {arrived = false, performing = false, activityRate = 1} = {}) {
     if (activity === 'mouse') {
       mouseInterest = Math.max(0, mouseInterest - dt / mouseSpan);
       if (mouseInterest === 0) rest(3);
@@ -35,7 +35,7 @@ export function createDesktopRoutine(random = Math.random) {
     }
 
     if (performing && activity === 'rest') return activity;
-    remaining -= dt;
+    remaining -= activity === 'rest' ? dt * activityRate : dt;
     if (activity === 'rest' && remaining <= 0) {
       activity = 'wander';
       remaining = 8;

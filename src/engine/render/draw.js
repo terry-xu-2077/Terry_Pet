@@ -1,3 +1,4 @@
+import {drawChaseSweat} from './chase-sweat.js';
 import { shadeSurfaceAndOutline } from './lighting.js';
 import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, getSurface, clearSurface, softenSurface } from './surface.js';
 import { getGpuRenderer } from './gpu.js';
@@ -67,8 +68,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
       c.save();
       c.translate(x, y);
       c.scale(scale, scale);
-      skin.effects?.(c, rig, pose);
-      if (debug) drawSkeletonOverlay(c, rig);
+      drawEffects(c, skin, rig, pose, debug);
       c.restore();
       return rig;
     }
@@ -123,8 +123,13 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
-  skin.effects?.(c, rig, pose);
-  if (debug) drawSkeletonOverlay(c, rig);
+  drawEffects(c, skin, rig, pose, debug);
   c.restore();
   return rig;
+}
+
+function drawEffects(c, skin, rig, pose, debug) {
+  skin.effects?.(c, rig, pose);
+  drawChaseSweat(c, rig.joints.head, pose.fx);
+  if (debug) drawSkeletonOverlay(c, rig);
 }

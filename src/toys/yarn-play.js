@@ -1,3 +1,5 @@
+import {ballAccident, driveStunt, startStunt} from '../behavior/antics/ball.js';
+import {antics} from '../behavior/antics/journal.js';
 import {ballAimSpreadFactor, ballIsApproaching, ballReactionDelay} from '../engine/athletic-traits.js';
 import {DEG, clamp, mix, smoothstep, wrapAngle} from '../engine/math.js';
 import {createPoseLayer} from '../engine/runtime.js';
@@ -27,8 +29,8 @@ function bestChaser(pets, toy, skip, interestDriven) {
     .sort((a, b) => score(a) - score(b))[0];
 }
 
-export function createYarnPlay(random = Math.random, {interestDriven = false, aerial = null} = {}) {
-  let job;
+export function createYarnPlay(random = Math.random, {interestDriven = false, aerial = null, journal = null} = {}) {
+  let job, stunt;
   let time = 0;
   let next = 0;
   let passesNext = false;
@@ -38,6 +40,8 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
   const pounceReady = new Map();
 
   function finish(delay = 8) {
+    stunt?.ticket.cancel();
+    stunt = null;
     job = undefined;
     lastStrike = undefined;
     next = time + delay;
@@ -103,6 +107,22 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
       } else if (job.tapsLeft) handOver(nextPet);
       else finish(5 + 8 * (1 - (pet.ball_drive ?? 0.55)));
     };
+    if (stunt) {
+      if (!pet?.play_available || pet.airborne || pet.pet_id !== stunt.owner ||
+          pet.species !== stunt.species || pet.antics_blocked) {
+        finish(1);
+        return {};
+      }
+      const elapsed = time - job.since;
+      if (elapsed >= antics[job.antic_id].duration) {
+        stunt.ticket.complete();
+        stunt = null;
+        finish(1);
+        return {};
+      }
+      driveStunt(job, toy, pet.scale, elapsed);
+      return {job:{...job, elapsed, struck:null}, launched:false};
+    }
     if (job.free_play && (!pet?.play_available || pet.airborne)) {
       pet = chaser(pets, toy, job.slot);
       if (pet) handOver(pet);
@@ -112,6 +132,15 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     if (!pet?.play_available || pet.airborne || (job.partner !== null && (!partner?.play_available || partner.airborne))) {
       cancel(pet, 2);
       return {};
+    }
+    function tryStunt(missed = false) {
+      if (!journal || !job.free_play || partner || pet.antics_blocked) return null;
+      const id = ballAccident(pet, job.phase === 'pounce', missed);
+      const start = startStunt(id, pet, toy, land, journal);
+      if (!start) return null;
+      stunt = {...start, owner:pet.pet_id, species:pet.species};
+      Object.assign(job, start.fields, {since:time, intercept:false, struck:null});
+      return {job:{...job}, launched:false};
     }
     const launch = (pet, receiver, strength = 1) => {
       let target = receiver;
@@ -189,6 +218,8 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
       else {
         if (!job.pounceContact && elapsed >= leap.impact) {
           job.pounceContact = true;
+          const accident = tryStunt(range > leap.reach * pet.scale);
+          if (accident) return accident;
           if (range <= leap.reach * pet.scale) {
             launch(pet, null, leap.strength);
             launched = true;
@@ -230,6 +261,10 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
           setPhase('recover');
           return {job: {...job, elapsed: 0, struck: null}};
         }
+      }
+      if (range <= ((pet.ball_reach ?? 52) + 12) * pet.scale) {
+        const accident = tryStunt();
+        if (accident) return accident;
       }
       launch(pet, partner);
       if (partner) {
@@ -283,7 +318,7 @@ export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35, t
 }
 
 export function yarnPlayGuide(job, slot, actor, toy, cursor, scale, reach) {
-  if (job?.slot !== slot) return {};
+  if (job?.slot !== slot || job.phase === 'stunt') return {};
   const approach = (point, gap) => {
     const length = distance(actor, point);
     if (length <= gap) return null;

@@ -2,7 +2,7 @@ import {createBrain} from '../behavior/brain.js';
 import {createYarnCue, createYarnInterest} from '../behavior/interest.js';
 import {pursuitSpeed} from '../behavior/play.js';
 import {clamp} from '../engine/math.js';
-import {petClearance} from '../playground/social.js';
+import {petClearance, socialCandidate} from '../playground/social.js';
 import {yarnNoticeRadius} from '../toys/yarn-play.js';
 
 // Arena scene adapter: translates pitch state, ball types, teammates, and facilities
@@ -37,15 +37,12 @@ export function createArenaBehavior({random = Math.random, memory, care} = {}) {
     const distance = peer => Math.hypot(peer.x - actor.x, peer.y - actor.y);
     const invited = companions.some(peer => peer.greeting_to === slot &&
       distance(peer) <= petClearance(scale, peer) + 70 * scale);
-    const preferred = other => preferCat && other.is_duck === false;
-    const candidate = companions.find(other => (other.moving || preferred(other)) && other.available && !other.airborne &&
-      distance(other) <= (250 + 270 * curiosity + (preferred(other) ? 135 : 0)) * scale &&
-      distance(other) > petClearance(scale, other) * (preferred(other) ? 0.72 : 1));
+    const {candidate, preferred} = socialCandidate(actor, companions, {scale, curiosity, preferCat});
     return {
       active: Boolean(active),
       invited,
       candidate: Boolean(candidate),
-      preferred: Boolean(candidate && preferred(candidate))
+      preferred
     };
   }
 

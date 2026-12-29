@@ -15,6 +15,16 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(await page.locator('#actions button').count(), 8);
 
+  await page.selectOption('#anticPicker','tailHunt');
+  await page.click('#tryAntic');
+  await page.waitForFunction(() => {
+    const canvas = document.getElementById('anticStage');
+    return canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((c,i) => i%4 === 3 && c);
+  });
+  assert.equal(await page.textContent('#anticTitle'),'尾巴尖上的猎物');
+  await page.click('#repeatAntic');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => localStorage.getItem('TerryPet.desktop.antics.v1')),null);
   await page.click('#dressBtn');
   const greenPixels = () => page.locator('#outfitPreview').evaluate(canvas => {
     const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
@@ -204,6 +214,31 @@ try {
   assert.equal(quiet.ball.vx, 0);
   assert.equal(await page.locator('#ballSpeed').isDisabled(), true);
 
+  await choose('siamese');
+  await page.locator('#companionRoute').selectOption('live');
+  await page.locator('#companionAnimal').selectOption('goldenHamster');
+  const reaction = await page.evaluate(() => {
+    document.getElementById('replayScenario').click();
+    const step = document.getElementById('stepScenario');
+    let chase = false, retreat = false, sweat = false;
+    for (let i = 0; i < 100; i++) {
+      step.click();
+      const {ecology,companion} = TerryPet.validation;
+      chase ||= ecology.intent === 'pursue';
+      retreat ||= companion.ecology.intent === 'retreat';
+      if (!sweat && companion.ecology.intent === 'retreat') {
+        const canvas = document.getElementById('field');
+        const dpr = canvas.width / TerryPet.validation.room.width;
+        const pixels = canvas.getContext('2d').getImageData((companion.x - 85) * dpr,
+          (companion.y - 145) * dpr,170 * dpr,110 * dpr).data;
+        for (let p = 0; p < pixels.length; p += 4) {
+          if (pixels[p] === 103 && pixels[p+1] === 215 && pixels[p+2] === 255) { sweat = true; break; }
+        }
+      }
+    }
+    return {chase,retreat,sweat};
+  });
+  assert.deepEqual(reaction,{chase:true,retreat:true,sweat:true});
   await page.setViewportSize({width:390,height:844});
   const fitsMobile = await page.evaluate(() => document.documentElement.scrollWidth === innerWidth);
   assert.equal(fitsMobile, true);

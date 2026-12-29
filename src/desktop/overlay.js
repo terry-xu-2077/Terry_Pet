@@ -611,7 +611,8 @@ function frameFor(pet) {
   const extra_balls = extraBalls.map(b => ({
     id: b.id, x: b.toy.x, y: b.toy.y, vx: b.toy.vx, vy: b.toy.vy,
     ballType: b.spec.ballType, colorIdx: b.spec.colorIdx,
-    held: extraBallPointer?.ballId === b.id, hidden: false,
+    held: extraBallPointer?.ballId === b.id,
+    hidden: [...pets.values()].some(other => other !== pet && other.stuntBallId === b.id),
     freshCue: nowMs < (b.cueUntil ?? 0), cueId: b.cueId
   }));
   return {...frame, peers, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
@@ -1023,6 +1024,8 @@ async function tick(now) {
   dpr = scale;
   const active = frame.visible && !frame.paused;
   const ordered = [...pets.values()].sort((a, b) => a.slot - b.slot);
+  // Commit the peer snapshot only after every pet has read the previous tick.
+  const nextPoints = new Map();
   let eaters = 0;
   for (const pet of ordered) {
     pet.update(frameFor(pet), dt, menu.visible && menuSlot === pet.slot);
@@ -1036,7 +1039,10 @@ async function tick(now) {
     const extraHit = pet.consumeExtraBallHit?.();
     if (extraHit) {
       const target = extraBalls.find(b => b.id === extraHit.id);
-      if (target && extraBallPointer?.ballId !== target.id) {
+      if (target && extraHit.steering && extraBallPointer?.ballId !== target.id) {
+        target.toy.vx = extraHit.vx;
+        target.toy.vy = extraHit.vy;
+      } else if (target && extraBallPointer?.ballId !== target.id) {
         const spec = getBallSpec(target.spec.ballType);
         let vx = extraHit.vx, vy = extraHit.vy;
         if (spec.zigzag > 0) {
@@ -1055,9 +1061,10 @@ async function tick(now) {
       }
     }
     const point = pet.petPoint();
-    if (point) points.set(pet.slot, point);
-    else points.delete(pet.slot);
+    if (point) nextPoints.set(pet.slot, point);
   }
+  points.clear();
+  for (const [slot, point] of nextPoints) points.set(slot, point);
   if (treat && eaters > 0) {
     treat.remaining = Math.max(0, treat.remaining - (dt / 3.4) * Math.min(2, eaters));
     if (treat.remaining <= 0) treat = null;
@@ -1071,6 +1078,7 @@ async function tick(now) {
     const spec = getBallSpec(ball.spec.ballType);
     updateBall(ball.toy, {...bounds, scale: display.scale, openEdges, dragId: null, simTime: now / 1000, ballDragMul: spec.dragMul, ballBounce: spec.bounce}, dt);
     if (playZoneEnabled && playZone) bounceBallInPlayZone(ball.toy, playZone);
+    if (ordered.some(pet => pet.stuntBallId === ball.id)) continue;
     // Let pets playfully nudge extra balls when walking into them.
     for (const pet of ordered) {
       const dx = ball.toy.x - pet.actor.x, dy = ball.toy.y - pet.actor.y;
@@ -1133,8 +1141,10 @@ async function tick(now) {
 }
 
 function schedule() {
-  const next = now => tick(now).catch(console.error).finally(schedule);
-  if (frame.paused || !frame.visible) setTimeout(() => next(performance.now()), 125);
+  // A frame timestamp can predate the last timer callback when resuming.
+  // Sample the same monotonic clock at callback entry in both modes.
+  const next = () => tick(performance.now()).catch(console.error).finally(schedule);
+  if (frame.paused || !frame.visible) setTimeout(next, 125);
   else requestAnimationFrame(next);
 }
 

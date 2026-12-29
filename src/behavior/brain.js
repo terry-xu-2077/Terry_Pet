@@ -1,4 +1,5 @@
 import {clamp} from '../engine/math.js';
+import {companionIntents} from './companionship.js';
 import {scoreActivities} from './activities.js';
 import {readBall, scoreBall} from './ball.js';
 
@@ -59,7 +60,11 @@ export function createBrain(memory) {
     const socialActive = Boolean(social?.active);
     const exploring = Boolean(explore?.active);
     const hungry = Boolean(care?.canBeg && (care.hunger ?? 1) < 0.36);
-    const urgent = fresh || incoming !== wasIncoming || engaged !== wasEngaged ||
+    const ecology = facts.companions?.scores;
+    const changed = Boolean(facts.antic) !== Boolean(scores.antic) || (state.intent === 'forage' && !facts.foraging?.score) ||
+      Boolean(ecology?.retreat && !incoming && !working) !== Boolean(scores.retreat) ||
+      (companionIntents.includes(state.intent) && !ecology?.[state.intent]);
+    const urgent = changed || fresh || incoming !== wasIncoming || engaged !== wasEngaged ||
       working !== wasWorking || actor.runTired !== wasTired || nearby !== wasNearby ||
       resting !== wasResting || Boolean(rest?.enter) || Boolean(rest?.wake) ||
       invited !== wasInvited || socialActive !== wasSocialActive || exploring !== wasExploring ||
@@ -88,7 +93,13 @@ export function createBrain(memory) {
     const affinityBoost = care && Number.isFinite(care.affinity) ? 0.08 * clamp(care.affinity) : 0;
     scores.accompany = working ? 0.04 + 0.96 * cling ** 1.5 + (nearOwner ? 0.26 : 0) + affinityBoost : 0;
     scoreActivities(scores, facts);
+    scores.forage = incoming || working ? 0 : (facts.foraging?.score ?? 0) * (facts.activityRate ?? 1);
+    if (scores.explore) scores.explore *= facts.activityRate ?? 1;
+    for (const intent of companionIntents) {
+      scores[intent] = incoming || working ? 0 : ecology?.[intent] ?? 0;
+    }
 
+    scores.antic = facts.antic && !incoming && !working && !ecology?.retreat && !resting ? 1.45 : 0;
     let best = 'idle';
     for (const name in scores) {
       if (!scores[name]) continue;
