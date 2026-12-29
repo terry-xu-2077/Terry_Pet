@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createEnsemble} from '../src/behavior/antics/ensemble.js';
+import {createTypingLoad} from '../src/behavior/antics/overload.js';
 import {createPreview} from '../src/app/antics-preview.js';
 import {antics, createJournal, historyForPet, journalKey} from '../src/behavior/antics/journal.js';
 import {createHunt} from '../src/behavior/antics/hunt.js';
@@ -145,12 +147,77 @@ test('Taking the ball interrupts balance without a strike, reassignment or compl
   assert.deepEqual(journal.snapshot().events,{});
 });
 
+test('Typing fatigue uses real seconds, recovers during breaks and rolls once until rested', () => {
+  for (const fps of [30,60,120]) {
+    for (const stamina of [0,0.5,1]) {
+      let trials = 0;
+      const load = createTypingLoad(createJournal({random:() => {trials++; return 1;}}));
+      const tick = rate => load.advance(1/fps,true,rate,stamina,frog);
+      for (let n=0;n<30*fps;n++) tick(4);
+      assert.equal(load.fatigue,0);
+      for (let n=0;n<fps*3;n++) tick(7);
+      assert.ok(Math.abs(load.fatigue-3/(5+11*stamina)) < 1e-6);
+      for (let n=0;n<fps*4;n++) tick(0);
+      assert.equal(load.fatigue,0);
+      for (let n=0;n<fps*25;n++) tick(7);
+      assert.equal(trials,1);
+    }
+  }
+});
+
+test('Leaving the keyboard cancels the typing overload before credit', () => {
+  const j = createJournal({random:() => 0});
+  const load = createTypingLoad(j);
+  assert.equal(load.advance(6,true,7,0,cat),0);
+  load.advance(0.5,true,7,0,cat);
+  load.advance(0.01,false,0,0,cat);
+  assert.deepEqual(j.snapshot().recent,[]);
+  assert.ok(j.begin('rebound',[cat]));
+});
+
+test('A group needs an actual approach and acknowledgements from all participants', () => {
+  const journal = createJournal({random:() => 0});
+  const group = createEnsemble(journal);
+  const a = {...frog,clip:'run',available:true};
+  const b = {...cat,species:'鸭',available:true};
+  const frame = {pets:[a,b],requireAck:true};
+  a.yaw = -Math.PI/2;
+  assert.equal(group.advance(0.1,frame),null);
+  a.yaw = Math.PI/2;
+  assert.equal(group.advance(0.1,frame).id,'frogPerch');
+  group.advance(0.4,frame);
+  assert.equal(group.advance(0.1,frame),null);
+  assert.deepEqual(journal.snapshot().events,{});
+});
+
+test('Ball events require the same ball and striker, a real reversal or actual yarn', () => {
+  const j = createJournal({random:() => 0});
+  const group = createEnsemble(j);
+  const p = {...cat,x:0,y:0};
+  const ball = {id:4,ballType:'tennis',x:48,y:4,vx:190,vy:0};
+  const frame = {pets:[p],balls:[ball]};
+  group.struck(4,'someone-else',ball);
+  assert.equal(group.advance(0.1,frame),null);
+  group.struck(4,p.pet_id,ball);
+  assert.equal(group.advance(0.1,frame),null);
+  ball.vx = -110;
+  assert.equal(group.advance(0.1,frame).id,'rebound');
+  ball.held = true;
+  assert.equal(group.advance(0.1,frame),null);
+  assert.deepEqual(j.snapshot().recent,[]);
+});
+
 for (const id of Object.keys(antics)) {
   test('Preview plays through ' + id + ' once with finite motion and an isolated journal', () => {
     const preview = createPreview(id);
     let touches = 0, mounts = 0;
     for (let i=0;i<240;i++) {
-      const {actor,pose,world,play,animal} = preview.advance(1/60);
+      const {actor,pose,world,play,animal,actors} = preview.advance(1/60);
+      if (actors && i%6 === 0) for (const member of actors) {
+        assert.ok(Number.isFinite(member.actor.x + member.actor.y));
+        const rig = member.animal.solve(member.pose);
+        for (const joint of Object.values(rig.joints)) assert.ok(Number.isFinite(joint.x + joint.y));
+      }
       if (id === 'hamsterWheel') assert.notEqual(play?.phase,'pounce');
       if (pose.tongue?.extend > 0.94) touches++;
       if (pose.root.y > 13 && play?.phase === 'stunt' && Math.abs(actor.x-world.toy.x) < 1) mounts++;

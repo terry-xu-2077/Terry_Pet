@@ -112,6 +112,71 @@ test('Desktop frog sees a moving cat tail, sends a reaction and records only a f
   assert.equal(pet.petPoint().antic_target,undefined);
 });
 
+test('Desktop settings update the event multiplier without recreating a pet', t => {
+  const {pet,step,frame,storage} = desktop(t,'siamese',{saved:{x:280,y:230},anticRandom:() => 0.20});
+  const change = anticPercent => {
+    const roster = JSON.parse(storage.getItem(rosterKey));
+    storage.setItem(rosterKey,JSON.stringify({...roster,anticPercent}));
+    pet.onStorage({key:rosterKey});
+  };
+  for (const rate of [0,100,200]) {
+    change(rate);
+    frame.typing_active = true;
+    frame.typing_rate = 11;
+    for (let i=0;i<60*16;i++) step();
+    assert.equal(pet.anticsHistory.events.typingOverload?.count ?? 0,rate === 200 ? 1 : 0);
+    frame.typing_active = false;
+    frame.typing_rate = 0;
+    for (let i=0;i<60*5;i++) step();
+  }
+});
+
+for (const species of ['siamese','duckling','frog','goldenHamster']) {
+  test(species + ' overloads once during a continuous fast typing bout', t => {
+    const {pet, frame, step} = desktop(t,species,{saved:{x:290,y:220},anticRandom:() => 0});
+    frame.typing_active = true;
+    frame.typing_rate = 11;
+    for (let i=0;i<60*19;i++) step();
+    assert.ok(pet.typing);
+    assert.equal(pet.anticsHistory.events.typingOverload?.count,1);
+    frame.typing_active = false;
+    frame.typing_rate = 0;
+    for (let i=0;i<220;i++) step();
+    assert.equal(pet.typing,false);
+  });
+}
+
+for (const interrupt of [false,true]) {
+  test('Shared desktop event ' + (interrupt ? 'releases both pets on interruption' : 'is recorded by the leader once'), t => {
+    const {pet,frame,storage,step,actor,scale} = desktop(t,'frog',{saved:{x:390,y:360},anticRandom:() => 0});
+    storage.setItem(profileKey('other'),JSON.stringify({animalId:'duckling',username:'QA',petName:'小鸭'}));
+    storage.setItem(sessionStateKey('other'),JSON.stringify({x:390+119*scale,y:360}));
+    const duck = createPet({scanCircle:async () => null,paintCircle:() => false,status() {},releaseCapture() {}},1);
+    duck.init(frame);
+    duck.update(frame,dt,false);
+    step();
+    Object.assign(actor,{clip:'run',yaw:Math.PI/2,speed:135*scale});
+    let saw = false;
+    for (let i=0;i<154;i++) {
+      frame.peers = [{slot:1,...duck.petPoint()}];
+      if (interrupt && i === 50) frame.typing_active = true;
+      step();
+      const message = JSON.parse(JSON.stringify(pet.petPoint()));
+      duck.update({...frame,peers:[{slot:0,...message}]},dt,false);
+      if (message.group_event) {
+        assert.equal(message.group_event.id,'frogPerch');
+        assert.equal(duck.petPoint().performing,'frogPerch');
+        saw = true;
+      }
+    }
+    assert.ok(saw);
+    assert.equal(pet.petPoint().performing,null);
+    assert.equal(duck.petPoint().performing,null);
+    assert.equal(pet.anticsHistory.events.frogPerch?.count ?? 0,interrupt ? 0 : 1);
+    assert.deepEqual(duck.anticsHistory,pet.anticsHistory);
+  });
+}
+
 test('Typing takes priority and moving away dismisses an active request', t => {
   const {pet, actor, frame, step} = desktop(t, 'siamese', {hungry:true});
   Object.assign(actor, {x:200, y:130, yaw:0});

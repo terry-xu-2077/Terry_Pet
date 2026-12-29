@@ -35,7 +35,36 @@ struct DesktopState {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+struct EventRole {
+    pet_id: String,
+    species: String,
+    x: f64,
+    y: f64,
+    yaw: f64,
+    scale: f64,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct EventBall {
+    id: String,
+    x: f64,
+    y: f64,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct PetEvent {
+    id: String,
+    t: f64,
+    cast: Vec<EventRole>,
+    ball: Option<EventBall>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 struct PetPoint {
+    group_event: Option<PetEvent>,
+    performing: Option<String>,
+    windup: Option<String>,
+    goal_ball: Option<String>,
     pet_id: Option<String>,
     species: Option<String>,
     speed: Option<f64>,

@@ -1,5 +1,16 @@
 // IDs are save data. Display names can change without losing progress.
 export const antics = {
+  typingOverload:{name:'打字过载', chance:0.12, minutes:8, duration:2.45},
+  rebound:       {name:'自食其果', chance:0.05, minutes:3, duration:1.28},
+  yarnSnag:      {name:'毛线缠身', chance:0.03, minutes:8, duration:2.14},
+  airBump:       {name:'空中相撞', chance:0.03, minutes:8, duration:1.52},
+  frogPerch:     {name:'青蛙落在鸭子头顶', chance:0.01, minutes:15, duration:2.10},
+  tongueKnot:    {name:'双蛙舌头打结', chance:0.03, minutes:8, duration:1.76},
+  duckDomino:    {name:'鸭群连环追尾', chance:0.05, minutes:3, duration:1.94},
+  bowling:       {name:'仓鼠保龄球', chance:0.01, minutes:15, duration:1.62},
+  duckRide:      {name:'猫咪搭鸭子便车', chance:0.01, minutes:15, duration:2.25},
+  catRide:       {name:'仓鼠骑猫', chance:0.01, minutes:15, duration:2.48},
+  frogBoost:     {name:'青蛙借力跳', chance:0.03, minutes:8, duration:1.68},
   catBalance:    {name:'猫咪踩球杂耍', species:'猫', chance:0.03, minutes:8, duration:1.96},
   duckBalance:   {name:'鸭子踩球拍翅', species:'鸭', chance:0.03, minutes:8, duration:1.96},
   hamsterWheel:  {name:'仓鼠把球当跑轮', species:'仓鼠', chance:0.03, minutes:8, duration:1.78},

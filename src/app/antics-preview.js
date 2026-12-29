@@ -1,3 +1,4 @@
+import {ensemblePreview,drawEnsemble} from './ensemble-preview.js';
 import {animals} from '../animals/catalog.js';
 import {antics, createJournal} from '../behavior/antics/journal.js';
 import {createHunt, startled, tailTip} from '../behavior/antics/hunt.js';
@@ -18,6 +19,8 @@ export function createPreview(id) {
   const toy = createBall();
   const world = {width:460,height:196,topY:40,bottomY:175,dragId:null,scale:1,simTime:0,toy};
   const journal = createJournal({random:() => 0,now:() => Math.round(world.simTime*1000)});
+  const group = ensemblePreview(id,world,journal);
+  if (group) return group;
   const hunt = createHunt('self',journal);
   const play = createBallPlay(() => 0.5,journal);
   const layer = createYarnPoseLayer();
@@ -95,7 +98,8 @@ export function installAnticsPreview() {
         ctx.setTransform(2,0,0,2,0,0);
         ctx.clearRect(0,0,460,196);
         const {animal,pose,actor,companion,other,peer} = scene;
-        if (peer) {
+        if (scene.actors) drawEnsemble(ctx,scene);
+        else if (peer) {
           companion.draw(ctx,peer.x,peer.y,1,other);
           animal.draw(ctx,actor.x,actor.y,1,pose);
         } else drawPlayground(ctx,scene);

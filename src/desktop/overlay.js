@@ -2,6 +2,7 @@ import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
 import {createPetMenu, createBoxMenu} from './menu.js';
 import {buildControlPoints, bounceBallInPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
+import {propPosition} from '../behavior/antics/choreography.js';
 import {ballTypeKey, playZoneKey, randomDesktopBall, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
 import {desktopYarnBounds, desktopYarnOpenEdges} from './yarn-play.js';
@@ -612,7 +613,7 @@ function frameFor(pet) {
     id: b.id, x: b.toy.x, y: b.toy.y, vx: b.toy.vx, vy: b.toy.vy,
     ballType: b.spec.ballType, colorIdx: b.spec.colorIdx,
     held: extraBallPointer?.ballId === b.id,
-    hidden: [...pets.values()].some(other => other !== pet && other.stuntBallId === b.id),
+    hidden: (!pet.primary && pets.get(0)?.groupEvent?.ball?.id === String(b.id)) || [...pets.values()].some(other => other !== pet && other.stuntBallId === b.id),
     freshCue: nowMs < (b.cueUntil ?? 0), cueId: b.cueId
   }));
   return {...frame, peers, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
@@ -952,7 +953,7 @@ function renderSprite(key, {x, y, w, h}, layer, draw, {revision, now, interval =
 
 function render(now) {
   if (!frame.visible) return;
-  const ordered = [...pets.values()].sort((a, b) => a.actor.y - b.actor.y);
+  const ordered = [...pets.values()].sort((a, b) => a.renderDepth - b.renderDepth);
   let layer = 1;
   const hide = key => {
     const sprite = sprites.get(key);
@@ -1052,6 +1053,7 @@ async function tick(now) {
         }
         target.toy.vx = vx;
         target.toy.vy = vy;
+        pets.get(0)?.noteStrike(target.id,pet.petId,target.toy);
         target.cueId = `extra-${extraCueSeq++}`;
         target.cueUntil = now + 1800;
         if (target.spec.ballType === 'bouncy') {
@@ -1072,6 +1074,14 @@ async function tick(now) {
   }
   for (const ball of extraBalls) {
     if (extraBallPointer?.ballId === ball.id) continue;
+    const scene = pets.get(0)?.groupEvent;
+    if (scene?.ball?.id === String(ball.id)) {
+      const prop = propPosition(scene);
+      if (prop) {
+        Object.assign(ball.toy,prop,{vx:0,vy:0});
+        continue;
+      }
+    }
     const display = displayAt(ball.toy.x, ball.toy.y);
     const bounds = desktopYarnBounds(display);
     const openEdges = desktopYarnOpenEdges(display, frame.displays, ball.toy.x, ball.toy.y);

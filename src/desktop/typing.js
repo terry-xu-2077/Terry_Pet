@@ -142,13 +142,13 @@ function tailChain(animal, time, baseAngle, baseAccel) {
   return state;
 }
 
-export function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species, opacity = 1) {
+export function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species, opacity = 1, slide = 0) {
   ctx.save();
   ctx.globalAlpha *= opacity;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
   const cat = species === '猫';
-  const depth = cat ? keyboardDepth : 34;
+  const depth = (cat ? keyboardDepth : 34) + slide;
   const {side, nose, up} = turnAxes(CAM_AXES, yaw, 0, 0);
   const screen = (u, v, height) => [side.x * u + nose.x * (v + depth) + up.x * height,
     side.y * u + nose.y * (v + depth) + up.y * height];

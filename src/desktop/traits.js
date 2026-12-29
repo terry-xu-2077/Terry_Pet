@@ -14,7 +14,7 @@ const fields = {
   curiosity: ['好奇', '更愿意探索周围，也更主动接近同伴'],
   clingy: ['粘人', '更常待在你身边，工作时陪你打字'],
   agility: ['敏捷', '影响迎击来球的反应与击球准确性'],
-  endurance: ['耐力', '影响能连续奔跑多久']
+  endurance: ['耐力', '影响持续奔跑和跟上高速打字的时间']
 };
 
 function toPoints(value, fallback = 0.5) {
