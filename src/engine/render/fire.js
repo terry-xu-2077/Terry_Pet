@@ -33,7 +33,7 @@ function flame(c,x,y,k,t) {
 }
 
 function jet(c,rig,fx) {
-  const mouth=add3(rig.head,xfAxesXYZ(rig.faceAxes,0,-13,26));
+  const mouth=rig.mouthOrigin ?? add3(rig.head,xfAxesXYZ(rig.faceAxes,0,-13,26));
   const yaw=rig.pose.root.yaw, dx=sin(yaw), dy=cos(yaw);
   const t=fx.jetTime;
   c.save();
@@ -62,7 +62,7 @@ function singed(c,rig,fx) {
   c.globalAlpha*=fx.soot;
   // Prefer the actual pupils, including eyes on the rim of a crab's shell.
   c.save();
-  c.globalAlpha*=smoothstep(0.13,0.31,t);
+  c.globalAlpha*=smoothstep(0.13,0.31,t)*smoothstep(0,0.5,a.head.nose.z);
   for (const d of [-1,1]) {
     const lift=fx.eyeLift ?? 0;
     const eye=rig.sootEyes?.[d] ?? j[d>0?'leftEye':'rightEye'] ?? j[d>0?'eyeL':'eyeR'] ??

@@ -110,9 +110,11 @@ export function drawCrab(s,rig) {
     if(e.dizzy>.25) {
       for(const a of [-.76,.76]) oval(s,INK,socket.offset(0,0,0,0,0,a),0,0,0,4,.95,1);
     } else if(k>.2) {
-      oval(s,WHITE,socket,0,0,0,5.75,5.85*k,5.6);
-      const gaze=socket.offset(0,0,0,.24*e.lookX,-.47-.19*e.lookY);
-      addPupil(s,rig,d,gaze.at(0,0,3.35),gaze.axes,4.15,4.35*k,3.4);
+      // The stalk-colored socket occludes the front eye surface from behind.
+      oval(s,INK,socket,0,0,0,5.85,5.95*k,5.6);
+      oval(s,WHITE,socket,0,0,2.2,5.05,4.55*k,3.65);
+      const gaze=socket.offset(0,0,0,.19*e.lookX,-.15-.12*e.lookY);
+      addPupil(s,rig,d,gaze.at(0,0,4.15),gaze.axes,3.7,3.65*k,2.2);
     } else {
       oval(s,INK,socket,0,0,0,4,.98,1.5);
     }

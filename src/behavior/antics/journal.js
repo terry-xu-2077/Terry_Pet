@@ -1,9 +1,12 @@
 import {furnitureAntics} from './furniture.js';
 
+export const hamsterHoldRange = [30,120];
+const defaultChanceMultiplier = 10;
+
 // IDs are save data. Display names can change without losing progress.
 export const antics = {
   ...furnitureAntics,
-  cheekPouch:    {name:'嘴里藏了谁', chance:0.12, minutes:4, duration:12.9},
+  cheekPouch:    {name:'嘴里藏了谁', chance:0.12, minutes:4, duration:hamsterHoldRange[1]+2.9},
   fireYawn:      {name:'哈欠喷火了', chance:0.22, minutes:3, duration:6.3},
   typingOverload:{name:'打字过载', chance:0.12, minutes:8, duration:2.45},
   rebound:       {name:'自食其果', chance:0.05, minutes:3, duration:1.28},
@@ -65,37 +68,51 @@ export function createJournal({storage, now = Date.now, random = Math.random, pe
     try { storage?.setItem(journalKey, JSON.stringify(data)); }
     catch { storage = null; }
   }
-  function begin(id, pets, {invited=false}={}) {
+  function begin(id, pets, {invited=false,duration}={}) {
     const spec = antics[id];
     if (!Object.hasOwn(antics,id) || !pets.length || !pets.every(p => p?.pet_id && p.species)) return null;
     const participants = pets.map(p => ({id:p.pet_id, species:p.species}));
     const group = JSON.stringify(participants.map(p => p.id));
+    function record(data) {
+      const at = now(), old = data.events[id];
+      const groups = {...old?.groups};
+      groups[group] = {...stat(groups[group], at), participants};
+      data.events[id] = {...stat(old, at), groups};
+      data.recent = [...data.recent.slice(-63), {id, at, participants}];
+    }
+    if (invited && Object.hasOwn(furnitureAntics,id)) {
+      // Manual visits run independently of random-event reservations.
+      let pending = true;
+      return {
+        complete() {
+          if (!pending) return false;
+          pending = false;
+          const data = read();
+          record(data);
+          save(data);
+          return true;
+        },
+        cancel() { pending = false; return false; }
+      };
+    }
     const data = read(), start = now();
     if (data.lease?.until > start && data.lease.until <= start + maxLease) return null;
     const recent = data.recent.at(-1);
     const event = data.events[id];
     const previous = event?.groups?.[group];
     const cooled = (at, ms) => !Number.isFinite(at) || start < at || start - at >= ms;
-    // Explicit furniture invitations are commands. They still reserve a single visit.
-    const requested = invited && Object.hasOwn(furnitureAntics,id);
-    if (!requested && (!cooled(recent?.at, 60000) || !cooled(pets.length > 1 ? previous?.lastAt : event?.lastAt, spec.minutes * 60000))) return null;
+    if (!cooled(recent?.at, 60000) || !cooled(pets.length > 1 ? previous?.lastAt : event?.lastAt, spec.minutes * 60000)) return null;
     const learned = previous && pets.length > 1 ? 0.25 : 1;
-    const chance = Math.min(1, spec.chance * learned * percent() / 100);
-    if (!requested && (!(chance > 0) || random() >= chance)) return null;
+    const chance = Math.min(1, spec.chance * learned * defaultChanceMultiplier * percent() / 100);
+    if (!(chance > 0) || random() >= chance) return null;
     const token = globalThis.crypto?.randomUUID?.() ?? String(start) + '-' + Math.random();
-    data.lease = {token, until:start + Math.max(6000, spec.duration*1000 + 3000)};
+    data.lease = {token, until:start + Math.max(6000, Math.min(duration ?? spec.duration,spec.duration)*1000 + 3000)};
     save(data);
     function settle(completed) {
       const current = read();
       if (current.lease?.token !== token) return false;
       delete current.lease;
-      if (completed) {
-        const at = now(), old = current.events[id];
-        const groups = {...old?.groups};
-        groups[group] = {...stat(groups[group], at), participants};
-        current.events[id] = {...stat(old, at), groups};
-        current.recent = [...current.recent.slice(-63), {id, at, participants}];
-      }
+      if (completed) record(current);
       save(current);
       return completed;
     }

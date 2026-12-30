@@ -17,7 +17,7 @@ import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
 import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopBall} from './toy-render.js';
 import {inPetGrabArea, petGrabArea, userFacingYaw} from '../playground/pet-grab.js';
-import {sceneDuration} from '../behavior/antics/surprises.js';
+import {sceneDuration,swallowAt} from '../behavior/antics/surprises.js';
 import {createEnsemble} from '../behavior/antics/ensemble.js';
 import {roleMotion, rolePose, propPosition, drawEventFx} from '../behavior/antics/choreography.js';
 import {createTypingLoad, tiredTyping} from '../behavior/antics/overload.js';
@@ -114,7 +114,7 @@ export function createPet(host, slot) {
   try { storage = globalThis.localStorage; } catch { /* session only */ }
   const journal = createJournal({storage, random:host.anticRandom, percent:() => roster.anticPercent});
   const ensemble = primary ? createEnsemble(journal) : null;
-  let performanceRole, groupEvent, menuOpen = false, requestSpit = false;
+  let performanceRole, performanceEvent, groupEvent, bedEvent, menuOpen = false, requestSpit = false;
   const typingLoad = createTypingLoad(journal);
   const yarnPlay = createDesktopYarnPlay(Math.random, journal);
   let hunt, anticsBlocked = false;
@@ -159,7 +159,7 @@ export function createPet(host, slot) {
   let companionsAI;
   function resetSocial(id) {
     ensemble?.cancel();
-    groupEvent = performanceRole = null;
+    groupEvent = bedEvent = performanceEvent = performanceRole = null;
     requestSpit = false;
     typingLoad.reset();
     hunt?.cancel();
@@ -615,8 +615,10 @@ export function createPet(host, slot) {
   function fitsEvent(scene) {
     const duration = sceneDuration(scene);
     const steps=scene.id==='bicycle'?64:12;
+    const hold=scene.id==='cheekPouch'?scene.spit_at-swallowAt:0;
     for (let step=0; step<=steps; step++) {
-      const sample = {...scene,t:duration*step/steps};
+      const t=(duration-hold)*step/steps;
+      const sample = {...scene,t:t>=swallowAt?t+hold:t};
       const prop = propPosition(sample);
       if (prop) {
         const area = nearestDisplay(prop.x,prop.y);
@@ -638,7 +640,7 @@ export function createPet(host, slot) {
   }
 
   function advanceEvent(dt,blocked,carrying) {
-    const previous = performanceRole;
+    const previous = performanceEvent;
     if (primary) {
       const self = petPoint(false);
       self.antics_blocked ||= blocked;
@@ -647,6 +649,12 @@ export function createPet(host, slot) {
         held:world.dragId !== null});
       groupEvent = ensemble.advance(dt,{pets:[self,...frame.peers],balls,furnishings:frame.furnishings,rideArea,requireAck:true,fits:fitsEvent,
         blocked:frame.typing_active || Boolean(frame.treat) || carrying});
+      bedEvent = ensemble.bedVisit;
+      if (groupEvent?.invited && playJob &&
+          (playJob.slot===slot ? profileId : frame.peers.find(p=>p.slot===playJob.slot)?.pet_id)===groupEvent.cast[0].pet_id) {
+        yarnPlay.finish(0.3);
+        playJob = null;
+      }
       if (groupEvent?.ball?.id === 'primary') {
         const prop = propPosition(groupEvent);
         if (prop) Object.assign(toy,prop,{vx:0,vy:0});
@@ -655,10 +663,18 @@ export function createPet(host, slot) {
           playJob = null;
         }
       }
-    } else groupEvent = frame.peers.find(p => p.slot === 0)?.group_event;
-    const index = groupEvent?.cast.findIndex(p => p.pet_id === profileId && p.species === animal.species) ?? -1;
-    if (blocked || index < 0 || (!previous && groupEvent.t > 0.3)) {
-      performanceRole = null;
+    } else {
+      const leader=frame.peers.find(p => p.slot === 0);
+      groupEvent=leader?.group_event;
+      bedEvent=leader?.bed_event;
+    }
+    const match=p=>p.pet_id===profileId && p.species===animal.species;
+    const event=groupEvent?.cast.some(match)?groupEvent:bedEvent;
+    const index=event?.cast.findIndex(match)??-1;
+    const starting=previous?.id!==event?.id;
+    const interrupted=event?.invited ? grabId!==null || actor.lift>0 || encounter.hidden : blocked;
+    if (interrupted || index < 0 || (starting && event.t > 0.3)) {
+      performanceRole = performanceEvent = null;
       requestSpit = false;
       if (previous) {
         behavior.resetFeet();
@@ -669,11 +685,20 @@ export function createPet(host, slot) {
       }
       return false;
     }
-    if (!previous) {
+    if (starting) {
       stopExtra();
       hunt.cancel();
       typingLoad.reset();
       actions.reset();
+      if (event.invited) {
+        napping=false;
+        nap.reset();
+        typing=false;
+        typingPose.reset();
+        feedingUntil=0;
+        eatingTreat=false;
+        screenToy.clear();
+      }
       behavior.selectMode('follow');
       behavior.resetFeet();
       // Discard the pre-contact blend so it cannot replay on landing.
@@ -689,16 +714,17 @@ export function createPet(host, slot) {
     }
     socialAvailable = playAvailable = wantsYarn = keepsYarn = runningFast = false;
     anticsBlocked = false;
-    const r = roleMotion(groupEvent,index);
+    const r = roleMotion(event,index);
+    performanceEvent = event;
     performanceRole = r;
     if (!r.holding) requestSpit = false;
     Object.assign(actor,world.bounds(r.x,r.y),{yaw:r.yaw,speed:0,turnRate:0});
-    pose = rolePose(animal,r,groupEvent.t);
+    pose = rolePose(animal,r,event.t);
     if (r.visitTime>=0 && r.visitTime<3.1) {
       if (r.visit==='kibble') care.eatFromBowl(dt/3.1);
       if (r.visit==='fountain' || r.visit==='bubbleTub') care.pet(dt);
     }
-    care.advance(dt,{resting:Boolean(r.resting && r.visitTime>=0 && r.visitTime<3.1),playing:!r.resting,active:true});
+    care.advance(dt,{resting:Boolean(r.resting && r.visitTime>=0 && r.weight>0),playing:!r.resting,active:true});
     return true;
   }
 
@@ -1530,7 +1556,8 @@ export function createPet(host, slot) {
       fleeing_from:encounter.catMouse && !encounter.cautious && encounter.intent === 'retreat' ? encounter.id : null,
       antics_blocked:encounter.catMouse || anticsBlocked || menuOpen || screenToyBusy || actions.playing || Boolean(feedingUntil) || typing,
       request_spit:requestSpit,
-      group_event:primary ? groupEvent : null, performing:performanceRole ? groupEvent?.id : null,
+      furniture_blocked:menuOpen,
+      group_event:primary ? groupEvent : null, bed_event:primary ? bedEvent : null, performing:performanceEvent?.id ?? null,
       goal_ball:extraAction ? String(extraAction.ballId) : wantsYarn || playJob?.slot === slot ? 'primary' :
         lockedBallId != null && ['chase','intercept'].includes(brain.state.intent) ? String(lockedBallId) : null,
       windup:encounter.phase === 'stalk' ? 'stalk' : extraAction?.phase ?? (playJob?.slot === slot ? playJob.phase : null),
@@ -1614,7 +1641,7 @@ export function createPet(host, slot) {
       if (musicPose.weight > 0.02) {
         drawDesktopMusicNotes(ctx, x, y, ds, world.simTime + slot * 0.22, musicPose.weight);
       }
-      if (performanceRole) drawEventFx(ctx,groupEvent,performanceRole,x,y,ds);
+      if (performanceRole) drawEventFx(ctx,performanceEvent,performanceRole,x,y,ds);
       if (actor.clip === 'beg') {
         const display = nearestDisplay(actor.x, actor.y);
         drawFoodBubble(ctx, x, y, ds, actor, animal, (actor.y - display.top) / dpr,
@@ -1814,6 +1841,7 @@ export function createPet(host, slot) {
     noteStrike(id,petId,ball) { ensemble?.struck(id,petId,ball); },
     get petId() { return profileId; },
     get groupEvent() { return groupEvent; },
+    get bedEvent() { return bedEvent; },
     get renderDepth() { return actor.y + (performanceRole?.depth ?? 0)*100*world.scale; },
     get stuntBallId() { return extraAction?.ticket ? extraAction.ballId : null; },
     get lockedBallId() { return lockedBallId; },

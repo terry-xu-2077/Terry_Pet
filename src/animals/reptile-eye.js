@@ -11,7 +11,7 @@ const profiles = {
 };
 const species = {
   frog:'round', naiwaFrog:'round', orangeFrog:'horizontal',
-  gecko:'vertical', dino:'horizontal', turtle:'round', cornSnake:'round', chameleon:'round'
+  gecko:'vertical', turtle:'round', cornSnake:'round', chameleon:'round'
 };
 
 export function socketEye(s,rig,id,side,eye,open,ring,part=PUPIL,dx=0,dy=0) {

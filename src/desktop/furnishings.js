@@ -21,9 +21,10 @@ export function furnitureArea(item) {
   const {rx,ry,cy}=furniture[item.id],s=item.scale;
   return {x:item.x,y:item.y+cy*s,rx:rx*s,ry:ry*s};
 }
-export function createFurnishings({displayAt,boxPosition,insideZone,status,storage}) {
+export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
   const items=readFurniture(storage);
   let drag=null;
+  const show=(item,text,remaining=2.2)=>{item.hint={text,remaining};};
   function save() {
     const data=Object.fromEntries(items.map(({id,x,y})=>[id,{x,y}]));
     try {storage.setItem(furnitureKey,JSON.stringify(data));} catch {}
@@ -50,7 +51,7 @@ export function createFurnishings({displayAt,boxPosition,insideZone,status,stora
         if (gap>=110*s) break;
       }
       items.push(best);
-      status(id==='bicycle'?'点击单车邀请猫、犬、兔子、小羊或浣熊骑行':'已摆放'+furniture[id].label+' · 点击邀请宠物，拖动换位置');
+      show(best,id==='bicycle'?'点击召唤会骑车的宠物':'点击召唤宠物，拖动换位置');
     }
     save();
   }
@@ -71,6 +72,7 @@ export function createFurnishings({displayAt,boxPosition,insideZone,status,stora
     if (item.moving || Math.hypot(x-drag.x,y-drag.y)>4*item.scale) {
       item.moving=true;
       item.requested=0;
+      item.hint=null;
       position(item,x+drag.dx,y+drag.dy);
     }
     return true;
@@ -83,30 +85,58 @@ export function createFurnishings({displayAt,boxPosition,insideZone,status,stora
       item.moving=false;
       save();
     } else if (release) {
-      for (const other of items) other.requested=0;
-      item.requested=12;
-      status('正在邀请空闲宠物使用'+furniture[item.id].label);
+      for (const other of items) if (other.requested) {
+        other.requested=0;
+        other.hint=null;
+      }
+      item.requested=5;
+      show(item,'正在召唤最近的宠物',5);
     }
     return true;
   }
-  function update(dt,scene) {
+  function update(dt,scene,bedVisit) {
     for(const item of items) {
-      const elapsed=scene?.station?.id===item.id?scene.t-scene.station.arrive:-1;
-      item.inUse=item.id==='bicycle' && elapsed>=0 && elapsed<stationTime(scene.station);
+      const visit=scene?.station?.id===item.id?scene:bedVisit?.station?.id===item.id?bedVisit:null;
+      const elapsed=visit?visit.t-visit.station.arrive:-1;
+      item.inUse=(item.id==='bicycle' || item.id==='cushion') && elapsed>=0 && elapsed<stationTime(visit?.station);
       if (!item.moving) position(item,item.x,item.y);
-      if (scene?.station?.id===item.id) item.requested=0;
+      if (item.hint && (item.hint.remaining-=dt)<=0) item.hint=null;
+      if (visit && item.requested) {
+        item.requested=0;
+        show(item,item.id==='cushion'?'宠物来睡觉了':'宠物正在赶来');
+      }
       if (item.requested && (item.requested=Math.max(0,item.requested-dt))===0)
-        status('暂时没有空闲宠物或空间不足，试试把物品拖近些');
+        show(item,item.id==='bicycle'?'附近没有能骑车的宠物或路线不足':'宠物暂时无法到达这里');
     }
   }
-  function render(front,scene,origin,dpr,paint,hide,layer) {
+  function render(front,scene,origin,dpr,paint,hide,layer,bedVisit) {
     for (const id of furnitureIds) {
       const item=items.find(f=>f.id===id), key='furnishing-'+id+(front?'-front':'');
-      if (!item) {hide(key); continue;}
+      const hintKey='furnishing-hint-'+id;
+      if (!item) {hide(key); if(front) hide(hintKey); continue;}
       const x=(item.x-origin.x)/dpr,y=(item.y-origin.y)/dpr,k=item.scale/dpr;
-      const t=scene?.station?.id===id?scene.t-scene.station.arrive:null;
+      const visit=scene?.station?.id===id?scene:bedVisit?.station?.id===id?bedVisit:null;
+      const t=visit?visit.t-visit.station.arrive:null;
       paint(key,{x:x-62*k,y:y-104*k,w:124*k,h:132*k},layer++,
-        ctx=>drawFurniture(ctx,id,x,y,k,t??NaN,front,stationTime(scene?.station)),{revision:[x,y,k,t].join(',')});
+        ctx=>drawFurniture(ctx,id,x,y,k,t??NaN,front,stationTime(visit?.station)),{revision:[x,y,k,t].join(',')});
+      if (!front) continue;
+      if (!item.hint) {hide(hintKey); continue;}
+      const {text}=item.hint;
+      const w=(text.length*13+20)*k,h=25*k;
+      const display=displayAt(item.x,item.y);
+      const cx=clamp(x,(display.workLeft-origin.x)/dpr+w/2,(display.workRight-origin.x)/dpr-w/2);
+      const top=y+12*k;
+      paint(hintKey,{x:cx-w/2,y:top,w,h},layer++,ctx=>{
+        ctx.beginPath();
+        ctx.roundRect(cx-w/2,top,w,h,7*k);
+        ctx.fillStyle='#26342fee';
+        ctx.fill();
+        ctx.fillStyle='#fff';
+        ctx.font=`500 ${12*k}px system-ui, sans-serif`;
+        ctx.textAlign='center';
+        ctx.textBaseline='middle';
+        ctx.fillText(text,cx,top+h/2);
+      },{revision:[cx,top,k,text].join(',')});
     }
     return layer;
   }

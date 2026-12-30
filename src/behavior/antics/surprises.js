@@ -35,15 +35,25 @@ export function surpriseMotion(scene,i,r) {
       r.reach=(fireRange-35)*progress(0.74,1.18,t);
       r.depth=r.jet>0 ? 2 : 0;
     } else {
-      const {hit,heat}=fireExposure(a,r);
+      const {hit,heat}=fireExposure(a,scene.cast[i]);
       const age=t-hit;
       const startled=pulse(0,0.09,0.14,0.45,age);
+      const side=(r.x-a.x)*cos(a.yaw)-(r.y-a.y)*sin(a.yaw);
+      const yaw=a.yaw+0.42*Math.sign(side || (i%2 ? 1 : -1));
+      const escape=ease(0.2,1.33,age)*mix(88,124,heat)*(scene.escape_scale ?? 1);
       r.soot=age<0 ? 0 : 1-ease(2,5,age);
       r.heat=heat;
       r.since=age;
       r.lift=9*startled;
+      r.shock=startled;
       r.wobble=sin(age*19)*startled;
-      r.yaw+=wrapAngle(-r.yaw)*ease(0,0.33,age);
+      r.sweat=pulse(0.06,0.21,1.13,1.52,age);
+      r.flap=r.sweat*startled;
+      r.yaw+=wrapAngle(yaw-r.yaw)*ease(0.04,0.24,age);
+      r.x+=sin(yaw)*escape*r.scale;
+      r.y+=cos(yaw)*escape*r.scale;
+      const running=pulse(0.16,0.31,1.17,1.41,age);
+      if (running>0) Object.assign(r,{clip:'run',weight:running,escapeDistance:escape});
     }
     return;
   }

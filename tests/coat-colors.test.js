@@ -250,7 +250,8 @@ test('Reptiles have species-specific pupils inside a separate ring, including in
         const planeLength=k=>Math.hypot(...rig.pupilPlanes.slice(i+k,i+k+3));
         const widthOverHeight=planeLength(4)/planeLength(0);
         if (id==='gecko') assert.ok(widthOverHeight<0.5);
-        else if(id==='orangeFrog'||id==='dino') assert.ok(widthOverHeight>2);
+        else if(id==='orangeFrog') assert.ok(widthOverHeight>2);
+        else if(id==='dino') assert.ok(widthOverHeight>0.6 && widthOverHeight<0.88);
         else assert.ok(Math.abs(widthOverHeight-1)<0.1);
       }
     }
@@ -590,10 +591,11 @@ test('Top hat, cowboy hat, sunglasses, and continuous crown base fit within prim
         rec.count = 0;
         rec.meshes = [];
         skin.build(rec, rig);
+        const animalMeshes = rec.meshes.length;
         layer(rec, rig, skin.material);
         assert.ok(rec.count <= MAX_PRIMS, `${pet.id}/${outfitSpec.head}: ${rec.count}`);
         assert.ok(rec.prims.subarray(0, rec.count * 12).every(Number.isFinite));
-        assert.equal(rec.meshes.length, outfitSpec.head === 'cowboyHat' ? 1 : 0);
+        assert.equal(rec.meshes.length - animalMeshes, outfitSpec.head === 'cowboyHat' ? 1 : 0);
         for (const {positions, indices} of rec.meshes) {
           assert.ok(positions.every(Number.isFinite));
           assert.ok(indices.length > 0 && indices.every(i => i * 3 + 2 < positions.length));

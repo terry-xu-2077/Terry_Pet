@@ -29,6 +29,11 @@ try {
     const pixels=ctx.getImageData(360,105,200,180).data;
     return pixels.some((v,i)=>i%4===0 && v>245 && pixels[i+1]>145 && pixels[i+1]<185 && pixels[i+2]<55);
   });
+  await page.waitForFunction(()=>{
+    const ctx=document.querySelector('#surprises canvas').getContext('2d');
+    const pixels=ctx.getImageData(480,60,440,300).data;
+    return pixels.some((v,i)=>i%4===0 && v===103 && pixels[i+1]===215 && pixels[i+2]===255 && pixels[i+3]>100);
+  });
   await page.selectOption('#surpriseChoice','bicycle');
   await page.waitForFunction(()=>{
     const ctx=document.querySelector('#surprises canvas').getContext('2d');

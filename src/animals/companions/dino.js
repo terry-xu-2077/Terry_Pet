@@ -3,6 +3,7 @@ import {V3,add3,sub3,invAxes,lerp3,len3,nrm3,cross3,turnAxes,clamp,smoothstep} f
 import {Pose} from '../cat/pose.js';
 
 const {sin,cos,max,abs}=Math;
+export const DINO_TAIL_SEGMENTS=6;
 
 const bones=[
   {id:'pelvis',parent:'root',point:r=>r.hips},
@@ -25,12 +26,12 @@ for(const side of ['L','R']) {
     {id:leg+'Floor',parent:leg+'Paw',point:r=>r.legs[leg].floor,contact:leg,markerOnly:true}
   );
 }
-for(let i=0;i<=22;i++) {
-  bones.push({id:'coil'+i,parent:i?'coil'+(i-1):'pelvis',point:r=>{
-    const t=i/22,phase=r.pose.tail.phase;
+for(let i=0;i<=DINO_TAIL_SEGMENTS;i++) {
+  bones.push({id:'tail'+i,parent:i?'tail'+(i-1):'pelvis',point:r=>{
+    const t=i/DINO_TAIL_SEGMENTS,phase=r.pose.tail.phase;
     const stride=r.pose.fx.stride;
     const swing=r.pose.tail.side+stride*0.52*sin(-phase-2.6*t);
-    return frame(r.hips,r.bodyAxes).at(26*t*sin(swing),-10*t+7*t**4+stride*t*(17+6*sin(-phase-3*t)),-6-48*t+8*t*swing*swing);
+    return frame(r.hips,r.bodyAxes).at(26*t*sin(swing),-10*t+18*t**4+stride*t*(17+6*sin(-phase-3*t)),-6-46*t+4*t**4+8*t*swing*swing);
   }});
 }
 
@@ -62,9 +63,9 @@ function constrain(source,{place0,bodyAxes}) {
   for(const d of [1,-1]) {
     const side=d>0?'L':'R',i=d>0?0:1,input=p['legF'+side];
     const shoulder=torso.at(d*12,-4.5*lap,5+3*lap);
-    const hand=lerp3(torso.at(d*19,-7+.36*input.y,15+.65*(input.z-15.5)),
+    const hand=lerp3(torso.at(d*15.8,-9+.36*input.y,13+.65*(input.z-15.5)),
       place0(V3(input.x,12-5.6*clamp(input.y),input.z-1.5)),lap);
-    const elbow=frame(lerp3(shoulder,hand,.5),bodyAxes).at(d*3,-1.8,-1.5);
+    const elbow=frame(lerp3(shoulder,hand,.5),bodyAxes).at(d*2.1,-1.8,-1.5);
     rig.arms[side]={shoulder,elbow,hand};
     // Shared material and impact channels use slots 0/1 for the forelimbs.
     rig.mounts[i]=shoulder; rig.knees[i]=elbow; rig.paws[i]=rig.pawCenters[i]=hand;

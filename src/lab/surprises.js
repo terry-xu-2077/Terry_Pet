@@ -18,11 +18,16 @@ export function installSurprises(lab) {
     el('rideOptions').hidden=!ride;
     el('rideClock').textContent='';
     el('surprisePair').hidden=!pouch;
+    const dog=pouch && host.value==='犬';
+    if (dog) guest.value='仓鼠';
+    for (const option of guest.options) option.disabled=dog && option.value!=='仓鼠';
+    const name=host.selectedOptions[0].textContent;
     dialog.querySelector('p').textContent=pouch ?
-      '鼓腮时点击'+host.value+'就能救出同伴。这次试演会在 5 秒后自动吐出。' :
-      choice.value==='bicycle' ? '单击桌面单车可邀请宠物骑行 30–60 秒。每次出发会轮换路线，最后骑回原处。' :
-      choice.value==='fireYawn' ? '看看离火焰远近不同的两只小家伙。烟灰会在 5 秒内消退。' :
-      '在桌面纸箱里取出'+furniture[choice.value].label+'，拖动摆放，点击邀请宠物使用。';
+      '鼓腮时点击'+name+'即可让它吐出同伴。桌面上的仓鼠会在 30 秒到 2 分钟后自动出来。' :
+      ride ? '单击桌面单车可召唤最近会骑车的宠物，骑行 30–60 秒后回到原处。' :
+      choice.value==='cushion' ? '单击桌面猫窝可召唤最近的宠物来睡 10–30 分钟。此处演示入睡过程。' :
+      choice.value==='fireYawn' ? '被烧黑的小家伙会冒着汗跑开，烟灰在 5 秒内消退。' :
+      '在桌面纸箱里取出'+furniture[choice.value].label+'，拖动摆放，点击召唤最近的宠物。';
     const world={width:460,height:196,scale:1,simTime:0};
     if(ride) world.rideArea=()=>({kind:el('rideKind').value,bounds:{left:36,right:424,top:65,bottom:181}});
     const preview=ensemblePreview(choice.value,world,createJournal({random:()=>0}),[host.value,guest.value]);

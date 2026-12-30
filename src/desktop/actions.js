@@ -11,7 +11,7 @@ export const desktopActionSequences = {
   猫: [
     ['loading'], ['wash'], ['knead'], ['lieDown', 'sleep', 'wake'], ['stretch']
   ],
-  青蛙: [['tilt'], ['croak'], ['jump'], ['roll'], ['sit'], ['sleep']],
+  青蛙: [['tilt'], ['croak'], ['jump'], ['sit'], ['sleep']],
   仓鼠: [['stuff'], ['wash'], ['squeak'], ['sit'], ['sleep']],
   鸭: [
     ['flap'], ['march'], ['dance'], ['wag'], ['sit'], ['sleep']

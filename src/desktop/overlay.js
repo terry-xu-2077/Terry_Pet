@@ -553,7 +553,6 @@ function stowAllDesktopBalls() {
 
 const furnishings=createFurnishings({
   displayAt,boxPosition:propBoxPos,storage:localStorage,
-  status:message=>host.status(message,0),
   insideZone:(x,y,k)=>playZoneEnabled && playZone ? clampToPlayZone(x,y,playZone,32*k) : {x,y}
 });
 const boxMenu = createBoxMenu({
@@ -1048,8 +1047,8 @@ function render(now) {
       ctx => drawDesktopYarn(ctx, x, y, k, yarnState.spin, held, ballSpec),
       {revision: `${x},${y},${k},${yarnState.spin},${held},${ballSpec.ballType},${ballSpec.colorIdx}`});
   } else hide('yarn');
-  const scene=pets.get(0)?.groupEvent;
-  layer=furnishings.render(false,scene,origin,dpr,renderSprite,hide,layer);
+  const leader=pets.get(0),scene=leader?.groupEvent,bedVisit=leader?.bedEvent;
+  layer=furnishings.render(false,scene,origin,dpr,renderSprite,hide,layer,bedVisit);
   for (const pet of ordered) {
     if (!pet.canRender()) {
       hide(pet.slot);
@@ -1059,7 +1058,7 @@ function render(now) {
     renderSprite(pet.slot, area, layer++, ctx => pet.render(ctx, origin.x, origin.y, dpr),
       {now, interval: pet.renderInterval()});
   }
-  furnishings.render(true,scene,origin,dpr,renderSprite,hide,layer);
+  furnishings.render(true,scene,origin,dpr,renderSprite,hide,layer,bedVisit);
 }
 
 async function tick(now) {
@@ -1077,7 +1076,8 @@ async function tick(now) {
     density.update(now,points.values());
   }
   // Commit the peer snapshot only after every pet has read the previous tick.
-  furnishings.update(active?dt:0,pets.get(0)?.groupEvent);
+  const leader=pets.get(0);
+  furnishings.update(active?dt:0,leader?.groupEvent,leader?.bedEvent);
   const nextPoints = new Map();
   let eaters = 0;
   for (const pet of ordered) {

@@ -18,6 +18,7 @@ import {dinoSkeleton} from './dino.js';
 import {expressions} from './expressions.js';
 import {garden,shapeGarden,buildGarden,gardenTrick} from './garden.js';
 import {buildFeatures, companionCoat} from './skin.js';
+import {addDogWag,solveDogTail} from './dog-tail.js';
 
 // Variant numbers are mirrored by the WebGL coat functions.
 const breeds = [
@@ -62,7 +63,7 @@ const peck = clips=>({label:'啄米',duration:1.45,frames:36,loop:false,pose(q) 
 }});
 const wag = clips=>({label:'摇尾讨好',duration:1.8,frames:36,loop:false,pose(q) {
   const p = clips.sit.pose(q);
-  p.tail.side = Math.sin(q*TAU*5)*0.95;
+  addDogWag(p.tail,q*TAU*5,0.87*Math.sin(Math.PI*q));
   p.head.roll += 0.16*Math.sin(TAU*q);
   p.mouth.open = Math.sin(Math.PI*q);
   return p;
@@ -95,6 +96,7 @@ function skeletonFor(id,dog) {
       p.head.x += Math.sin(p.tail.phase)*4;
     }
     const rig=felineSkeleton.constrain(p,root);
+    if(dog) rig.dogTail=solveDogTail(rig,id);
     if(id==='snail') rig.headSize*=0.81;
     return rig;
   }};
@@ -109,7 +111,7 @@ function companion([variant,id,label,species,bodyScale,temper]) {
   if(special) clips.trick=special;
   function createSkin(colors) {
     if(isBird(id)) return birdSkin(id,colors);
-    const rim = id==='dino' ? '#ffda82' : id==='gecko' ? '#ffe7ab' : '#fff7e6';
+    const rim = id==='dino' ? '#253e36' : id==='gecko' ? '#ffe7ab' : '#fff7e6';
     const palette = [...coatPalette(id,colors), ...['#282029','#f48992',rim,'#843f40'].map(packedColor)];
     const coat = companionCoat(id,palette,dog,Boolean(garden[id]));
     const tailCols = new Uint32Array(TAIL_SEGS+1).fill(palette[0]);

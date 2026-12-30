@@ -1,5 +1,5 @@
 import {planRide} from './ride-route.js';
-import {bicycleMotion,stationTime} from './bicycle.js';
+import {bedSettleTime,bicycleMotion,stationTime} from './bicycle.js';
 import {clamp,mix,smoothstep as ease,wrapAngle,TAU} from '../../engine/math.js';
 
 // Coordinates are the centre of the item's footprint in physical screen pixels.
@@ -34,12 +34,12 @@ export function visitMotion({station:s,cast:[p],t},r) {
   const facing=Math.atan2(s.targetX-p.x,s.targetY-p.y);
   const aim=bowl?-s.side*1.35:0;
   const settle=ease(s.arrive-0.22,s.arrive+0.13,t);
-  const work=ease(0,0.24,u)*(1-ease(2.79,3.14,u));
+  const work=ease(0,0.24,u)*(1-ease(end-0.31,end+0.04,u));
   const exitX=s.exit?.x??s.x+s.side*(bowl?72:88)*s.scale;
   r.x=mix(mix(p.x,s.targetX,q),exitX,leave);
   r.y=mix(mix(p.y,s.targetY,q),s.exit?.y??s.y+8*s.scale,leave);
   r.yaw=p.yaw+wrapAngle(facing-p.yaw)*ease(0,0.2,t)+wrapAngle(aim-facing)*settle+
-    wrapAngle(s.side*1.36-aim)*ease(3,3.35,u);
+    wrapAngle(s.side*1.36-aim)*ease(end-0.1,end+0.25,u);
   r.visit=s.id;
   r.visitTime=u;
   r.resting=s.id==='cushion' || s.id==='hideout';
@@ -62,7 +62,7 @@ export function visitMotion({station:s,cast:[p],t},r) {
     if (s.id==='fountain') r.shock=Math.sin(Math.PI*ease(2.23,2.57,u));
   } else if (s.id==='cushion') {
     r.clip=u<0.9?'walk':'sleep';
-    r.weight*=u<0.9?1-ease(0.71,0.9,u):ease(0.9,1.21,u);
+    r.weight*=u<0.9?1-ease(0.71,0.9,u):ease(0.9,bedSettleTime,u);
     r.lift=(7+Math.sin(Math.min(0.9,u)*14)*2)*work;
     r.yaw+=TAU*ease(0,0.89,u);
   } else if (s.id==='hideout') {

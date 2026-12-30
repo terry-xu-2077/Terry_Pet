@@ -12,6 +12,7 @@ import {PART_PATTERN} from '../src/animals/cat/parts.js';
 import {PUPIL} from '../src/engine/render/matte-eye.js';
 import {invAxes,sub3} from '../src/engine/math.js';
 import {MAX_PRIMS} from '../src/engine/render/gpu.js';
+import {clearSurface,getSurface} from '../src/engine/render/surface.js';
 
 const byId=id=>animals.find(a=>a.id===id);
 const companions=animals.filter(a=>a.gaitPose);
@@ -94,7 +95,11 @@ test('Crab pupils sit on white stalk eyes and snail eyes stay on the face below 
       if(id==='crab') {
         assert.ok(pos.y/rig.headSize>28 && pos.y/rig.headSize<33);
         const socket=rig.joints['eye'+side];
-        assert.ok(parts.some(p=>p.part===65 && Math.hypot(...Object.values(sub3(p.center,socket)))<.001));
+        assert.ok(parts.some(p=>{
+          if(p.part!==65) return false;
+          const offset=invAxes(rig.faceAxes,sub3(p.center,socket));
+          return Math.hypot(offset.x,offset.y)<.001 && offset.z>0;
+        }));
         assert.ok(invAxes(rig.faceAxes,sub3(socket,rig.joints['eye'+side+'Base'])).y>15);
       } else {
         assert.ok(Math.abs(pos.y/rig.headSize)<4 && pos.z/rig.headSize>15);
@@ -102,6 +107,24 @@ test('Crab pupils sit on white stalk eyes and snail eyes stay on the face below 
         assert.ok(antenna.y>pos.y+15);
       }
     }
+  }
+});
+
+test('Crab eye whites and pupils are occluded from behind',()=>{
+  const crab=byId('crab'),skin=crab.createSkin();
+  const owner={createElement:()=>({getContext:()=>({
+    createImageData:(width,height)=>({data:new Uint8ClampedArray(width*height*4)})
+  })})};
+  const surface=getSurface(3,owner);
+  for(const yaw of [0,1.2,Math.PI-.2,Math.PI,Math.PI+.2]) {
+    clearSurface(surface);
+    skin.build(surface,crab.solve(crab.sample('idle',.12,yaw)));
+    const front=yaw<Math.PI/2;
+    assert.equal(surface.parts.includes(65),front,`eye white at yaw ${yaw}`);
+    assert.equal(surface.parts.includes(PUPIL),front,`pupil at yaw ${yaw}`);
+    Object.assign(surface,{
+      dirtyX0:surface.xMin,dirtyX1:surface.xMax,dirtyY0:surface.yMin,dirtyY1:surface.yMax
+    });
   }
 });
 

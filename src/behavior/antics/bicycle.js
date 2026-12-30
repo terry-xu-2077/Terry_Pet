@@ -4,7 +4,8 @@ import {rideAt} from './ride-route.js';
 const {sin,cos,atan2,PI}=Math;
 export const riders=new Set(['猫','犬','兔子','浣熊','小羊']);
 export const wheelRadius=15;
-export const stationTime=s=>s?.ride?s.ride.seconds+.68:3.1;
+export const bedSettleTime=1.21;
+export const stationTime=s=>s?.ride?s.ride.seconds+.68:s?.sleepSeconds!=null?bedSettleTime+s.sleepSeconds:3.1;
 
 export function bicycleMotion(s,u,r) {
   const end=stationTime(s);

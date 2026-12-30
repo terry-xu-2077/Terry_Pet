@@ -24,6 +24,19 @@ export const lenSq3 = a => a.x * a.x + a.y * a.y + a.z * a.z;
 export const len3 = a => hypot(a.x, a.y, a.z);
 export const nrm3 = (a, fb = V3(0, 0, 1)) => { const l = len3(a); return l > 1e-6 ? V3(a.x / l, a.y / l, a.z / l) : fb; };
 export const lerp3 = (a, b, t) => V3(mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t));
+export function sampleSpline(points, t) {
+  const last = points.length - 1;
+  const f = clamp(t) * last;
+  const i = Math.min(last - 1, Math.floor(f));
+  const u = f - i, u2 = u*u, u3 = u2*u;
+  const a = points[Math.max(0, i - 1)], b = points[i];
+  const c = points[i + 1], d = points[Math.min(last, i + 2)];
+  const component = key => 0.5 * (
+    2*b[key] + (-a[key]+c[key])*u + (2*a[key]-5*b[key]+4*c[key]-d[key])*u2 +
+    (-a[key]+3*b[key]-3*c[key]+d[key])*u3
+  );
+  return V3(component('x'), component('y'), component('z'));
+}
 export const cross3 = (a, b) => V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 export const reject3 = (a, n) => add3(a, n, -dot3(a, n));
 export const bez3 = (a, b, c, t) => {

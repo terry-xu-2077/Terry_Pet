@@ -39,7 +39,8 @@ function knockback(r,t) {
 
 // The same trajectory drives the actor's hit area, feet and projected pose.
 // The roster is frozen at takeoff to avoid feedback loops between peers.
-export function roleMotion({id,cast,t,ball,spit_at,station},i) {
+export function roleMotion(scene,i) {
+  const {id,cast,t,ball,station}=scene;
   const p = cast[i], a = cast[0], b = cast[1], sc = p.scale;
   const duration = antics[id].duration;
   const r = {species:p.species,scale:sc,x:p.x,y:p.y,yaw:p.yaw,lift:0,clip:'idle',q:t/3,weight:1,shock:0,sweat:0,
@@ -56,7 +57,7 @@ export function roleMotion({id,cast,t,ball,spit_at,station},i) {
   if (station) {
     visitMotion({station,cast,t},r);
   } else if (id === 'cheekPouch' || id === 'fireYawn') {
-    surpriseMotion({id,cast,t,spit_at},i,r);
+    surpriseMotion(scene,i,r);
   } else if (id === 'rebound') {
     face(bearing(p,ball));
     knockback(r,t-0.22);
@@ -162,10 +163,11 @@ export function roleMotion({id,cast,t,ball,spit_at,station},i) {
 
 export function rolePose(animal,r,t) {
   const idle = animal.sample('idle',(t/3)%1,r.yaw);
-  const pose = r.clip === 'idle' ? idle : animal.pose.lerp(idle,animal.sample(r.clip,r.q,r.yaw),r.weight);
+  const q = r.escapeDistance == null ? r.q : r.escapeDistance / (animal.clips.run.stride ?? 48) % 1;
+  const pose = r.clip === 'idle' ? idle : animal.pose.lerp(idle,animal.sample(r.clip,q,r.yaw),r.weight);
   // Leave headroom for tall hats in the model surface at the top of a bounce.
   if (r.visit==='bounceMat') pose.fx.rise=Math.max(0,r.lift-26);
-  pose.root.y = r.lift-(pose.fx.rise??0);
+  pose.root.y = r.lift-(pose.fx.rise??0)+(r.escapeDistance == null ? 0 : pose.root.y);
   pose.root.pitch -= 0.18*r.shock;
   pose.root.roll += 0.33*r.wobble;
   pose.head.roll -= 0.17*r.wobble;

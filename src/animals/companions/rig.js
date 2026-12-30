@@ -2,6 +2,7 @@ import {frame} from '../../accessories/geometry.js';
 import {felineSkeleton} from '../cat/skeleton.js';
 import {walkFoot} from '../../engine/gait.js';
 import {TAU,mix} from '../../engine/math.js';
+import {addDogWag,dogTailSegments} from './dog-tail.js';
 const {sin,cos,PI,abs,max}=Math;
 const crawling=['chameleon','turtle'];
 const floating=['bee','snail','cornSnake'];
@@ -114,6 +115,7 @@ export function gait(p,id,run,dog) {
   } else {
     if(id==='lamb') p.root.y+=abs(sin(a))*3;
     if(id==='raccoon') {p.chest.y-=2;p.head.z+=3;p.tail.side+=0.36*sin(a-0.55);}
+    else if(dog) addDogWag(p.tail,2*a-0.7,mix(0.33,0.48,run));
     else p.tail.side+=0.31*sin(2*a-0.7);
     p.earL.pitch+=0.17*sin(2*a-0.52);
     p.earR.pitch+=0.17*sin(2*a-0.79);
@@ -133,17 +135,7 @@ export function companionBones(id,garden,dog) {
   const body=r=>frame(r.chest,r.bodyAxes);
   const face=r=>frame(r.head,r.faceAxes,r.headSize);
   if(dog) {
-    const curl=id==='shiba'||id==='husky';
-    const count=id==='corgi'?0:19;
-    for(let i=0;i<=count;i++) add('wag'+i,i?'wag'+(i-1):'pelvis',r=>{
-      const rear=frame(r.hips,r.bodyAxes),tail=r.pose.tail;
-      if(!count) return rear.at(3.5*sin(tail.side),3,-15);
-      const t=i/count,a=t*4.4,flex=Math.min(5,Math.floor(t*6));
-      const yaw=0.8*sin(tail.side)+0.18*sin(2*tail.phase-1.4*t)+(tail.flexSide?.[flex]??0);
-      const y=curl?12*(1-cos(a)):t*(id==='dachshund'?11:24)+t*4*sin(tail.phase-t);
-      const z=curl?-12*sin(a):-32*t+8*t*t;
-      return rear.offset(0,5,-12,-yaw,tail.flexUp?.[flex]??0).at(0,y,z);
-    });
+    for(let i=0;i<=dogTailSegments(id);i++) add('wag'+i,i?'wag'+(i-1):'pelvis',r=>r.dogTail[i]);
   }
   if(id==='cornSnake'||id==='gecko'||id==='chameleon') {
     const count=id==='chameleon'?65:id==='gecko'?31:50;

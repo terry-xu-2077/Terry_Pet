@@ -80,6 +80,16 @@ p{color:#7c6658;font-size:14px}
     return l > 1e-6 ? V3(a.x / l, a.y / l, a.z / l) : fb;
   };
   var lerp3 = (a, b, t) => V3(mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t));
+  function sampleSpline(points, t) {
+    const last = points.length - 1;
+    const f = clamp(t) * last;
+    const i = Math.min(last - 1, Math.floor(f));
+    const u = f - i, u2 = u * u, u3 = u2 * u;
+    const a = points[Math.max(0, i - 1)], b = points[i];
+    const c = points[i + 1], d = points[Math.min(last, i + 2)];
+    const component = (key) => 0.5 * (2 * b[key] + (-a[key] + c[key]) * u + (2 * a[key] - 5 * b[key] + 4 * c[key] - d[key]) * u2 + (-a[key] + 3 * b[key] - 3 * c[key] + d[key]) * u3);
+    return V3(component("x"), component("y"), component("z"));
+  }
   var cross3 = (a, b) => V3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
   var reject3 = (a, n) => add3(a, n, -dot3(a, n));
   var bez3 = (a, b, c, t) => {
@@ -164,8 +174,8 @@ p{color:#7c6658;font-size:14px}
   }
 
   // src/animals/coat-colors.js
-  function coat(fields, ...rows) {
-    const palettes = rows.map((row) => row.split(" ").map((hex) => "#" + hex));
+  function coat(fields, ...rows2) {
+    const palettes = rows2.map((row) => row.split(" ").map((hex) => "#" + hex));
     return { fields: fields.split(" "), colors: palettes[0], palettes };
   }
   var coats = {
@@ -1323,15 +1333,25 @@ p{color:#7c6658;font-size:14px}
         r.reach = (fireRange - 35) * progress(0.74, 1.18, t);
         r.depth = r.jet > 0 ? 2 : 0;
       } else {
-        const { hit, heat } = fireExposure(a, r);
+        const { hit, heat } = fireExposure(a, scene.cast[i]);
         const age = t - hit;
         const startled = pulse(0, 0.09, 0.14, 0.45, age);
+        const side = (r.x - a.x) * cos5(a.yaw) - (r.y - a.y) * sin6(a.yaw);
+        const yaw2 = a.yaw + 0.42 * Math.sign(side || (i % 2 ? 1 : -1));
+        const escape = smoothstep(0.2, 1.33, age) * mix(88, 124, heat) * (scene.escape_scale ?? 1);
         r.soot = age < 0 ? 0 : 1 - smoothstep(2, 5, age);
         r.heat = heat;
         r.since = age;
         r.lift = 9 * startled;
+        r.shock = startled;
         r.wobble = sin6(age * 19) * startled;
-        r.yaw += wrapAngle(-r.yaw) * smoothstep(0, 0.33, age);
+        r.sweat = pulse(0.06, 0.21, 1.13, 1.52, age);
+        r.flap = r.sweat * startled;
+        r.yaw += wrapAngle(yaw2 - r.yaw) * smoothstep(0.04, 0.24, age);
+        r.x += sin6(yaw2) * escape * r.scale;
+        r.y += cos5(yaw2) * escape * r.scale;
+        const running = pulse(0.16, 0.31, 1.17, 1.41, age);
+        if (running > 0) Object.assign(r, { clip: "run", weight: running, escapeDistance: escape });
       }
       return;
     }
@@ -1508,7 +1528,7 @@ p{color:#7c6658;font-size:14px}
     c.restore();
   }
   function jet(c, rig, fx) {
-    const mouth2 = add3(rig.head, xfAxesXYZ(rig.faceAxes, 0, -13, 26));
+    const mouth2 = rig.mouthOrigin ?? add3(rig.head, xfAxesXYZ(rig.faceAxes, 0, -13, 26));
     const yaw = rig.pose.root.yaw, dx = sin7(yaw), dy = cos6(yaw);
     const t = fx.jetTime;
     c.save();
@@ -1535,7 +1555,7 @@ p{color:#7c6658;font-size:14px}
     c.save();
     c.globalAlpha *= fx.soot;
     c.save();
-    c.globalAlpha *= smoothstep(0.13, 0.31, t);
+    c.globalAlpha *= smoothstep(0.13, 0.31, t) * smoothstep(0, 0.5, a.head.nose.z);
     for (const d of [-1, 1]) {
       const lift = fx.eyeLift ?? 0;
       const eye = rig.sootEyes?.[d] ?? j[d > 0 ? "leftEye" : "rightEye"] ?? j[d > 0 ? "eyeL" : "eyeR"] ?? add3(h, xfAxesXYZ(a.head, d * 8.6, 1.33 + lift, 19));
@@ -1884,6 +1904,27 @@ p{color:#7c6658;font-size:14px}
       addOval(s, c, axes, rx, ry, rz, part);
       if (solids && (i === 0 || i === midStep || i === steps2)) solids.push({ c, axes, rx, ry, rz });
     }
+  }
+  function addSurfacePatch(s, part, columns, rows2, point2) {
+    const stride2 = columns + 1;
+    const positions = new Float32Array(stride2 * (rows2 + 1) * 3);
+    const indices = new Uint16Array(columns * rows2 * 6);
+    let v = 0, i = 0;
+    for (let row = 0; row <= rows2; row++) for (let col = 0; col <= columns; col++) {
+      const { x, y, z } = point2(col / columns, row / rows2);
+      positions[v++] = x;
+      positions[v++] = y;
+      positions[v++] = z;
+      if (col === columns || row === rows2) continue;
+      const n = row * stride2 + col;
+      indices[i++] = n;
+      indices[i++] = n + 1;
+      indices[i++] = n + stride2;
+      indices[i++] = n + 1;
+      indices[i++] = n + stride2 + 1;
+      indices[i++] = n + stride2;
+    }
+    addMesh(s, positions, indices, part);
   }
   function addMesh(s, positions, indices, part) {
     if (!indices.length) return;
@@ -4235,11 +4276,6 @@ void main() {
       addBall(s, center, r, part);
     }
   }
-  function catmullRom(p0, p1, p2, p3, t) {
-    const t2 = t * t, t3 = t2 * t;
-    const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-    return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), z: f(p0.z, p1.z, p2.z, p3.z) };
-  }
   function buildCatSurface(s, rig, coat2) {
     const p2 = rig.pose;
     const { joints, axes } = rig;
@@ -4247,14 +4283,7 @@ void main() {
     const ctrlPts = Array.from({ length: TAIL_BONES + 1 }, (_, b) => joints["tail" + b]);
     for (let i = 0; !coat2?.customTail && i <= TAIL_SEGS; i++) {
       const u = i / TAIL_SEGS;
-      const f = u * TAIL_BONES;
-      const b = Math.min(TAIL_BONES - 1, f | 0);
-      const t = f - b;
-      const p0 = ctrlPts[Math.max(0, b - 1)];
-      const p1 = ctrlPts[b];
-      const p22 = ctrlPts[Math.min(TAIL_BONES, b + 1)];
-      const p3 = ctrlPts[Math.min(TAIL_BONES, b + 2)];
-      const pt = catmullRom(p0, p1, p22, p3, t);
+      const pt = sampleSpline(ctrlPts, u);
       const r = mix(2.85, 3.45, pow2(u, 0.65)) * (coat2?.tailWidth ?? 1);
       addBall(s, pt, r, PART_TAIL + i);
     }
@@ -4319,9 +4348,11 @@ void main() {
     const cheekW = coat2?.cheeks ?? 1;
     const crownC = add3(joints.head, axes.head.up, 0.9 * hs);
     const cheekC = add3(add3(joints.head, axes.head.up, -1.8 * hs), axes.head.nose, 0.5 * hs);
-    addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
-    addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
-    if (p2.fx.cheeks) {
+    if (!coat2?.customHead) {
+      addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
+      addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+    }
+    if (!coat2?.customHead && p2.fx.cheeks) {
       const puff = p2.fx.cheeks * hs;
       for (const sign of [-1, 1]) {
         const cheek = add3(joints.head, xfAxesXYZ(axes.head, sign * 16 * hs, -6 * hs, 8 * hs));
@@ -5528,14 +5559,14 @@ void main() {
     const run3 = p2.legBL.curl;
     const awake = smoothstep(18, 45, p2.head.y);
     const height = 19 + 3 * awake + 0.22 * (p2.chest.y - 24) + 1.25 * f * sin13(2 * phase2);
-    const shell = base.offset(0, height, 0, 0.32 * p2.head.yaw, 0.26 * p2.head.pitch, 0.35 * p2.head.roll);
+    const shell2 = base.offset(0, height, 0, 0.32 * p2.head.yaw, 0.26 * p2.head.pitch, 0.35 * p2.head.roll);
     const claws = {}, angle = {}, steps2 = {};
     for (const d of [-1, 1]) {
       const side = d > 0 ? "L" : "R", input = p2["legF" + side];
       const snap = clamp(Math.max(p2.fx.flourish, input.curl));
       const wave = sin13(phase2 + d);
       const lift = awake * (2 * wave + 0.32 * input.y + 4 * snap);
-      claws[side] = shell.offset(
+      claws[side] = shell2.offset(
         d * (42 - 2 * snap),
         10 + 18 * awake + lift,
         6 + 0.35 * (input.z - 15.5),
@@ -5549,12 +5580,12 @@ void main() {
         steps2["crab" + side + i] = { z: step.z * f, y: step.y * f };
       }
     }
-    const head = shell.origin, hips = shell.at(0, 0, -8), faceAxes = shell.axes;
+    const head = shell2.origin, hips = shell2.at(0, 0, -8), faceAxes = shell2.axes;
     return {
       pose: p2,
       center: base.origin,
       base,
-      shell,
+      shell: shell2,
       claws,
       angle,
       steps: steps2,
@@ -5611,9 +5642,10 @@ void main() {
       if (e.dizzy > 0.25) {
         for (const a of [-0.76, 0.76]) oval2(s, INK, socket.offset(0, 0, 0, 0, 0, a), 0, 0, 0, 4, 0.95, 1);
       } else if (k > 0.2) {
-        oval2(s, WHITE, socket, 0, 0, 0, 5.75, 5.85 * k, 5.6);
-        const gaze = socket.offset(0, 0, 0, 0.24 * e.lookX, -0.47 - 0.19 * e.lookY);
-        addPupil(s, rig, d, gaze.at(0, 0, 3.35), gaze.axes, 4.15, 4.35 * k, 3.4);
+        oval2(s, INK, socket, 0, 0, 0, 5.85, 5.95 * k, 5.6);
+        oval2(s, WHITE, socket, 0, 0, 2.2, 5.05, 4.55 * k, 3.65);
+        const gaze = socket.offset(0, 0, 0, 0.19 * e.lookX, -0.15 - 0.12 * e.lookY);
+        addPupil(s, rig, d, gaze.at(0, 0, 4.15), gaze.axes, 3.7, 3.65 * k, 2.2);
       } else {
         oval2(s, INK, socket, 0, 0, 0, 4, 0.98, 1.5);
       }
@@ -5632,15 +5664,66 @@ void main() {
     legFR: { x: -8.8, y: 0, z: 15.5, curl: 0 },
     legBL: { x: 9.2, y: 0, z: -15.5, curl: 0 },
     legBR: { x: -9.2, y: 0, z: -15.5, curl: 0 },
-    tail: { lift: 52 * DEG, side: 0, curlUp: 56 * DEG, curlSide: 0, tipUp: 0, sHook: 0, riseAt: 0.1, wave: 0, phase: 0, ground: 1, steady: 0, rearward: 0 },
+    tail: { lift: 52 * DEG, side: 0, curlUp: 56 * DEG, curlSide: 0, tipUp: 0, sHook: 0, riseAt: 0.1, wave: 0, phase: 0, ground: 1, steady: 0, rearward: 0, wagSin: 0, wagCos: 0 },
     eyes: { open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, phase: 0 },
     mouth: { open: 0, tongue: 0, blush: 0 },
     shadow: { alpha: 1, scale: 1 },
     fx: { lap: 0, kick: 0, stride: 0, flourish: 0, zzz: 0, hearts: 0, stars: 0, impactL: 0, impactR: 0, meow: 0, spinner: 0, phase: 0 }
   }, ["root.yaw", "root.pitch", "root.roll", "head.yaw", "tail.phase"], "tail");
 
+  // src/animals/companions/dog-tail.js
+  var { sin: sin14, cos: cos14 } = Math;
+  var profiles = {
+    corgi: { length: 5, rise: 0.39, curl: 0.34, lag: 0.35, wag: 0.85 },
+    shiba: { length: 49, rise: 0.38, curl: 4.18, lag: 0.68, wag: 0.53 },
+    husky: { length: 46, rise: 0.39, curl: 3.38, lag: 0.84, wag: 0.62 },
+    dachshund: { length: 35, rise: 0.12, curl: 0.73, lag: 1.22, wag: 0.93 },
+    retriever: { length: 44, rise: 0.16, curl: 0.82, lag: 1.38, wag: 1.12 },
+    beagle: { length: 32, rise: 0.58, curl: 0.91, lag: 0.82, wag: 0.81 },
+    dalmatian: { length: 39, rise: 0.13, curl: 0.9, lag: 1.15, wag: 0.96 },
+    borderCollie: { length: 42, rise: 0.04, curl: 0.98, lag: 1.32, wag: 1.04 },
+    poodle: { length: 29, rise: 0.51, curl: 1, lag: 0.95, wag: 0.89 }
+  };
+  var dogTailSegments = (id) => id === "corgi" ? 1 : 6;
+  function addDogWag(tail, phase2, amount) {
+    tail.wagSin += amount * sin14(phase2);
+    tail.wagCos += amount * cos14(phase2);
+  }
+  function solveDogTail(rig, id) {
+    const { length, rise, curl, lag, wag: wag3 } = profiles[id];
+    const count = dogTailSegments(id), step = length / count;
+    const { tail, fx } = rig.pose;
+    const rear = frame(rig.hips, rig.bodyAxes);
+    let x = 0, y = id === "corgi" ? 3 : 5, z = id === "corgi" ? -13 : -12;
+    const points = [rear.at(x, y, z)];
+    for (let i = 0; i < count; i++) {
+      const t = i / Math.max(1, count - 1), delay = lag * t;
+      const swing = tail.wagSin * cos14(delay) - tail.wagCos * sin14(delay);
+      const side = clamp(tail.side + wag3 * mix(0.63, 1, t) * swing + (tail.flexSide?.[i] ?? 0), -1.25, 1.25);
+      const liftWave = (tail.wagCos * cos14(delay) + tail.wagSin * sin14(delay)) * 0.22 * t;
+      const pitch = rise + curl * (i + 0.5) / count + liftWave + (tail.flexUp?.[i] ?? 0) - 0.26 * fx.zzz;
+      x += step * sin14(side) * cos14(pitch);
+      y += step * sin14(pitch);
+      z -= step * cos14(side) * cos14(pitch);
+      points.push(rear.at(x, y, z));
+    }
+    return points;
+  }
+  function updateDogTail(state, dt, scale) {
+    const acceleration = (state.speed - state.prevSpeed) / Math.max(dt, 8e-3);
+    state.prevSpeed = state.speed;
+    const side = state.tailChainSide, up = state.tailChainUp;
+    const turn = clamp(-state.turnRate * 0.11, -0.52, 0.52);
+    const lift = clamp(-acceleration / (1350 * Math.max(scale, 0.4)), -0.32, 0.32);
+    for (let i = side.length - 1; i >= 0; i--) {
+      const amount = follow(mix(24, 14, i / (side.length - 1)), dt);
+      side[i] = mix(side[i], i ? side[i - 1] : turn, amount);
+      up[i] = mix(up[i], i ? up[i - 1] : lift, amount);
+    }
+  }
+
   // src/animals/companions/rig.js
-  var { sin: sin14, cos: cos14, PI: PI7, abs: abs12, max: max11 } = Math;
+  var { sin: sin15, cos: cos15, PI: PI7, abs: abs12, max: max11 } = Math;
   var crawling = ["chameleon", "turtle"];
   var floating = ["bee", "snail", "cornSnake"];
   var dinoStride = [48, 116];
@@ -5671,88 +5754,88 @@ void main() {
         leg.curl = step.curl;
         if (low2) leg.x += d * 4 * step.swing;
       }
-      p2.chest.roll = sin14(a) * (wool ? 0.13 : 0.07);
+      p2.chest.roll = sin15(a) * (wool ? 0.13 : 0.07);
       p2.pelvis.roll = -p2.chest.roll;
-      p2.chest.y -= cos14(2 * a) * (low2 ? 0.6 : 1.6 + run3);
-      p2.head.y += sin14(2 * a - 0.6) * (low2 ? 1 : 2.5);
-      if (!low2) p2.root.y = run3 * 4 * max11(0, -cos14(2 * a));
+      p2.chest.y -= cos15(2 * a) * (low2 ? 0.6 : 1.6 + run3);
+      p2.head.y += sin15(2 * a - 0.6) * (low2 ? 1 : 2.5);
+      if (!low2) p2.root.y = run3 * 4 * max11(0, -cos15(2 * a));
     }
     if (id === "crab") {
       p2.root.yaw -= PI7 / 2;
       p2.legBL.curl = run3;
-      p2.head.yaw += 0.15 * sin14(a);
+      p2.head.yaw += 0.15 * sin15(a);
     } else if (floating.includes(id) || crawling.includes(id)) {
-      p2.root.squash = 1 + 0.01 * cos14(2 * a);
-      p2.chest.x = 1.75 * sin14(a);
+      p2.root.squash = 1 + 0.01 * cos15(2 * a);
+      p2.chest.x = 1.75 * sin15(a);
       if (id === "snail") {
-        p2.head.z += 8 * cos14(a);
-        p2.head.pitch += 0.12 * sin14(a);
-        p2.head.x = 1.5 * sin14(a);
+        p2.head.z += 8 * cos15(a);
+        p2.head.pitch += 0.12 * sin15(a);
+        p2.head.x = 1.5 * sin15(a);
       } else if (id === "bee") {
         p2.root.pitch -= 0.14 + 0.18 * run3;
-        p2.root.y += 4 + 5 * run3 + 2 * sin14(2 * a);
-        p2.head.roll += 0.12 * cos14(a);
+        p2.root.y += 4 + 5 * run3 + 2 * sin15(2 * a);
+        p2.head.roll += 0.12 * cos15(a);
       } else if (id === "cornSnake") {
-        p2.head.yaw += 0.24 * cos14(a);
-        p2.head.x += 3 * sin14(a);
+        p2.head.yaw += 0.24 * cos15(a);
+        p2.head.x += 3 * sin15(a);
       } else {
-        p2.head.yaw -= 0.13 * sin14(a);
-        p2.head.x += 2.3 * sin14(a);
-        p2.head.z += id === "chameleon" ? 5.4 * sin14(2 * a) : 2.5 * sin14(2 * a);
+        p2.head.yaw -= 0.13 * sin15(a);
+        p2.head.x += 2.3 * sin15(a);
+        p2.head.z += id === "chameleon" ? 5.4 * sin15(2 * a) : 2.5 * sin15(2 * a);
       }
     } else if (id === "gecko") {
-      p2.root.y = abs12(sin14(a)) * (2 + run3 * 2);
-      p2.root.roll = 0.095 * sin14(a);
+      p2.root.y = abs12(sin15(a)) * (2 + run3 * 2);
+      p2.root.roll = 0.095 * sin15(a);
       p2.root.pitch = 0.08 * run3;
-      p2.head.roll -= 0.09 * sin14(a - 0.4);
-      p2.head.pitch += 0.07 * cos14(2 * a);
+      p2.head.roll -= 0.09 * sin15(a - 0.4);
+      p2.head.pitch += 0.07 * cos15(2 * a);
       for (const d of [-1, 1]) {
         const leg = p2[d > 0 ? "legBL" : "legBR"];
-        leg.z = -13 + d * (7 + run3 * 4) * cos14(a);
-        leg.y = (5 + run3 * 3) * max11(0, -d * sin14(a));
+        leg.z = -13 + d * (7 + run3 * 4) * cos15(a);
+        leg.y = (5 + run3 * 3) * max11(0, -d * sin15(a));
       }
     } else if (id === "rabbit") {
-      const hop2 = max11(0, sin14(a - 0.46)), land = max11(0, cos14(a - 0.46)) ** 6;
+      const hop2 = max11(0, sin15(a - 0.46)), land = max11(0, cos15(a - 0.46)) ** 6;
       p2.root.y = hop2 * (7 + run3 * 9);
-      p2.root.pitch = 0.21 * cos14(a - 0.46);
+      p2.root.pitch = 0.21 * cos15(a - 0.46);
       p2.root.squash = 1 + 0.05 * hop2 - 0.09 * land;
       for (const leg of [p2.legBL, p2.legBR]) {
-        leg.z = -13 + 9 * cos14(a);
+        leg.z = -13 + 9 * cos15(a);
         leg.y = 4 * hop2;
       }
       for (const leg of [p2.legFL, p2.legFR]) {
-        leg.z = 14 + 7 * cos14(a - 0.7);
-        leg.y = 6 * max11(0, sin14(a + 0.4));
+        leg.z = 14 + 7 * cos15(a - 0.7);
+        leg.y = 6 * max11(0, sin15(a + 0.4));
       }
-      p2.earL.pitch += 0.34 * cos14(a - 1.1) - run3 * 0.25;
-      p2.earR.pitch += 0.33 * cos14(a - 1.35) - run3 * 0.25;
+      p2.earL.pitch += 0.34 * cos15(a - 1.1) - run3 * 0.25;
+      p2.earR.pitch += 0.33 * cos15(a - 1.35) - run3 * 0.25;
     } else if (id === "chick" || id === "cockatiel") {
       const chick = id === "chick";
-      p2.chest.roll = (chick ? 0.165 : 0.09) * sin14(a);
-      p2.chest.x = (chick ? 2.1 : 1.6) * sin14(a);
-      p2.chest.y += (chick ? 1.7 : 1.1) * sin14(2 * a);
-      p2.head.z += (chick ? 2.2 : 4.6) * sin14(2 * a - 0.5);
+      p2.chest.roll = (chick ? 0.165 : 0.09) * sin15(a);
+      p2.chest.x = (chick ? 2.1 : 1.6) * sin15(a);
+      p2.chest.y += (chick ? 1.7 : 1.1) * sin15(2 * a);
+      p2.head.z += (chick ? 2.2 : 4.6) * sin15(2 * a - 0.5);
       p2.head.roll = 0.7 * p2.chest.roll;
-      p2.earL.pitch = 0.27 * cos14(2 * a - 0.9);
-      p2.tail.side = 0.24 * sin14(a - 0.65);
+      p2.earL.pitch = 0.27 * cos15(2 * a - 0.9);
+      p2.tail.side = 0.24 * sin15(a - 0.65);
       for (const d of [-1, 1]) {
         const step = walkFoot(a / TAU + (d < 0 ? 0.5 : 0), mix(chick ? 26 : 32, chick ? 46 : 60, run3), 0.56 - 0.2 * run3, chick ? 6 : 8);
         Object.assign(p2[d > 0 ? "legBL" : "legBR"], { x: d * 7, z: step.z - 14, y: step.y, curl: step.curl });
-        p2[d > 0 ? "legFL" : "legFR"].y = run3 * (12 + 10 * cos14(2 * a)) + 2.5 * (1 + d * sin14(a));
+        p2[d > 0 ? "legFL" : "legFR"].y = run3 * (12 + 10 * cos15(2 * a)) + 2.5 * (1 + d * sin15(a));
       }
     } else if (id === "dino") {
       const duty = 0.62 - 0.24 * run3;
-      const load = cos14(2 * a - TAU * duty * 0.46), sway = sin14(a);
-      p2.pelvis.x = (2.3 - run3) * sin14(a + 0.28);
+      const load = cos15(2 * a - TAU * duty * 0.46), sway = sin15(a);
+      p2.pelvis.x = (2.3 - run3) * sin15(a + 0.28);
       p2.pelvis.y += 5 * run3 - load * (1 + 2.6 * run3);
       p2.chest.y += 3 * run3 - load * (1.3 + 3 * run3);
       p2.chest.z += run3 * 8;
       p2.pelvis.roll = -0.12 * sway;
       p2.chest.roll = 0.1 * sway;
-      p2.head.z += run3 * 11 + 2 * sin14(2 * a - 0.5);
-      p2.head.y -= run3 * 3 + (1 + 2 * run3) * sin14(2 * a - 0.45);
-      p2.head.pitch = 0.06 * cos14(2 * a);
-      p2.tail.side = (0.32 + 0.52 * run3) * sin14(a - 0.8);
+      p2.head.z += run3 * 11 + 2 * sin15(2 * a - 0.5);
+      p2.head.y -= run3 * 3 + (1 + 2 * run3) * sin15(2 * a - 0.45);
+      p2.head.pitch = 0.06 * cos15(2 * a);
+      p2.tail.side = (0.32 + 0.52 * run3) * sin15(a - 0.8);
       for (const d of [-1, 1]) {
         const step = walkFoot(a / TAU + (d < 0 ? 0.5 : 0), mix(...dinoStride, run3), duty, 4 + 5 * run3);
         Object.assign(p2[d > 0 ? "legBL" : "legBR"], { x: d * (9.2 + step.swing ** 2 * 1.7), z: -15.5 + step.z, y: step.y, curl: step.curl * (0.39 + 0.42 * run3) });
@@ -5761,14 +5844,15 @@ void main() {
         arm.z -= step.z * 0.14;
       }
     } else {
-      if (id === "lamb") p2.root.y += abs12(sin14(a)) * 3;
+      if (id === "lamb") p2.root.y += abs12(sin15(a)) * 3;
       if (id === "raccoon") {
         p2.chest.y -= 2;
         p2.head.z += 3;
-        p2.tail.side += 0.36 * sin14(a - 0.55);
-      } else p2.tail.side += 0.31 * sin14(2 * a - 0.7);
-      p2.earL.pitch += 0.17 * sin14(2 * a - 0.52);
-      p2.earR.pitch += 0.17 * sin14(2 * a - 0.79);
+        p2.tail.side += 0.36 * sin15(a - 0.55);
+      } else if (dog) addDogWag(p2.tail, 2 * a - 0.7, mix(0.33, 0.48, run3));
+      else p2.tail.side += 0.31 * sin15(2 * a - 0.7);
+      p2.earL.pitch += 0.17 * sin15(2 * a - 0.52);
+      p2.earR.pitch += 0.17 * sin15(2 * a - 0.79);
     }
     return p2;
   }
@@ -5784,17 +5868,7 @@ void main() {
     const body = (r) => frame(r.chest, r.bodyAxes);
     const face = (r) => frame(r.head, r.faceAxes, r.headSize);
     if (dog) {
-      const curl = id === "shiba" || id === "husky";
-      const count = id === "corgi" ? 0 : 19;
-      for (let i = 0; i <= count; i++) add("wag" + i, i ? "wag" + (i - 1) : "pelvis", (r) => {
-        const rear = frame(r.hips, r.bodyAxes), tail = r.pose.tail;
-        if (!count) return rear.at(3.5 * sin14(tail.side), 3, -15);
-        const t = i / count, a = t * 4.4, flex = Math.min(5, Math.floor(t * 6));
-        const yaw = 0.8 * sin14(tail.side) + 0.18 * sin14(2 * tail.phase - 1.4 * t) + (tail.flexSide?.[flex] ?? 0);
-        const y = curl ? 12 * (1 - cos14(a)) : t * (id === "dachshund" ? 11 : 24) + t * 4 * sin14(tail.phase - t);
-        const z = curl ? -12 * sin14(a) : -32 * t + 8 * t * t;
-        return rear.offset(0, 5, -12, -yaw, tail.flexUp?.[flex] ?? 0).at(0, y, z);
-      });
+      for (let i = 0; i <= dogTailSegments(id); i++) add("wag" + i, i ? "wag" + (i - 1) : "pelvis", (r) => r.dogTail[i]);
     }
     if (id === "cornSnake" || id === "gecko" || id === "chameleon") {
       const count = id === "chameleon" ? 65 : id === "gecko" ? 31 : 50;
@@ -5802,18 +5876,18 @@ void main() {
         const t = i / count, phase2 = r.pose.tail.phase, b = body(r);
         if (id === "cornSnake") {
           const root = frame(r.center, r.bodyAxes);
-          return root.at(sin14(t * 9.8 + phase2) * 24 * sin14(t * 2.9), 10 - 8 * t ** 3, 8 - t * 91);
+          return root.at(sin15(t * 9.8 + phase2) * 24 * sin15(t * 2.9), 10 - 8 * t ** 3, 8 - t * 91);
         }
-        if (id === "gecko") return b.at(12 * t * sin14(phase2 - 2 * t), -9 + 24 * t * t + 3 * t * sin14(phase2 - t), -9 - 35 * t);
-        const a = TAU * (1.35 + 0.018 * sin14(phase2)) * t, rad2 = 19 - 17 * t;
-        return b.at(3 * t * sin14(phase2), 1.9 + rad2 * cos14(a), -54 - rad2 * sin14(a));
+        if (id === "gecko") return b.at(12 * t * sin15(phase2 - 2 * t), -9 + 24 * t * t + 3 * t * sin15(phase2 - t), -9 - 35 * t);
+        const a = TAU * (1.35 + 0.018 * sin15(phase2)) * t, rad2 = 19 - 17 * t;
+        return b.at(3 * t * sin15(phase2), 1.9 + rad2 * cos15(a), -54 - rad2 * sin15(a));
       });
     }
     for (const d of [-1, 1]) {
       const side = d > 0 ? "L" : "R";
       if (id === "bee" || id === "snail") add("antenna" + side, "head", (r) => {
-        const p2 = r.pose, k = 1 - 0.9 * p2.fx.flourish, ripple = sin14(p2.tail.phase);
-        return id === "bee" ? face(r).at(d * (14 + ripple), 28 + 2 * d * sin14(8 * p2.tail.phase), 3) : face(r).at(d * (7 + k * (9 + 2 * ripple)), 13 + k * (18 + d * ripple * 2.3), 3 + 13 * k);
+        const p2 = r.pose, k = 1 - 0.9 * p2.fx.flourish, ripple = sin15(p2.tail.phase);
+        return id === "bee" ? face(r).at(d * (14 + ripple), 28 + 2 * d * sin15(8 * p2.tail.phase), 3) : face(r).at(d * (7 + k * (9 + 2 * ripple)), 13 + k * (18 + d * ripple * 2.3), 3 + 13 * k);
       });
       if (id === "bee") {
         add("wing" + side, "chest", (r) => beeWing(body(r), r.pose, d).origin);
@@ -5821,7 +5895,7 @@ void main() {
       }
       if (id === "gecko") {
         const arm = "arm" + side, leg = "legB" + side;
-        const swing = (r) => d * r.pose.fx.stride * cos14(r.pose.tail.phase - 0.35);
+        const swing = (r) => d * r.pose.fx.stride * cos15(r.pose.tail.phase - 0.35);
         const reach = (r) => r.pose["legF" + side].y * 0.32 + 4 * r.pose.fx.flourish;
         add(arm, "chest", (r) => body(r).at(d * 13, 7, 4));
         add(arm + "Elbow", arm, (r) => body(r).at(d * 17, 2 + 0.5 * reach(r), 9 - 3 * swing(r)));
@@ -5844,12 +5918,12 @@ void main() {
     return bones3;
   }
   function beeWing(b, p2, d) {
-    const beat = (1 - p2.fx.stride) * sin14(8 * p2.tail.phase) + p2.fx.stride * sin14(2 * p2.tail.phase);
+    const beat = (1 - p2.fx.stride) * sin15(8 * p2.tail.phase) + p2.fx.stride * sin15(2 * p2.tail.phase);
     return b.offset(0, -2, -6, 0, 0.12).offset(d * 16, 8, -5, 0, -0.28, -d * (1.05 + beat * 0.42));
   }
 
   // src/animals/companions/motions.js
-  var { sin: sin15, cos: cos15, abs: abs13, max: max12 } = Math;
+  var { sin: sin16, cos: cos16, abs: abs13, max: max12 } = Math;
   var traits = {
     chick: [2.1, "碎步", "扑翅跑", "啄地", "抖翅", "歪头听", "展小翅"],
     cockatiel: [3.1, "点头踱步", "展翅快走", "探喙", "理羽", "竖冠听声", "展开双翼"],
@@ -5886,34 +5960,34 @@ void main() {
     const [duration, walk2, run3, tap2, groom, watch, stretch] = traits[dog ? "dog" : id];
     const [short, long] = steps[id] ?? [44, 84];
     function rest2(q) {
-      const p2 = Pose.rest(), a = TAU * q, s = sin15(a), c = cos15(a);
+      const p2 = Pose.rest(), a = TAU * q, s = sin16(a), c = cos16(a);
       p2.tail.phase = a;
       p2.eyes.open = 1 - bump(q, 0.76, 0.036);
       p2.chest.y += 0.82 * s;
-      p2.head.y += 0.95 * sin15(a - 0.33);
+      p2.head.y += 0.95 * sin16(a - 0.33);
       if (bird) {
         p2.legBL.x = 7;
         p2.legBR.x = -7;
         p2.legBL.z = p2.legBR.z = -14;
         p2.head.yaw = (id === "chick" ? 0.32 : 0.58) * s ** 3;
-        p2.head.pitch = (id === "chick" ? 0.15 : 0.055) * sin15(2 * a);
+        p2.head.pitch = (id === "chick" ? 0.15 : 0.055) * sin16(2 * a);
         p2.earL.pitch = 0.25 * c;
-        p2.tail.side = 0.21 * sin15(a - 0.7);
+        p2.tail.side = 0.21 * sin16(a - 0.7);
       } else if (dog) {
-        p2.tail.side = 0.45 * sin15(3 * a);
+        addDogWag(p2.tail, 2 * a + 0.24 * sin16(a), 0.38 + 0.13 * sin16(a));
         p2.head.pitch = -0.08 + 0.04 * c;
-        p2.mouth.open = 0.25 + 0.21 * sin15(4 * a);
+        p2.mouth.open = 0.25 + 0.21 * sin16(4 * a);
         p2.earR.pitch = 0.27 * bump(q, 0.38, 0.1);
       } else if (id === "rabbit") {
-        p2.earL.pitch = 0.32 * sin15(a);
-        p2.earR.pitch = -0.24 * sin15(a - 0.6);
-        p2.head.z += 0.9 * sin15(5 * a);
+        p2.earL.pitch = 0.32 * sin16(a);
+        p2.earR.pitch = -0.24 * sin16(a - 0.6);
+        p2.head.z += 0.9 * sin16(5 * a);
         p2.head.yaw = 0.11 * c;
       } else if (id === "raccoon") {
         p2.chest.y -= 3;
         p2.head.z += 3;
         p2.tail.side = 0.5 * s;
-        p2.head.yaw = 0.27 * sin15(2 * a);
+        p2.head.yaw = 0.27 * sin16(2 * a);
         p2.head.pitch = 0.1 + 0.09 * c;
       } else if (id === "lamb") {
         p2.head.pitch = 0.15 + 0.12 * s;
@@ -5930,10 +6004,10 @@ void main() {
         p2.legFR.y = 5 - 5 * c;
       } else if (id === "bee") {
         p2.root.x = 2 * s;
-        p2.root.roll = 0.08 * sin15(2 * a);
+        p2.root.roll = 0.08 * sin16(2 * a);
       } else if (id === "crab") {
         p2.head.yaw = 0.16 * s;
-        p2.eyes.lookX = 0.85 * sin15(2 * a);
+        p2.eyes.lookX = 0.85 * sin16(2 * a);
         p2.legFL.curl = 0.86 * bump(q, 0.31, 0.095);
         p2.legFR.curl = 0.86 * bump(q, 0.59, 0.095);
       } else {
@@ -5981,6 +6055,8 @@ void main() {
         p2.eyes.open *= 1 - k;
         p2.mouth.open *= 1 - k;
         p2.fx.zzz = k;
+        p2.tail.wagSin *= 1 - k;
+        p2.tail.wagCos *= 1 - k;
         if (id === "rabbit") p2.earL.pitch = p2.earR.pitch = -0.96 * k;
       }
       p2.tail.side *= 1 - k * 0.88;
@@ -6006,7 +6082,8 @@ void main() {
       }
       return p2;
     }
-    function flourish(p2, k, w) {
+    function flourish(p2, k, a) {
+      const w = sin16(3 * a);
       if (wing) {
         p2.legFL.y = p2.legFR.y = k * (20 + 4 * w);
         p2.earL.pitch += k * 0.7;
@@ -6021,7 +6098,7 @@ void main() {
         p2.chest.y -= 11 * k;
         p2.legFL.z += 11 * k;
         p2.legFR.z += 11 * k;
-        p2.tail.side += 0.8 * w * k;
+        addDogWag(p2.tail, 3 * a, 0.8 * k);
       } else if (id === "rabbit") {
         p2.legBL.z -= 13 * k;
         p2.legBR.z -= 13 * k;
@@ -6037,7 +6114,7 @@ void main() {
       return p2;
     }
     function action(key, q) {
-      const p2 = rest2(q), a = TAU * q, k = sin15(Math.PI * q) ** 2, w = sin15(3 * a), beat = 0.5 - 0.5 * cos15(3 * a);
+      const p2 = rest2(q), a = TAU * q, k = sin16(Math.PI * q) ** 2, w = sin16(3 * a), beat = 0.5 - 0.5 * cos16(3 * a);
       p2.fx.phase = q;
       switch (key) {
         case "idle":
@@ -6065,14 +6142,15 @@ void main() {
           p2.mouth.open = k * (bird ? beat : 0.72 + 0.28 * w);
           p2.fx.meow = k;
           p2.head.pitch -= 0.27 * p2.mouth.open;
-          if (dog) p2.tail.side += 0.91 * w;
-          else flourish(p2, 0.62 * k, w);
+          if (dog) addDogWag(p2.tail, 3 * a, 0.85 * k);
+          else flourish(p2, 0.62 * k, a);
           break;
         case "pet":
           p2.eyes.happy = k;
-          p2.head.roll += 0.27 * sin15(a);
+          p2.head.roll += 0.27 * sin16(a);
           p2.head.pitch -= 0.21 * k;
-          p2.tail.side += (dog ? 0.85 : 0.23) * w;
+          if (dog) addDogWag(p2.tail, 3 * a, 0.8 * k);
+          else p2.tail.side += 0.23 * w;
           if (bird) p2.earL.pitch += k;
           if (id === "turtle" || id === "snail") p2.fx.flourish = 0.45 * k;
           break;
@@ -6092,7 +6170,7 @@ void main() {
           }
           return reach(p2, key === "pawBoth" ? 0 : key === "pawLeft" ? 1 : -1, bump(q, 0.41, 0.4));
         case "stretch":
-          return flourish(p2, k, w);
+          return flourish(p2, k, a);
         case "groom":
           if (id === "turtle" || id === "snail" || id === "bee") p2.fx.flourish = k;
           else if (bird) {
@@ -6108,8 +6186,8 @@ void main() {
             p2.legFR.x += 5 * k;
           } else {
             p2.head.yaw += 0.61 * w * k;
-            p2.earL.pitch += k * cos15(3 * a);
-            p2.earR.pitch -= k * cos15(3 * a);
+            p2.earL.pitch += k * cos16(3 * a);
+            p2.earR.pitch -= k * cos16(3 * a);
           }
           break;
         case "pounce": {
@@ -6135,7 +6213,7 @@ void main() {
           const t = clamp((q - 0.36) / 0.37), air = 4 * t * (1 - t);
           p2.root.y += air * (wing ? 38 : ground ? 8 : 25);
           p2.root.squash -= 0.12 * (bump(q, 0.25, 0.15) + bump(q, 0.78, 0.11));
-          if (wing) flourish(p2, air, w);
+          if (wing) flourish(p2, air, a);
           return reach(p2, 0, bump(q, 0.7, 0.19));
         }
         case "roll":
@@ -6144,7 +6222,7 @@ void main() {
           p2.root.pivotY = ground ? 17 : 24;
           if (wing || ground) {
             p2.root.yaw = TAU * smoothstep(0, 1, q);
-            flourish(p2, k, w);
+            flourish(p2, k, a);
           } else {
             p2.root.roll = TAU * smoothstep(0, 1, q) * (key === "roll" ? -1 : 1);
             p2.legBL.y += k * 14;
@@ -6157,7 +6235,7 @@ void main() {
           p2.head.pitch -= 0.36 * k;
           p2.mouth.open = beat;
           p2.root.y += beat * (ground ? 1 : 4);
-          if (bird || id === "gecko") flourish(p2, beat, w);
+          if (bird || id === "gecko") flourish(p2, beat, a);
           break;
         case "drink":
         case "eat":
@@ -6203,6 +6281,7 @@ void main() {
   }
   function companionDynamics(animal) {
     const { clips, id } = animal;
+    const dog = animal.species === "犬";
     return {
       shotPursuit: id === "snail" ? 0.55 : void 0,
       dodgeDistance: low.has(id) ? 36 : isBird(id) || id === "bee" ? 68 : 94,
@@ -6212,19 +6291,24 @@ void main() {
         const length = mix(clips.walk.stride, clips.run.stride, s.gaitMix);
         s.gaitPhase = frac(s.gaitPhase + moved / max12(8, length * scale));
         s.lookYaw = mix(s.lookYaw, target ? clamp(wrapAngle(heading - s.yaw), -0.62, 0.62) : 0, follow(8, dt));
+        if (dog) updateDogTail(s, dt, scale);
       },
       apply(s, p2) {
         p2.root.yaw = wrapAngle(p2.root.yaw + s.yaw);
+        if (dog) {
+          p2.tail.flexSide = s.tailChainSide.map((value, i) => value + (p2.tail.flexSide?.[i] ?? 0));
+          p2.tail.flexUp = s.tailChainUp.map((value, i) => value + (p2.tail.flexUp?.[i] ?? 0));
+        }
         if (s.lift > 0) {
           p2.root.y += s.lift;
           const air = smoothstep(0, 18, s.lift);
           p2.root.roll += clamp(s.travelVx / 900, -0.3, 0.3) * air;
-          if (isBird(id)) p2.legFL.y = p2.legFR.y = air * (16 + 7 * sin15(19 * s.clipTime));
+          if (isBird(id)) p2.legFL.y = p2.legFR.y = air * (16 + 7 * sin16(19 * s.clipTime));
           else if (id === "snail" || id === "turtle") p2.fx.flourish = air;
           else {
             p2.legBL.y += air * 6;
             p2.legBR.y += air * 6;
-            p2.tail.side += 0.36 * sin15(7 * s.clipTime) * air;
+            p2.tail.side += 0.36 * sin16(7 * s.clipTime) * air;
           }
         }
         if (s.clip !== "sleep" && s.clip !== "lieDown") {
@@ -6367,7 +6451,7 @@ void main() {
   }
 
   // src/animals/cat/dynamics.js
-  var { sin: sin16, cos: cos16, abs: abs14, min: min12, max: max14 } = Math;
+  var { sin: sin17, cos: cos17, abs: abs14, min: min12, max: max14 } = Math;
   function updateDynamics(cat2, dt, { random, scale, moved, prevSpeed, maxWalk, maxTurn, yawErr, isSwiping, target, heading, isSleeping }) {
     const decel = max14(0, (prevSpeed - cat2.speed) / max14(dt, 1e-3));
     cat2.brakeTilt = mix(cat2.brakeTilt, clamp(decel / (1850 * scale), 0, 1), follow(12, dt));
@@ -6378,10 +6462,10 @@ void main() {
     const accel = (cat2.speed - cat2.prevSpeed) / max14(8e-3, dt);
     const accelNorm = clamp(accel / (1400 * max14(0.4, scale)), -1, 1);
     const speedRatio = clamp(cat2.speed / max14(1, maxWalk * 2), 0, 1);
-    const gaitBounce = speedRatio * sin16(cat2.gaitPhase * 2 * TAU) * (0.14 + 0.16 * cat2.gaitMix);
+    const gaitBounce = speedRatio * sin17(cat2.gaitPhase * 2 * TAU) * (0.14 + 0.16 * cat2.gaitMix);
     const swipeKick = isSwiping && cat2.clipTime < 0.08 ? 0.28 : 0;
     const calmLife = isSleeping ? 0 : 0.045 + 0.04 * (cat2.personality?.playful ?? 0.5);
-    const idleWave = calmLife * (sin16(cat2.tailTime * 2.15) + 0.45 * sin16(cat2.tailTime * 3.7 + 1.1));
+    const idleWave = calmLife * (sin17(cat2.tailTime * 2.15) + 0.45 * sin17(cat2.tailTime * 3.7 + 1.1));
     const baseSideDrive = -cat2.turnRate * 0.095 + cat2.bankRoll * 0.12;
     const baseUpDrive = -accelNorm * 0.26 + cat2.brakeTilt * 0.24 + gaitBounce + swipeKick;
     const sideArr = cat2.tailChainSide;
@@ -6397,7 +6481,7 @@ void main() {
         const c = mix(14.5, 5, fracB);
         const tipSway = fracB * fracB * idleWave;
         const targetSide = b === 0 ? baseSideDrive : sideArr[b - 1] * 1.1 + tipSway;
-        const targetUp = b === 0 ? baseUpDrive : upArr[b - 1] * 1.06 + fracB * 0.03 * sin16(cat2.tailTime * 1.6);
+        const targetUp = b === 0 ? baseUpDrive : upArr[b - 1] * 1.06 + fracB * 0.03 * sin17(cat2.tailTime * 1.6);
         sideVel[b] += ((targetSide - sideArr[b]) * k - sideVel[b] * c) * h;
         sideArr[b] = clamp(sideArr[b] + sideVel[b] * h, -0.58, 0.58);
         upVel[b] += ((targetUp - upArr[b]) * k - upVel[b] * c) * h;
@@ -6435,7 +6519,7 @@ void main() {
     cat2.lookYaw = mix(cat2.lookYaw, gazeTarget, follow(12, dt));
     const targetMix = smoothstep(maxWalk * 0.85, maxWalk * 2.1, cat2.speed);
     cat2.gaitMix = mix(cat2.gaitMix, targetMix, follow(targetMix > cat2.gaitMix ? 7 : 6, dt));
-    const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat2.gaitMix) * scale * (1 - 0.22 * cos16(cat2.yaw) ** 2);
+    const stridePx = mix(WALK_CFG.stride, RUN_CFG.stride, cat2.gaitMix) * scale * (1 - 0.22 * cos17(cat2.yaw) ** 2);
     if (moved > 0.01) cat2.gaitPhase = frac(cat2.gaitPhase + moved / max14(10, stridePx));
     const ax = clamp((cat2.travelVx - cat2.prevVx) / max14(0.016, dt), -2400, 2400);
     const az = clamp((cat2.travelVz - cat2.prevVz) / max14(0.016, dt), -2400, 2400);
@@ -6492,7 +6576,7 @@ void main() {
     );
     if (cat2.lift > 0.01) {
       const air = smoothstep(0, 18, cat2.lift);
-      const cy = cos16(cat2.yaw), sy = sin16(cat2.yaw);
+      const cy = cos17(cat2.yaw), sy = sin17(cat2.yaw);
       const swFwd = cat2.swingX * sy + cat2.swingZ * cy;
       const swSide = cat2.swingX * cy - cat2.swingZ * sy;
       const tailSide = cat2.tailSwingX * cy - cat2.swingZ * sy;
@@ -6570,7 +6654,7 @@ void main() {
   }
 
   // src/engine/motion.js
-  var { sin: sin17, cos: cos17, sqrt: sqrt8, abs: abs15, min: min13, max: max15 } = Math;
+  var { sin: sin18, cos: cos18, sqrt: sqrt8, abs: abs15, min: min13, max: max15 } = Math;
   function steer(actor, dt, config, input) {
     const { heading, canMove, aim, dist, stopDist, scale, speedFactor, bounds, externalMotion, pursuit, runTired } = input;
     const { maxTurn, walk: walk2, run: run3, accelerate, brake, decelerate, near, far } = config;
@@ -6587,7 +6671,7 @@ void main() {
     const speedCap = runTired ? maxWalk : pursuit == null ? mix(maxWalk, maxRun, runFactor) : mix(maxWalk * 0.85, run3 * scale * 0.92, pursuit * smoothstep(20 * scale, 54 * scale, dist));
     const gap = max15(0, dist - stopDist);
     const brakeLimit = sqrt8(2 * brake * scale * gap);
-    const align = max15(0, cos17(yawErr));
+    const align = max15(0, cos18(yawErr));
     const wantedSpeed = canMove && actor.following ? min13(speedCap, brakeLimit) * align : 0;
     const prevSpeed = actor.speed;
     const accel = wantedSpeed > actor.speed ? accelerate * scale : decelerate * scale;
@@ -6595,7 +6679,7 @@ void main() {
     if (actor.speed < 1.5) actor.speed = 0;
     if (!externalMotion) {
       const stepDist = actor.speed * dt;
-      const nextPos = bounds(actor.x + sin17(actor.yaw) * stepDist, actor.y + cos17(actor.yaw) * stepDist);
+      const nextPos = bounds(actor.x + sin18(actor.yaw) * stepDist, actor.y + cos18(actor.yaw) * stepDist);
       actor.x = nextPos.x;
       actor.y = nextPos.y;
     }
@@ -6612,7 +6696,7 @@ void main() {
   }
 
   // src/animals/cat/rest.js
-  var { sin: sin18, PI: PI8, pow: pow5 } = Math;
+  var { sin: sin19, PI: PI8, pow: pow5 } = Math;
   var SIT_BASE = Pose.make({
     pelvis: { y: 13, z: -5.5 },
     chest: { y: 28.5, z: 3.2 },
@@ -6717,7 +6801,7 @@ void main() {
   function addHeadShake(p2, q, a, b, cycles) {
     if (q <= a || q >= b) return;
     const w = (q - a) / (b - a);
-    const env = pow5(sin18(PI8 * w), 1.2);
+    const env = pow5(sin19(PI8 * w), 1.2);
     const s0 = sinC(cycles * w), s1 = sinC(cycles * w - 0.16);
     p2.head.roll += 16 * DEG * env * s0;
     p2.head.yaw += 13 * DEG * env * s0;
@@ -6748,7 +6832,7 @@ void main() {
   }
 
   // src/animals/cat/interaction.js
-  var { sin: sin19, cos: cos18, abs: abs16, max: max16, PI: PI9 } = Math;
+  var { sin: sin20, cos: cos19, abs: abs16, max: max16, PI: PI9 } = Math;
   var pounceSeq = (() => {
     const crouch = Pose.over(IDLE_0, {
       pelvis: { y: 24.5, z: -14.5 },
@@ -6824,13 +6908,13 @@ void main() {
     const p2 = pounceSeq(q);
     if (q > 0.08 && q < 0.47) {
       const w = (q - 0.08) / 0.39;
-      const env = sin19(PI9 * w);
-      const wig = sin19(w * TAU * 2);
+      const env = sin20(PI9 * w);
+      const wig = sin20(w * TAU * 2);
       p2.pelvis.x += 2.4 * env * wig;
       p2.pelvis.roll += 6 * DEG * env * wig;
-      p2.tail.side += 20 * DEG * env * sin19(w * TAU * 2 - 0.65);
-      p2.tail.curlSide += 40 * DEG * env * sin19(w * TAU * 2 - 1.35);
-      p2.tail.curlUp += 12 * DEG * env * sin19(w * TAU * 2 - 0.9);
+      p2.tail.side += 20 * DEG * env * sin20(w * TAU * 2 - 0.65);
+      p2.tail.curlSide += 40 * DEG * env * sin20(w * TAU * 2 - 1.35);
+      p2.tail.curlUp += 12 * DEG * env * sin20(w * TAU * 2 - 0.9);
       p2.tail.wave = 0.44 * env;
       p2.tail.phase = -w * TAU * 2;
     } else if (q >= 0.47 && q < 0.9) {
@@ -6849,7 +6933,7 @@ void main() {
     const cyc = frac(clamp((q - 0.12) / 0.76) * 2);
     const lick = hold4(cyc, 0, 0.18, 0.32, 0.48);
     const sweep2 = clamp((cyc - 0.4) / 0.54);
-    const arc3 = sin19(PI9 * sweep2);
+    const arc3 = sin20(PI9 * sweep2);
     const earBrush = bump(sweep2, 0.48, 0.2);
     p2.chest.y += 1.5 * active;
     p2.head.x -= 1.6 * active - 1.2 * lick;
@@ -6859,7 +6943,7 @@ void main() {
     p2.head.pitch += (10 * active + 10 * lick - 6 * arc3) * DEG;
     p2.head.roll += (10 * active + 8 * arc3) * DEG;
     const lickPos = V3(-9.5, 27.5, 24.5);
-    const wipePos = V3(-15.5 + 3 * sweep2, 34 + 10 * arc3, 18.5 + 3.5 * cos18(PI9 * sweep2));
+    const wipePos = V3(-15.5 + 3 * sweep2, 34 + 10 * arc3, 18.5 + 3.5 * cos19(PI9 * sweep2));
     const goal = lerp3(wipePos, lickPos, lick);
     p2.legFR.x = mix(p2.legFR.x, goal.x, active);
     p2.legFR.y = mix(p2.legFR.y, goal.y, active);
@@ -7043,7 +7127,7 @@ void main() {
   };
 
   // src/animals/cat/behavior.js
-  var { sin: sin20, cos: cos19, abs: abs17, min: min14, max: max17, hypot: hypot8, atan2: atan26 } = Math;
+  var { sin: sin21, cos: cos20, abs: abs17, min: min14, max: max17, hypot: hypot8, atan2: atan26 } = Math;
   var motion = {
     maxTurn: 540 * DEG,
     walk: 110,
@@ -7169,7 +7253,7 @@ void main() {
       const { scale, topY, bottomY, bounds } = world;
       const sc = max17(0.4, scale);
       const neckY = 41 * sc * 0.927;
-      const neckX = sin20(cat2.yaw) * 9 * sc;
+      const neckX = sin21(cat2.yaw) * 9 * sc;
       const defaultLift = 38;
       const desiredY = y + neckY + defaultLift * sc * 0.927;
       const p2 = bounds(x - neckX, desiredY);
@@ -7239,7 +7323,7 @@ void main() {
         cat2.pounce = id === "pounce" ? { hitDone: false } : null;
         transitionTo(id, 0.18);
       } else if (id === "sit") transitionTo("sit", 0.22);
-      else if (id === "paw") transitionTo(sin20(cat2.yaw) >= 0 ? "pawLeft" : "pawRight", 0.1);
+      else if (id === "paw") transitionTo(sin21(cat2.yaw) >= 0 ? "pawLeft" : "pawRight", 0.1);
       else if (id === "roll" || id === "rollForward") {
         cat2.mode = "follow";
         cat2.speed = 0;
@@ -7347,7 +7431,7 @@ void main() {
         const speedSq = toy.vx * toy.vx + toy.vy * toy.vy;
         const eta = speedSq > (240 * scale) ** 2 ? (dx2 * toy.vx + dy2 * toy.vy) / speedSq : -1;
         if (eta > 0.22 && eta < 0.48 && hypot8(dx2 - toy.vx * eta, dy2 - toy.vy * eta) < 29 * scale) {
-          const front = dx2 * sin20(cat2.yaw) + dy2 * cos19(cat2.yaw) < 0;
+          const front = dx2 * sin21(cat2.yaw) + dy2 * cos20(cat2.yaw) < 0;
           selectMode(front ? "roll" : "rollForward");
         }
       }
@@ -7356,7 +7440,7 @@ void main() {
         const direction = cat2.clip === "rollForward" ? 1 : -1;
         const travelled = (q) => smoothstep(0.06, 0.96, clamp(q)) * (dynamics?.dodgeDistance ?? 122) * scale * direction;
         const distance2 = travelled((cat2.clipTime + dt) / duration) - travelled(cat2.clipTime / duration);
-        const ground = bounds(cat2.x + sin20(cat2.yaw) * distance2, cat2.y + cos19(cat2.yaw) * distance2);
+        const ground = bounds(cat2.x + sin21(cat2.yaw) * distance2, cat2.y + cos20(cat2.yaw) * distance2);
         cat2.x = ground.x;
         cat2.y = ground.y;
         player.advance(dt);
@@ -7407,7 +7491,7 @@ void main() {
         dist = hypot8(dx, dy);
         heading = atan26(dx, dy);
       }
-      const dirY = abs17(cos19(heading));
+      const dirY = abs17(cos20(heading));
       const direct = Boolean(world.directMove) && !playingBall && !cat2.returning;
       const stopDist = shot ? (shot.ready ? 62 : 5) * scale : playingBall ? scale * mix(42, 28, dirY * dirY) : direct ? scale * 8 : scale * 44;
       const startDist = stopDist + scale * (shot ? 3 : playingBall ? 14 : direct ? 4 : 18);
@@ -7477,8 +7561,8 @@ void main() {
             const pErr = wrapAngle(aHead - cat2.yaw);
             cat2.yaw = wrapAngle(cat2.yaw + clamp(pErr * 6, -360 * DEG, 360 * DEG) * dt);
             const reach = animal.id === "dino" ? 48 : 30;
-            const landX = aimX - sin20(cat2.yaw) * reach * scale;
-            const landY = aimY - cos19(cat2.yaw) * reach * SE * scale;
+            const landX = aimX - sin21(cat2.yaw) * reach * scale;
+            const landY = aimY - cos20(cat2.yaw) * reach * SE * scale;
             const ldx = landX - cat2.x, ldy = landY - cat2.y;
             const lDist = hypot8(ldx, ldy);
             const remT = max17(0.04, (0.73 - qP) * curDef.duration);
@@ -7680,7 +7764,7 @@ void main() {
   }
 
   // src/animals/companions/tricks.js
-  var { sin: sin21, cos: cos20, abs: abs18 } = Math;
+  var { sin: sin22, cos: cos21, abs: abs18 } = Math;
   var tricks = { raccoon: "搓搓小手", cockatiel: "竖冠点头", cornSnake: "探头吐信", lamb: "甩甩绒毛", rabbit: "侧耳听声" };
   function signature(id, clips) {
     if (!tricks[id]) return;
@@ -7696,37 +7780,37 @@ void main() {
         p2.head.y += 4 * k;
         p2.head.z -= 12 * k;
         p2.head.pitch += 0.3 * k;
-        p2.head.roll += 0.14 * sin21(2 * t) * k;
+        p2.head.roll += 0.14 * sin22(2 * t) * k;
         p2.tail.side += 0.91 * k;
         for (const d of [-1, 1]) {
           const paw = p2[d > 0 ? "legFL" : "legFR"];
           paw.x = d * (8.8 - 4.1 * k);
-          paw.y = k * (18 + d * 3.6 * sin21(6 * t));
-          paw.z += k * (7 + d * 3 * cos20(6 * t));
+          paw.y = k * (18 + d * 3.6 * sin22(6 * t));
+          paw.z += k * (7 + d * 3 * cos21(6 * t));
           paw.curl = 0.5 * k;
         }
         p2.eyes.happy = k * smoothstep(0.46, 0.6, q);
       } else if (id === "cockatiel") {
-        p2.head.pitch += 0.34 * sin21(4 * t) * k;
-        p2.head.roll += 0.27 * cos20(2 * t) * k;
-        p2.head.y += 4 * k * cos20(4 * t);
+        p2.head.pitch += 0.34 * sin22(4 * t) * k;
+        p2.head.roll += 0.27 * cos21(2 * t) * k;
+        p2.head.y += 4 * k * cos21(4 * t);
         p2.earL.pitch += 1.3 * k;
-        p2.mouth.open = k * abs18(sin21(t * 4));
-        p2.legFL.y = p2.legFR.y = 16 * k * (1 + cos20(4 * t));
+        p2.mouth.open = k * abs18(sin22(t * 4));
+        p2.legFL.y = p2.legFR.y = 16 * k * (1 + cos21(4 * t));
       } else if (id === "cornSnake") {
         p2.head.y += 27 * k;
         p2.head.z += 12 * k;
-        p2.head.yaw += 0.54 * sin21(t * 2) * k;
-        p2.head.x += 7 * sin21(2 * t) * k;
+        p2.head.yaw += 0.54 * sin22(t * 2) * k;
+        p2.head.x += 7 * sin22(2 * t) * k;
         p2.head.pitch -= 0.12 * k;
       } else if (id === "lamb") {
-        p2.root.roll += 0.14 * sin21(6 * t) * k;
-        p2.head.yaw += 0.56 * sin21(6 * t - 0.5) * k;
-        p2.earL.pitch += 0.44 * sin21(6 * t - 1.2) * k;
-        p2.earR.pitch -= 0.44 * sin21(6 * t - 1.35) * k;
+        p2.root.roll += 0.14 * sin22(6 * t) * k;
+        p2.head.yaw += 0.56 * sin22(6 * t - 0.5) * k;
+        p2.earL.pitch += 0.44 * sin22(6 * t - 1.2) * k;
+        p2.earR.pitch -= 0.44 * sin22(6 * t - 1.35) * k;
         p2.eyes.happy = k;
       } else {
-        const turn = sin21(t);
+        const turn = sin22(t);
         p2.head.roll += 0.38 * turn * k;
         p2.earL.pitch -= k * (0.42 + 0.61 * turn);
         p2.earR.pitch -= k * (0.42 - 0.61 * turn);
@@ -7739,7 +7823,8 @@ void main() {
   }
 
   // src/animals/companions/dino.js
-  var { sin: sin22, cos: cos21, max: max18, abs: abs19 } = Math;
+  var { sin: sin23, cos: cos22, max: max18, abs: abs19 } = Math;
+  var DINO_TAIL_SEGMENTS = 6;
   var bones2 = [
     { id: "pelvis", parent: "root", point: (r) => r.hips },
     { id: "spine", parent: "pelvis", point: (r) => r.spine },
@@ -7761,12 +7846,12 @@ void main() {
       { id: leg + "Floor", parent: leg + "Paw", point: (r) => r.legs[leg].floor, contact: leg, markerOnly: true }
     );
   }
-  for (let i = 0; i <= 22; i++) {
-    bones2.push({ id: "coil" + i, parent: i ? "coil" + (i - 1) : "pelvis", point: (r) => {
-      const t = i / 22, phase2 = r.pose.tail.phase;
+  for (let i = 0; i <= DINO_TAIL_SEGMENTS; i++) {
+    bones2.push({ id: "tail" + i, parent: i ? "tail" + (i - 1) : "pelvis", point: (r) => {
+      const t = i / DINO_TAIL_SEGMENTS, phase2 = r.pose.tail.phase;
       const stride2 = r.pose.fx.stride;
-      const swing = r.pose.tail.side + stride2 * 0.52 * sin22(-phase2 - 2.6 * t);
-      return frame(r.hips, r.bodyAxes).at(26 * t * sin22(swing), -10 * t + 7 * t ** 4 + stride2 * t * (17 + 6 * sin22(-phase2 - 3 * t)), -6 - 48 * t + 8 * t * swing * swing);
+      const swing = r.pose.tail.side + stride2 * 0.52 * sin23(-phase2 - 2.6 * t);
+      return frame(r.hips, r.bodyAxes).at(26 * t * sin23(swing), -10 * t + 18 * t ** 4 + stride2 * t * (17 + 6 * sin23(-phase2 - 3 * t)), -6 - 46 * t + 4 * t ** 4 + 8 * t * swing * swing);
     } });
   }
   function constrain2(source, { place0, bodyAxes }) {
@@ -7823,11 +7908,11 @@ void main() {
       const side = d > 0 ? "L" : "R", i = d > 0 ? 0 : 1, input = p2["legF" + side];
       const shoulder = torso.at(d * 12, -4.5 * lap, 5 + 3 * lap);
       const hand = lerp3(
-        torso.at(d * 19, -7 + 0.36 * input.y, 15 + 0.65 * (input.z - 15.5)),
+        torso.at(d * 15.8, -9 + 0.36 * input.y, 13 + 0.65 * (input.z - 15.5)),
         place0(V3(input.x, 12 - 5.6 * clamp(input.y), input.z - 1.5)),
         lap
       );
-      const elbow = frame(lerp3(shoulder, hand, 0.5), bodyAxes).at(d * 3, -1.8, -1.5);
+      const elbow = frame(lerp3(shoulder, hand, 0.5), bodyAxes).at(d * 2.1, -1.8, -1.5);
       rig.arms[side] = { shoulder, elbow, hand };
       rig.mounts[i] = shoulder;
       rig.knees[i] = elbow;
@@ -7852,16 +7937,16 @@ void main() {
       const up = max18(seat, d > 0 ? p2.fx.kick : 0);
       const hip = frame(rig.hips, rig.bodyAxes).at(d * 12, -1 + d * 10 * p2.pelvis.roll, 1);
       const pitch = target.curl - 1.15 * up;
-      const sole = frame(leg.floor, rig.bodyAxes).offset(0, 3.8 + 9 * sin22(max18(0, pitch)), 0, d * 0.09, pitch);
+      const sole = frame(leg.floor, rig.bodyAxes).offset(0, 3.8 + 9 * sin23(max18(0, pitch)), 0, d * 0.09, pitch);
       const paw = sole.origin, foot = sole.at(0, 0, 9);
       const reach = invAxes(rig.bodyAxes, sub3(paw, hip));
       const angle = clamp(0.64 + 0.016 * reach.z + 0.48 * up, 0.22, 1.45);
-      const ankle = frame(paw, rig.bodyAxes).at(0, 11 * cos21(angle), -11 * sin22(angle));
+      const ankle = frame(paw, rig.bodyAxes).at(0, 11 * cos22(angle), -11 * sin23(angle));
       const delta = invAxes(rig.bodyAxes, sub3(ankle, hip));
       const distance2 = Math.hypot(delta.y, delta.z);
       const bend = 12.5 * Math.sqrt(clamp(1 - (distance2 / 33) ** 2, 0.025, 1));
       const tilt2 = Math.atan2(delta.z, max18(7, -delta.y)) * 0.68;
-      const knee = frame(lerp3(hip, ankle, 0.5), rig.bodyAxes).at(d * 1.4, bend * sin22(tilt2), bend * cos21(tilt2));
+      const knee = frame(lerp3(hip, ankle, 0.5), rig.bodyAxes).at(d * 1.4, bend * sin23(tilt2), bend * cos22(tilt2));
       Object.assign(leg, { hip, knee, ankle, paw, foot });
       const i = leg.idx;
       rig.mounts[i] = hip;
@@ -7874,7 +7959,7 @@ void main() {
   var dinoSkeleton = { bones: bones2, constrain: constrain2 };
 
   // src/animals/reptile-eye.js
-  var profiles = {
+  var profiles2 = {
     round: { rx: 3.3, ry: 3.45, rz: 2.05 },
     horizontal: { rx: 3.55, ry: 1.4, rz: 2 },
     vertical: { rx: 1.38, ry: 3.64, rz: 1.94 }
@@ -7884,13 +7969,12 @@ void main() {
     naiwaFrog: "round",
     orangeFrog: "horizontal",
     gecko: "vertical",
-    dino: "horizontal",
     turtle: "round",
     cornSnake: "round",
     chameleon: "round"
   };
   function socketEye(s, rig, id, side, eye, open, ring, part = PUPIL, dx = 0, dy = 0) {
-    const { rx, ry, rz } = profiles[species[id]];
+    const { rx, ry, rz } = profiles2[species[id]];
     const { scale, axes, at: at3 } = eye;
     const blink = 1 - open;
     addOval(s, at3(side * 0.1, 0.2, 0.3), axes, 4.45 * scale, (4.6 - 4.25 * blink) * scale, 1.75 * scale, ring);
@@ -7921,7 +8005,6 @@ void main() {
     snail: [8.3, 1.8, 2.56, 2.72, 0, "bean"],
     gecko: [11.6, 3.2, 3.95, 4.1, 0, "socket"],
     cornSnake: [12, 2.4, 4.55, 4.7, 0, "socket"],
-    dino: [10.8, 7.25, 4.7, 4.85, 0, "socket"],
     rabbit: [10.6, 0.8, 2.95, 4.25, 0, "ruby"],
     lamb: [10, 1.7, 3.55, 1.9, -0.13, "sleepy"],
     raccoon: [9.6, 1.8, 3.1, 3.55, 0, "mask"],
@@ -8019,7 +8102,7 @@ void main() {
   }
 
   // src/animals/companions/garden.js
-  var { sin: sin23, cos: cos22, PI: PI10, abs: abs20 } = Math;
+  var { sin: sin24, cos: cos23, PI: PI10, abs: abs20 } = Math;
   var BASE2 = 60;
   var MARK2 = 61;
   var BIB2 = 62;
@@ -8041,15 +8124,15 @@ void main() {
       const pulse3 = (a, b, c, d) => smoothstep(a, b, q) * (1 - smoothstep(c, d, q));
       const strength = id === "chameleon" ? pulse3(0.32, 0.44, 0.52, 0.68) : id === "gecko" ? pulse3(0.3, 0.48, 0.52, 0.68) : pulse3(0.09, 0.35, 0.62, 0.91);
       p2.fx.flourish = strength;
-      p2.head.roll += 0.17 * sin23(q * TAU) * strength;
+      p2.head.roll += 0.17 * sin24(q * TAU) * strength;
       if (id === "crab") {
         p2.fx.flourish = pulse3(0.18, 0.24, 0.31, 0.42) + pulse3(0.42, 0.48, 0.56, 0.68) + pulse3(0.69, 0.75, 0.81, 0.92);
         p2.legFL.curl = p2.legFR.curl = 0;
         p2.chest.y += 6 * strength;
       } else if (id === "bee") {
-        p2.root.x = sin23(TAU * q) * 17 * strength;
+        p2.root.x = sin24(TAU * q) * 17 * strength;
         p2.root.y += 22 * strength;
-        p2.root.roll += 0.19 * sin23(TAU * q);
+        p2.root.roll += 0.19 * sin24(TAU * q);
       } else if (id === "turtle" || id === "snail") {
         p2.eyes.open *= 1 - strength;
       } else {
@@ -8063,7 +8146,7 @@ void main() {
     const high = smoothstep(18, 45, p2.head.y), t = p2.fx.flourish, phase2 = p2.tail.phase;
     const lift = (p2.chest.y - 24) * 0.23;
     if (id === "bee") {
-      const hover = high * (10 + 3.5 * sin23(phase2 * 2));
+      const hover = high * (10 + 3.5 * sin24(phase2 * 2));
       p2.head.y = 21 + high * 24 + hover;
       p2.head.z *= 0.53;
       p2.chest.y = 20 + hover + lift;
@@ -8075,7 +8158,7 @@ void main() {
       p2.chest.z = 0;
       p2.pelvis.y = p2.chest.y - 4;
       p2.pelvis.z = -5;
-      p2.head.x += sin23(phase2) * 1.5;
+      p2.head.x += sin24(phase2) * 1.5;
       p2.head.y = 23 + 29 * high + lift;
       p2.head.z = 17 - 13 * high + p2.head.z * 0.32;
     } else {
@@ -8101,7 +8184,7 @@ void main() {
     for (let i = 0; i <= steps2; i++) addBall(s, lerp3(a, b, i / steps2), r, part);
   }
   function snail(s, h, b, p2, j, rig) {
-    const ripple = sin23(p2.tail.phase);
+    const ripple = sin24(p2.tail.phase);
     oval2(s, BASE2, b, 0, -2, -10, 16, 8, 36 + 2 * ripple);
     oval2(s, WHITE3, b, 0, -5, -10, 15.8, 5.4, 36 + 2 * ripple);
     const neck = b.at(0, -1, 14);
@@ -8109,9 +8192,9 @@ void main() {
       const t = i / 14;
       addBall(s, bez3(neck, b.at(0, 4, 29), h.at(0, -6, 0), t), 11.8 - 2.7 * t, BASE2);
     }
-    const shell = b.offset(0, 19, -17 + 2 * ripple, 0, -0.1 * ripple);
-    rig.patternFrame = shell;
-    oval2(s, PART_PATTERN, shell, 0, 0, 0, 19, 24, 23);
+    const shell2 = b.offset(0, 19, -17 + 2 * ripple, 0, -0.1 * ripple);
+    rig.patternFrame = shell2;
+    oval2(s, PART_PATTERN, shell2, 0, 0, 0, 19, 24, 23);
     for (const d of sides3) {
       const end = j[d > 0 ? "antennaL" : "antennaR"];
       const k = 1 - 0.9 * p2.fx.flourish;
@@ -8138,11 +8221,11 @@ void main() {
     }
   }
   function turtle(s, b, rig) {
-    const shell = b.offset(0, 2, -12);
-    oval2(s, BIB2, shell, 0, -3, 0, 24.6, 12.6, 28);
-    rig.patternFrame = shell;
-    oval2(s, PART_PATTERN, shell, 0, 0, 0, 24, 22, 27);
-    oval2(s, BASE2, shell, 0, -6, -27, 4, 4, 10);
+    const shell2 = b.offset(0, 2, -12);
+    oval2(s, BIB2, shell2, 0, -3, 0, 24.6, 12.6, 28);
+    rig.patternFrame = shell2;
+    oval2(s, PART_PATTERN, shell2, 0, 0, 0, 24, 22, 27);
+    oval2(s, BASE2, shell2, 0, -6, -27, 4, 4, 10);
   }
   function gecko(s, h, b, p2, rig) {
     const j = rig.joints;
@@ -8162,7 +8245,7 @@ void main() {
     }
     for (let i = 0; i <= 31; i++) {
       const t = i / 31;
-      addBall(s, j["coil" + i], 7.2 + 1.3 * sin23(t * PI10) - 5.9 * t * t, PART_PATTERN);
+      addBall(s, j["coil" + i], 7.2 + 1.3 * sin24(t * PI10) - 5.9 * t * t, PART_PATTERN);
     }
   }
   function chameleon(s, h, b, p2, rig) {
@@ -8174,8 +8257,8 @@ void main() {
     for (const d of sides3) {
       const eye = h.offset(d * 12, 3, 15, d * 0.61);
       const focus = p2.fx.flourish;
-      const x = 0.56 * p2.eyes.lookX + 0.68 * sin23(phase2 + d * 1.7) * (1 - focus) - d * 0.72 * focus;
-      const y = 0.46 * p2.eyes.lookY + 0.47 * cos22(phase2 * 2 + d);
+      const x = 0.56 * p2.eyes.lookX + 0.68 * sin24(phase2 + d * 1.7) * (1 - focus) - d * 0.72 * focus;
+      const y = 0.46 * p2.eyes.lookY + 0.47 * cos23(phase2 * 2 + d);
       const k = p2.eyes.open * (1 - p2.eyes.happy);
       if (k > 0.26) {
         const socket = frame(eye.at(0, 0, 0.48), eye.axes, eye.scale * 1.29);
@@ -8184,7 +8267,7 @@ void main() {
     }
     for (let i = 0; i <= 18; i++) {
       const t = i / 18;
-      ball(s, b, 0, 8 + 12.9 * sin23(t * PI10 / 2), -26 - 28 * t, 12 - 7.2 * t, BASE2);
+      ball(s, b, 0, 8 + 12.9 * sin24(t * PI10 / 2), -26 - 28 * t, 12 - 7.2 * t, BASE2);
     }
     for (let i = 0; i <= 65; i++) addBall(s, j["coil" + i], 4.9 - 3.1 * i / 65, BASE2);
   }
@@ -8230,13 +8313,158 @@ void main() {
     else crawler(s, h, b, p2, id, rig);
   }
 
-  // src/animals/companions/skin.js
-  var { sin: sin24, cos: cos23, abs: abs21, max: max20, hypot: hypot9 } = Math;
+  // src/animals/companions/dino-head.js
   var BASE3 = 60;
-  var MARK3 = 61;
   var BIB3 = 62;
   var INK4 = 63;
   var PINK3 = 64;
+  var RIM = 65;
+  var { abs: abs21, asin, atan2: atan27, cos: cos24, hypot: hypot9, max: max20, PI: PI11, sin: sin25 } = Math;
+  var around = 96;
+  var rows = 15;
+  var quarter = PI11 / 2;
+  var mouthEdge = (a) => smoothstep(1.82, 1.56, abs21(a));
+  var scallop = (a) => 1.6 * asin(0.94 * cos24(15 * a)) / asin(0.94) * mouthEdge(a);
+  function shell(a, latitude, open = 0) {
+    const front = cos24(a), height = sin25(latitude), radius = cos24(latitude);
+    const side = sin25(a);
+    const width = radius * (abs21(side) ** 2.25 + abs21(front) ** 2.25) ** (-1 / 2.25);
+    const fullness = (radius ** 2.7 + abs21(height) ** 2.7) ** (-1 / 2.7);
+    const brow = 1.7 * smoothstep(0.48, 0.06, abs21(abs21(a) - 1)) * smoothstep(0.38, 0.05, abs21(latitude - 0.77));
+    const jaw = latitude <= 0 ? open * smoothstep(-0.22, 0.85, front) * radius : 0;
+    const teeth = scallop(a) * smoothstep(0.35, 0.08, abs21(latitude));
+    const mouth2 = 4.4 * smoothstep(0.95, -0.17, front) * smoothstep(-0.92, -0.17, front);
+    const muzzleFront = max20(0, front);
+    const snout = 5 * height * height * radius * muzzleFront ** 2;
+    const noseProfile = 3.4 * muzzleFront ** 4 * smoothstep(-0.74, -0.16, latitude) * smoothstep(1.02, 0.31, latitude);
+    return V3(
+      (19.6 + 0.45 * brow - jaw) * side * width * fullness,
+      -7.2 + radius * mouth2 + teeth + (height >= 0 ? 26 * height * fullness + brow : 10.2 * height * fullness) - 17 * jaw,
+      3 + 23.6 * front * width * fullness - 7.5 * smoothstep(0, 1, height) + snout + noseProfile - 3.8 * jaw
+    );
+  }
+  function onCrown(h, a, lat) {
+    const p2 = shell(a, lat);
+    const across = sub3(shell(a + 5e-3, lat), shell(a - 5e-3, lat));
+    const up = sub3(shell(a, lat + 5e-3), shell(a, lat - 5e-3));
+    const n = cross3(across, up);
+    return h.offset(p2.x, p2.y, p2.z, atan27(n.x, n.z), -atan27(n.y, hypot9(n.x, n.z)));
+  }
+  function drawDinoHead(s, rig, h) {
+    const { eyes, mouth: mouth2 } = rig.pose;
+    const open = clamp(mouth2.open);
+    const lift = (a) => 0.025 * mouthEdge(a);
+    const drop = (a) => 0.053 * mouthEdge(a);
+    const angle = (u) => TAU * (u - 0.5);
+    const lining = (a, t) => {
+      const p2 = lerp3(shell(a, lift(a)), shell(a, -drop(a), open), t);
+      const inset = 2.4 * open * sin25(PI11 * t) * smoothstep(1.86, 0.82, abs21(a));
+      return V3(p2.x - inset * sin25(a), p2.y, p2.z - inset * cos24(a));
+    };
+    const patch = (part, columns, height, point2) => addSurfacePatch(s, part, columns, height, (u, t) => {
+      const p2 = point2(u, t);
+      return h.at(p2.x, p2.y, p2.z);
+    });
+    patch(BASE3, around, rows, (u, t) => {
+      const a = angle(u);
+      return shell(a, lift(a) + (quarter - lift(a)) * t);
+    });
+    const lower = (a, t) => {
+      const limit = drop(a);
+      return shell(a, -(limit + (quarter - limit) * t), open);
+    };
+    const first = 16, last = around - first;
+    for (const [start, end, part] of [[0, first, BASE3], [first, last, BIB3], [last, around, BASE3]]) {
+      patch(part, end - start, rows, (u, t) => lower(angle((start + (end - start) * u) / around), t));
+    }
+    patch(INK4, around, 4, (u, t) => lining(angle(u), t));
+    if (open > 0.12) patch(PINK3, 20, 4, (u, t) => {
+      const a = (2 * u - 1) * 0.54;
+      const center2 = 0.73, half = 0.15 * sin25(PI11 * u) * smoothstep(0.12, 0.66, open);
+      const p2 = lining(a, center2 + (2 * t - 1) * half);
+      return V3(p2.x + 0.8 * sin25(a), p2.y - scallop(a), p2.z + 0.8 * cos24(a));
+    });
+    const center = lining(0, 0.42);
+    rig.mouthOrigin = h.at(center.x, center.y, center.z);
+    const scale = h.scale;
+    rig.neckGeom.headOvals = [
+      { cy: 3 * scale, cz: -5 * scale, rx: 19.8 * scale, ry: 16.8 * scale, rz: 16.8 * scale },
+      { cy: -4 * scale, cz: 11.6 * scale, rx: 16.4 * scale, ry: 11 * scale, rz: 18.4 * scale }
+    ];
+    for (const side of [-1, 1]) {
+      const nostril = onCrown(h, side * 0.49, 0.43);
+      const tilted = nostril.offset(0, 0, 0, 0, 0, side * 0.38);
+      oval2(s, INK4, tilted, 0, 0, -0.12, 0.85, 1.33, 0.57);
+      const eye = onCrown(h, side * 0.98, 0.49);
+      const blink = clamp(eyes.open) * (1 - 0.38 * clamp(eyes.happy));
+      if (eyes.dizzy > 0.25) {
+        for (let i = 0; i <= 16; i++) {
+          const t = i / 16, a = 2 * TAU * t;
+          oval2(s, INK4, eye, 2.8 * t * cos24(a), 3.1 * t * sin25(a), 0.2, 0.57, 0.57, 0.55);
+        }
+      } else if (blink < 0.24 || eyes.happy > 0.71) {
+        for (let i = -5; i <= 5; i++) {
+          const u = i / 5;
+          const y = (eyes.happy > 0.4 ? 0.95 : -0.64) * (1 - u * u);
+          oval2(s, INK4, eye, 2.8 * u, y, -0.19 * u * u, 0.75, 0.72, 0.58);
+        }
+      } else {
+        oval2(s, RIM, eye, 0, 0, -0.27, 3.66, 4.48 * blink, 0.88);
+        const pupil = eye.offset(clamp(eyes.lookX, -1, 1) * 0.73, clamp(eyes.lookY, -1, 1) * 0.52 * blink, 0.05);
+        addPupil(s, rig, side, pupil.origin, pupil.axes, 3.22 * scale, 4.03 * blink * scale, 0.94 * scale);
+      }
+    }
+  }
+
+  // src/animals/companions/dino-body.js
+  var { atan2: atan28, cos: cos25, max: max21, sin: sin26 } = Math;
+  var BASE4 = 60;
+  var BIB4 = 62;
+  function drawDinoBody(s, rig) {
+    const body = frame(rig.hips, rig.bodyAxes);
+    const local = (p2) => invAxes(body.axes, sub3(p2, body.origin));
+    const chest = local(rig.chest), head = local(rig.head);
+    const neck = lerp3(chest, head, 0.53);
+    const centers = [
+      V3(0, -13, -2),
+      V3(0, -6, -2),
+      lerp3(V3(), chest, 0.3),
+      chest,
+      neck,
+      lerp3(neck, head, 0.74)
+    ];
+    const radii = [V3(), V3(13, 13.3), V3(18.1, 18.4), V3(14, 13.8), V3(10.7, 11.2), V3()];
+    const lean = atan28(rig.forward.z, max21(0.56, rig.forward.y));
+    const rows2 = 24;
+    const rings = Array.from({ length: rows2 + 1 }, (_, i) => {
+      const t = i / rows2;
+      const pitch = lean * smoothstep(1, 0.35, t);
+      const { x, y } = sampleSpline(radii, t);
+      return { center: sampleSpline(centers, t), width: x, depth: y, pitch };
+    });
+    const seam = (t) => 1.05 + 0.32 * sin26(Math.PI * t);
+    for (const [part, columns] of [[BIB4, 24], [BASE4, 40]]) {
+      addSurfacePatch(s, part, columns, rows2, (u, t) => {
+        const edge = seam(t);
+        const a = part === BIB4 ? (2 * u - 1) * edge : edge + u * (TAU - 2 * edge);
+        const { center, width, depth, pitch } = rings[Math.round(t * rows2)];
+        const z = depth * cos25(a);
+        return body.at(center.x + width * sin26(a), center.y - z * sin26(pitch), center.z + z * cos25(pitch));
+      });
+    }
+    for (const i of [11, 15, 19]) {
+      const { center, width, depth } = rings[i];
+      rig.neckGeom.bodyBalls.push({ c: body.at(center.x, center.y, center.z), r: (width + depth) / 2 });
+    }
+  }
+
+  // src/animals/companions/skin.js
+  var { sin: sin27, cos: cos26, abs: abs22, max: max22, hypot: hypot10 } = Math;
+  var BASE5 = 60;
+  var MARK3 = 61;
+  var BIB5 = 62;
+  var INK5 = 63;
+  var PINK4 = 64;
   var WHITE4 = 65;
   var LIP2 = 66;
   var sides4 = [-1, 1];
@@ -8246,36 +8474,36 @@ void main() {
     return {
       companion: true,
       orbitEyes: id === "chameleon" || id === "crab",
-      eyeLift: id === "dino" ? 5.6 : 0,
+      customHead: id === "dino",
       customEars: !upright.has(id),
       customTail: true,
-      headOnly: garden2 || id === "cornSnake",
+      headOnly: garden2 || id === "cornSnake" || id === "dino",
       customLegs: id === "dino",
       ear: mark,
       earHeight: id === "corgi" ? 1.32 : 0.93,
       bodyWidth: id === "dachshund" ? 0.84 : id === "lamb" ? 1.13 : 1,
       head(x, y, z) {
-        const a = abs21(x);
+        const a = abs22(x);
         if (id === "raccoon" && z > 1) {
-          const m = hypot9((a - 11) / 10.4, (y - 1.7 + 0.28 * (a - 10)) / 6.5);
+          const m = hypot10((a - 11) / 10.4, (y - 1.7 + 0.28 * (a - 10)) / 6.5);
           if (m < 1) return mark;
           if (m < 1.33 || y < -3) return bib;
         }
         if (id === "lamb") return mark;
-        if (id === "borderCollie" && z > 4 && hypot9(a - 10, 1.7 * (y - 8)) < 3.1) return white2;
-        if ((id === "crab" || id === "snail" || id === "bee") && z > 4 && hypot9(a - 13.6, 1.72 * (y + (id === "crab" ? -3 : 3.6))) < 3.9) return pink3;
+        if (id === "borderCollie" && z > 4 && hypot10(a - 10, 1.7 * (y - 8)) < 3.1) return white2;
+        if ((id === "crab" || id === "snail" || id === "bee") && z > 4 && hypot10(a - 13.6, 1.72 * (y + (id === "crab" ? -3 : 3.6))) < 3.9) return pink3;
         if (id === "gecko") {
           if (y < -5.1 + 3e-3 * a * a) return bib;
-          if (z > 4 && hypot9(a - 18, 1.48 * (y - 2)) < 2.6) return mark;
-          if (y > 9 && hypot9(a - 6, z + 3) < 3.4) return mark;
+          if (z > 4 && hypot10(a - 18, 1.48 * (y - 2)) < 2.6) return mark;
+          if (y > 9 && hypot10(a - 6, z + 3) < 3.4) return mark;
         }
         if (id === "chameleon" && y < -8 + 7e-3 * a * a) return bib;
-        if (id === "cornSnake" && y > 5 && hypot9(0.82 * x, z + 2) < 9) return mark;
-        if (id === "dalmatian" && hypot9(x + 12, y - 5) < 8) return mark;
+        if (id === "cornSnake" && y > 5 && hypot10(0.82 * x, z + 2) < 9) return mark;
+        if (id === "dalmatian" && hypot10(x + 12, y - 5) < 8) return mark;
         if (z > 1) {
-          if (blaze.has(id) && a < 3 + max20(0, 4 - y) * 0.55) return bib;
+          if (blaze.has(id) && a < 3 + max22(0, 4 - y) * 0.55) return bib;
           if (id === "husky" && y < 8 - 0.05 * (a - 10) ** 2) return bib;
-          if ((id === "shiba" || id === "dachshund") && hypot9(a - 9, 1.6 * (y - 7)) < 3.3) return bib;
+          if ((id === "shiba" || id === "dachshund") && hypot10(a - 9, 1.6 * (y - 7)) < 3.3) return bib;
           if (dog && y < -5 + 0.15 * a) return bib;
         }
         return base;
@@ -8284,34 +8512,34 @@ void main() {
       pattern(x, y, z) {
         if (id === "turtle") {
           if (y < 1.6) return bib;
-          const seam = abs21(y - 14.8) < 1.12 || y < 15 && abs21(sin24(4 * Math.atan2(x, z))) * hypot9(x, z) < 4.1;
+          const seam = abs22(y - 14.8) < 1.12 || y < 15 && abs22(sin27(4 * Math.atan2(x, z))) * hypot10(x, z) < 4.1;
           return seam ? blend32(mark, ink, 0.52) : mark;
         }
         if (id === "gecko") {
-          if (z < -16) return cos23((z + 20) * 0.53) > 0.45 ? mark : base;
-          if (abs21(x) > 9 && (hypot9(y - 6, z + 7) < 2.8 || hypot9(y - 3, z - 1) < 2.15 || hypot9(y + 3, z + 5) < 1.8)) return mark;
+          if (z < -16) return cos26((z + 20) * 0.53) > 0.45 ? mark : base;
+          if (abs22(x) > 9 && (hypot10(y - 6, z + 7) < 2.8 || hypot10(y - 3, z - 1) < 2.15 || hypot10(y + 3, z + 5) < 1.8)) return mark;
           return base;
         }
         if (id === "chameleon") {
           if (y < -9) return bib;
           const v = (z - 0.23 * y + 28) / 11;
-          return y > 3 && abs21(v - Math.round(v)) < 0.016 * (y - 3) ? mark : base;
+          return y > 3 && abs22(v - Math.round(v)) < 0.016 * (y - 3) ? mark : base;
         }
-        if (id === "bee") return abs21(y - 1) < 3.6 || abs21(y + 10) < 3.4 ? mark : base;
+        if (id === "bee") return abs22(y - 1) < 3.6 || abs22(y + 10) < 3.4 ? mark : base;
         if (id === "snail") {
-          const r2 = hypot9(y / 24, z / 23);
+          const r2 = hypot10(y / 24, z / 23);
           const a = Math.atan2(y / 24, z / 23) + 1.2 + (r2 - 0.82) * 12.9;
-          return r2 < 0.92 && (r2 < 0.09 || cos23(a) > 0.54) ? bib : mark;
+          return r2 < 0.92 && (r2 < 0.09 || cos26(a) > 0.54) ? bib : mark;
         }
         const t = clamp((8 - z) / 91), r = 10 - 8 * t ** 3;
         const h = (y - 10 + 8 * t ** 3) / r;
         if (h < -0.38) return bib;
-        return cos23(52.36 * t) > 1.3 - 2 * h ? mark : base;
+        return cos26(52.36 * t) > 1.3 - 2 * h ? mark : base;
       },
       body(u, h, x) {
         if (id === "beagle" && h > 0 && u < 0.85) return mark;
-        if (id === "dalmatian" && sin24(16 * u + 0.22 * x) * cos23(0.37 * h + 0.22 * x) > 0.57) return mark;
-        return (dog || id === "dino") && (h < -9 || u > 1.02 && h < 0) ? bib : base;
+        if (id === "dalmatian" && sin27(16 * u + 0.22 * x) * cos26(0.37 * h + 0.22 * x) > 0.57) return mark;
+        return dog && (h < -9 || u > 1.02 && h < 0) ? bib : base;
       },
       leg: (h) => h < 5 ? bib : base
     };
@@ -8323,32 +8551,35 @@ void main() {
       if (!upright.has(id)) {
         const bounce = (d > 0 ? p2.earL : p2.earR).pitch;
         const ear = h.offset(d * 21, 3, 1, 0, 0.21 + bounce, -d * 0.23);
-        oval2(s, id === "beagle" ? BASE3 : MARK3, ear, 0, 0, 0, 7.6, long ? 17 : 14.5, 10);
+        oval2(s, id === "beagle" ? BASE5 : MARK3, ear, 0, 0, 0, 7.6, long ? 17 : 14.5, 10);
         if (id === "poodle") for (let i = 0; i < 4; i++) ball(s, ear, d * 3, -7 + 4 * i, 5, 6, MARK3);
       }
-      oval2(s, BIB3, h, 3.3 * d, -5.9, 18, 6.2, 5.2, long ? 11 : 7.2);
+      oval2(s, BIB5, h, 3.3 * d, -5.9, 18, 6.2, 5.2, long ? 11 : 7.2);
     }
-    if (id === "poodle") for (let i = -2; i <= 2; i++) ball(s, h, 7 * i, 14 - 1.5 * i * i, 6, 8.5, BASE3);
+    if (id === "poodle") for (let i = -2; i <= 2; i++) ball(s, h, 7 * i, 14 - 1.5 * i * i, 6, 8.5, BASE5);
     const z = long ? 28 : 24.6;
     const small = id === "poodle" || id === "corgi";
     const pant = id === "corgi" || id === "retriever" || id === "husky";
     const grin = id === "shiba" || id === "borderCollie";
-    oval2(s, INK4, h, 0, -2.7, z, small ? 3.5 : long ? 4.9 : 4.25, small ? 2.4 : 2.95, 2.8);
+    oval2(s, INK5, h, 0, -2.7, z, small ? 3.5 : long ? 4.9 : 4.25, small ? 2.4 : 2.95, 2.8);
     if (pant || open > 0.1) {
-      oval2(s, INK4, h, 0, -8.3 - open, z - 0.4, pant ? 5.1 : 3.8, 2.15 + 2 * open, 1.65);
-      oval2(s, PINK3, h, 0, -10.3 - 2 * open, z + 0.2, pant ? 3.45 : 2.8, 2.85 + 2 * open, 1.4);
+      oval2(s, INK5, h, 0, -8.3 - open, z - 0.4, pant ? 5.1 : 3.8, 2.15 + 2 * open, 1.65);
+      oval2(s, PINK4, h, 0, -10.3 - 2 * open, z + 0.2, pant ? 3.45 : 2.8, 2.85 + 2 * open, 1.4);
     } else {
       for (let i = -7; i <= 7; i++) {
-        const u = i / 7, smile = grin ? 2.6 * u * u : 1.2 * (2 * abs21(u) - 1) ** 2;
-        ball(s, h, 6 * u, -8.5 + smile, z + 0.45 - 0.6 * u * u, 0.73, INK4);
+        const u = i / 7, smile = grin ? 2.6 * u * u : 1.2 * (2 * abs22(u) - 1) ** 2;
+        ball(s, h, 6 * u, -8.5 + smile, z + 0.45 - 0.6 * u * u, 0.73, INK5);
       }
     }
-    if (id === "corgi") return addBall(s, rig.joints.wag0, 7, BIB3);
+    if (id === "corgi") {
+      addBall(s, rig.dogTail[0], 6.4, BIB5);
+      return addBall(s, rig.dogTail[1], 4.2, BIB5);
+    }
     const curl = id === "shiba" || id === "husky";
     for (let i = 0; i <= 19; i++) {
       const t = i / 19;
-      const r = curl ? 6.8 : id === "poodle" ? i === 19 ? 8 : 3 : long ? 3 - t : 4 + 3 * sin24(t * 3.14);
-      addBall(s, rig.joints["wag" + i], r, t > 0.71 ? BIB3 : BASE3);
+      const r = curl ? 6.8 : id === "poodle" ? i === 19 ? 8 : 3 : long ? 3 - t : 4 + 3 * sin27(t * 3.14);
+      addBall(s, sampleSpline(rig.dogTail, t), r, t > 0.71 ? BIB5 : BASE5);
     }
   }
   function serpent(s, rig, h) {
@@ -8357,7 +8588,7 @@ void main() {
     const start = h.at(0, -6, -6), bend = root.at(0, 8, 19);
     for (let i = 0; i <= 12; i++) {
       const c = bez3(start, bend, root.at(0, 9, 8), i / 12);
-      addBall(s, c, 10, BASE3);
+      addBall(s, c, 10, BASE5);
       rig.neckGeom.bodyBalls.push({ c, r: 10 });
     }
     rig.patternFrame = root;
@@ -8366,89 +8597,68 @@ void main() {
       const c = rig.joints["coil" + i];
       addBall(s, c, r, PART_PATTERN);
     }
-    oval2(s, BIB3, h, 0, -8, 10, 17, 8, 12);
-    const length = 4 + (6 + 6 * rig.pose.fx.flourish) * (0.5 + 0.5 * cos23(phase2 * 5));
-    oval2(s, PINK3, h, 0, -6.5, 21 + length / 2, 1, 0.85, length / 2 + 1);
-    for (const d of sides4) oval2(s, PINK3, h.offset(0, -6.5, 21 + length, d * 0.49), 0, 0, 2, 0.72, 0.6, 3);
+    oval2(s, BIB5, h, 0, -8, 10, 17, 8, 12);
+    const length = 4 + (6 + 6 * rig.pose.fx.flourish) * (0.5 + 0.5 * cos26(phase2 * 5));
+    oval2(s, PINK4, h, 0, -6.5, 21 + length / 2, 1, 0.85, length / 2 + 1);
+    for (const d of sides4) oval2(s, PINK4, h.offset(0, -6.5, 21 + length, d * 0.49), 0, 0, 2, 0.72, 0.6, 3);
   }
   function dinosaur(s, rig, h, rear) {
-    const p2 = rig.pose, open = clamp(p2.mouth.open);
-    const upper = h.offset(0, -2 + 3 * open, 18, 0, -0.16 * open);
-    oval2(s, BASE3, upper, 0, 0, 0, 18, 7.6, 14);
-    const jaw = h.offset(0, -10, 9, 0, 0.75 * open);
-    oval2(s, BASE3, jaw, 0, -1, 9, 16, 5.6, 13);
-    oval2(s, MARK3, jaw, 0, -3, 10, 13, 3.7, 11);
-    const vertices = [], indices = [];
-    for (let i = -24; i <= 24; i++) {
-      const a = i * 0.063;
-      const wave = 1 - abs21(abs21(i * 0.7 % 8) - 4) * 0.5;
-      const x = 16 * sin24(a), z = 10.5 * cos23(a);
-      const y = -6.8 + 2.2 * wave;
-      const top = h.at(x, y + 4 * open, 21 + z);
-      addBall(s, top, 0.98, INK4);
-      oval2(s, BASE3, h, x, y + 3.2 + 4 * open, 20.4 + z, 1.55, 3.1, 1.55);
-      if (open <= 0.08) continue;
-      const bottom = h.at(x * (1 - 0.1 * open), y - 1.1 - open * (9 + 5 * cos23(a)), 21 + z - 5 * open);
-      const n = vertices.length / 3;
-      for (const point2 of [top, bottom]) vertices.push(point2.x, point2.y, point2.z);
-      if (i > -24) indices.push(n - 2, n - 1, n, n, n - 1, n + 1);
-      addBall(s, bottom, 1.55, BASE3);
-      if (abs21(i) === 24) oval2(s, BASE3, h, x * 0.91, -9, 17, 3.2, 6, 5);
-    }
-    if (indices.length) addMesh(s, new Float32Array(vertices), new Uint16Array(indices), LIP2);
-    if (open > 0.08) oval2(s, PINK3, h, 0, -7.9 - 9 * open, 23, 11.8, 4 * open, 9.1 - 3.4 * open);
+    drawDinoBody(s, rig);
+    drawDinoHead(s, rig, h);
     for (const d of sides4) {
-      oval2(s, INK4, upper.offset(d * 6, 4.2, 10.2, 0, 0, -d * 0.6), 0, 0, 0, 1, 1.65, 1.35);
       const { shoulder, elbow, hand } = rig.arms[d > 0 ? "L" : "R"];
-      for (let i = 0; i <= 10; i++) addBall(s, bez3(shoulder, elbow, hand, i / 10), 4.5 - 0.115 * i, BASE3);
+      for (let i = 0; i <= 10; i++) addBall(s, bez3(shoulder, elbow, hand, i / 10), 4.8 - 0.155 * i, BASE5);
       const palm = frame(hand, rig.bodyAxes);
       for (const j of [-1, 0, 1]) {
-        oval2(s, INK4, palm, j * 2.18, -2.4, 2.2 - 0.65 * j * j, 1.18, 1.75, 1.95);
+        oval2(s, INK5, palm, j * 1.82, -2.05, 1.94 - 0.55 * j * j, 0.9, 1.45, 1.65);
       }
       const name = d > 0 ? "legBL" : "legBR";
       const { hip, knee, ankle, paw } = rig.legs[name];
       const sweep2 = (a, b, r0, r1, n) => {
         for (let i = 0; i < n; i++) {
           const t = i / n;
-          addBall(s, lerp3(a, b, t), r0 + (r1 - r0) * t * t * (3 - 2 * t), BASE3);
+          addBall(s, lerp3(a, b, t), r0 + (r1 - r0) * t * t * (3 - 2 * t), BASE5);
         }
       };
-      sweep2(hip, knee, 11.9, 9.2, 11);
-      sweep2(knee, ankle, 9.2, 5.45, 12);
+      sweep2(hip, knee, 13.2, 9.7, 11);
+      sweep2(knee, ankle, 9.7, 5.45, 12);
       sweep2(ankle, paw, 5.45, 4.4, 8);
       const foot = frame(paw, rig.axes[name + "Toe"]);
-      oval2(s, BASE3, foot, 0, 0.4, 2, 6.6, 4.2, 7);
+      oval2(s, BASE5, foot, 0, 0.4, 2, 6.6, 4.2, 7);
       for (const j of [-1, 0, 1]) {
         const toe = foot.offset(j * 4.1, -0.8, 7 - 1.7 * j * j, j * 0.27);
-        oval2(s, BASE3, toe, 0, 0, 0, 3.15, 3, 5.4);
+        oval2(s, BASE5, toe, 0, 0, 0, 3.15, 3, 5.4);
         for (let i = 0; i < 5; i++) {
           const t = i / 4;
-          ball(s, toe, 0, 0.18 - 2.6 * t * t, 3.35 + 4.5 * t, 2.55 - 2.02 * t, INK4);
+          ball(s, toe, 0, 0.07 - 2 * t * t, 3.08 + 3.8 * t, 2.15 - 1.7 * t, INK5);
         }
       }
     }
-    for (let i = 0; i <= 22; i++) {
-      const t = i / 22, r = 14 - 12 * t;
-      const c = rig.joints["coil" + i];
-      addBall(s, c, r, BASE3);
-      if (i % 5 === 0) oval2(s, MARK3, frame(c, rear.axes), 0, r, 0, 3.5, 7 - 4 * t, 5);
+    const tail = Array.from({ length: DINO_TAIL_SEGMENTS + 1 }, (_, i) => rig.joints["tail" + i]);
+    const radius = (t) => 2.3 + 12.6 * (1 - t) ** 0.85;
+    for (let i = 0; i <= 28; i++) {
+      const t = i / 28;
+      addBall(s, sampleSpline(tail, t), radius(t), BASE5);
     }
-    for (let i = 0; i < 4; i++) oval2(s, MARK3, h, 0, 18 - i * i * 1.6, 5 - 7 * i, 3.3, 6, 5);
+    for (const t of [0.13, 0.36, 0.59]) {
+      const c = sampleSpline(tail, t);
+      oval2(s, MARK3, frame(c, rear.axes), 0, radius(t) - 1.65, 0, 3.05, 4.35 - 2.4 * t, 5 - 2.4 * t);
+    }
   }
   function buildFeatures(s, rig, id, dog) {
     const h = frame(rig.head, rig.faceAxes, rig.headSize), rear = frame(rig.hips, rig.axes.root);
     if (id === "raccoon") {
       for (const d of sides4) {
         const ear = h.offset(16 * d, 14, 0, 0, rig.pose[d > 0 ? "earL" : "earR"].pitch);
-        ball(s, ear, 0, 0, 0, 7.9, BIB3);
+        ball(s, ear, 0, 0, 0, 7.9, BIB5);
         oval2(s, MARK3, ear, 0, 0.4, 4, 5.7, 5.5, 4.4);
-        oval2(s, BIB3, h, 3 * d, -5, 18.8, 6.4, 5.6, 5.1);
+        oval2(s, BIB5, h, 3 * d, -5, 18.8, 6.4, 5.6, 5.1);
       }
-      oval2(s, INK4, h, 0, -2.8, 23, 3.9, 2.85, 2.35);
+      oval2(s, INK5, h, 0, -2.8, 23, 3.9, 2.85, 2.35);
       oval2(s, LIP2, h, 0, -7.3, 23.4, 2.8, 1.15 + 2 * rig.pose.mouth.open, 1.1);
       for (let i = 0; i < rig.tail.length - 1; i++) for (let j = 0; j < 6; j++) {
         const t = (i + j / 6) / 6;
-        addBall(s, lerp3(rig.tail[i], rig.tail[i + 1], j / 6), 6.8 + 2.6 * sin24(t * 3.14), i % 2 ? MARK3 : BASE3);
+        addBall(s, lerp3(rig.tail[i], rig.tail[i + 1], j / 6), 6.8 + 2.6 * sin27(t * 3.14), i % 2 ? MARK3 : BASE5);
       }
       return;
     }
@@ -8460,21 +8670,21 @@ void main() {
       const tilt2 = (d > 0 ? rig.pose.earL : rig.pose.earR).pitch;
       if (id === "rabbit") {
         const ear = h.offset(d * 10, 14, 0, 0, tilt2 - 0.18, -d * (0.19 + (d > 0 ? rig.pose.earL : rig.pose.earR).splay));
-        oval2(s, BASE3, ear, 0, 12, 0, 6.7, 18, 5);
+        oval2(s, BASE5, ear, 0, 12, 0, 6.7, 18, 5);
         oval2(s, MARK3, ear, 0, 13, 3.5, 3.5, 13, 2.1);
       } else {
         oval2(s, MARK3, h.offset(d * 22, 3, 0, 0, tilt2, -d * 0.9), 0, 0, 0, 6, 11, 5);
-        ball(s, h, d * 19, 11, 0, 8, BIB3);
+        ball(s, h, d * 19, 11, 0, 8, BIB5);
         ball(s, h, d * 19, 11, 6, 4.2, MARK3);
         for (let i = 0; i < 6; i++) {
           const c = lerp3(rig.chest, rig.hips, i / 5);
-          ball(s, frame(c, rig.axes.root), d * 11, 8, 0, 10, BASE3);
+          ball(s, frame(c, rig.axes.root), d * 11, 8, 0, 10, BASE5);
         }
       }
     }
-    if (id === "lamb") for (let i = -2; i <= 2; i++) ball(s, h, i * 7, 15 - i * i, 6, 8, BASE3);
-    oval2(s, id === "rabbit" ? MARK3 : INK4, h, 0, -3, 20, 2.6, 1.7, 1.4);
-    oval2(s, INK4, h, 0, -5.5, 19.6, 0.65, 1.5, 0.78);
+    if (id === "lamb") for (let i = -2; i <= 2; i++) ball(s, h, i * 7, 15 - i * i, 6, 8, BASE5);
+    oval2(s, id === "rabbit" ? MARK3 : INK5, h, 0, -3, 20, 2.6, 1.7, 1.4);
+    oval2(s, INK5, h, 0, -5.5, 19.6, 0.65, 1.5, 0.78);
   }
 
   // src/animals/companions/index.js
@@ -8520,7 +8730,7 @@ void main() {
   } });
   var wag2 = (clips) => ({ label: "摇尾讨好", duration: 1.8, frames: 36, loop: false, pose(q) {
     const p2 = clips.sit.pose(q);
-    p2.tail.side = Math.sin(q * TAU * 5) * 0.95;
+    addDogWag(p2.tail, q * TAU * 5, 0.87 * Math.sin(Math.PI * q));
     p2.head.roll += 0.16 * Math.sin(TAU * q);
     p2.mouth.open = Math.sin(Math.PI * q);
     return p2;
@@ -8551,6 +8761,7 @@ void main() {
         p2.head.x += Math.sin(p2.tail.phase) * 4;
       }
       const rig = felineSkeleton.constrain(p2, root);
+      if (dog) rig.dogTail = solveDogTail(rig, id);
       if (id === "snail") rig.headSize *= 0.81;
       return rig;
     } };
@@ -8565,7 +8776,7 @@ void main() {
     if (special) clips.trick = special;
     function createSkin3(colors) {
       if (isBird(id)) return birdSkin(id, colors);
-      const rim = id === "dino" ? "#ffda82" : id === "gecko" ? "#ffe7ab" : "#fff7e6";
+      const rim = id === "dino" ? "#253e36" : id === "gecko" ? "#ffe7ab" : "#fff7e6";
       const palette = [...coatPalette(id, colors), ...["#282029", "#f48992", rim, "#843f40"].map(packedColor)];
       const coat2 = companionCoat(id, palette, dog, Boolean(garden[id]));
       const tailCols = new Uint32Array(TAIL_SEGS + 1).fill(palette[0]);
@@ -8885,7 +9096,7 @@ void main() {
   var HEAD2 = 2;
   var BROW = 3;
   var EYE2 = 4;
-  var RIM = 5;
+  var RIM2 = 5;
   var BELLY = 6;
   var ARM = 7;
   var LEG = 8;
@@ -8972,7 +9183,7 @@ void main() {
         const gaze = turnAxes(a.head, d * 0.44, 0.02, 0);
         const blink = p2.face.blink;
         if (blink < 0.9) {
-          socketEye(surface, rig, id, d, frame(eye, gaze), 1 - blink, RIM, EYE2);
+          socketEye(surface, rig, id, d, frame(eye, gaze), 1 - blink, RIM2, EYE2);
         } else {
           for (let i = -3; i <= 3; i++) {
             addBall(surface, at(eye, gaze, i, i * i * 0.105 - 0.4, 1.5 - i * i * 0.055), 0.93, EYE2);
@@ -9029,7 +9240,7 @@ void main() {
         return (id, x, y, z, light, rim) => {
           if (id === EYE2) return projectedEye(rig, x, y, z);
           if (id === TONGUE) return velvet32(rose, light, rim);
-          let color = id === BELLY ? cream : id === RIM ? rimColor : id === PAW ? naiwa ? blush : green : green;
+          let color = id === BELLY ? cream : id === RIM2 ? rimColor : id === PAW ? naiwa ? blush : green : green;
           if (id === HEAD2 || id === BODY2) {
             const dx = x - head.x, dy = y - head.y, dz = z - head.z;
             const u = Math.abs(dx * side.x + dy * side.y + dz * side.z);
@@ -10453,7 +10664,7 @@ void main() {
   var hamsters = [goldenHamster, silverHamster, greyHamster];
 
   // src/animals/cat/actions.js
-  var { sin: sin25, cos: cos24, max: max21, PI: PI11, pow: pow6 } = Math;
+  var { sin: sin28, cos: cos27, max: max23, PI: PI12, pow: pow6 } = Math;
   function mirrorPose(p2) {
     const m = Pose.clone(p2);
     m.earL = Object.assign({}, p2.earR);
@@ -10499,7 +10710,7 @@ void main() {
   })();
   function clipPawLeft(q) {
     const p2 = pawLeftSeq(q);
-    const cy = cos24(p2.root.yaw), sy = sin25(p2.root.yaw);
+    const cy = cos27(p2.root.yaw), sy = sin28(p2.root.yaw);
     for (const name of ["legFR", "legBL", "legBR"]) {
       const l = p2[name], ox = l.x, oz = l.z;
       l.x = ox * cy - oz * sy;
@@ -10526,20 +10737,20 @@ void main() {
     return p2;
   }
   function clipEat(q) {
-    const munch = sin25(q * TAU * 3);
-    const dip = 0.5 - 0.5 * cos24(q * TAU);
+    const munch = sin28(q * TAU * 3);
+    const dip = 0.5 - 0.5 * cos27(q * TAU);
     return Pose.over(IDLE_0, {
       pelvis: { y: 16.5, z: -13.5 },
       chest: { y: 15.2 - dip * 0.5, z: 12.5 },
-      head: { y: 18.2 - dip * 1.4 + munch * 0.6, z: 27.2 + dip * 0.8, pitch: (38 + dip * 4 - munch * 2.5) * DEG, roll: sin25(q * TAU) * 1.5 * DEG },
+      head: { y: 18.2 - dip * 1.4 + munch * 0.6, z: 27.2 + dip * 0.8, pitch: (38 + dip * 4 - munch * 2.5) * DEG, roll: sin28(q * TAU) * 1.5 * DEG },
       earL: { pitch: 12 * DEG, splay: 4 * DEG },
       earR: { pitch: 12 * DEG, splay: 4 * DEG },
       legFL: { x: 8.6, y: 0, z: 16.5 },
       legFR: { x: -8.6, y: 0, z: 16.5 },
       legBL: { x: 8.8, y: 0, z: -14.5 },
       legBR: { x: -8.8, y: 0, z: -14.5 },
-      tail: { lift: 22 * DEG, side: sin25(q * TAU) * 8 * DEG, curlSide: sin25(q * TAU) * 10 * DEG },
-      mouth: { open: max21(0, munch) * 0.24 },
+      tail: { lift: 22 * DEG, side: sin28(q * TAU) * 8 * DEG, curlSide: sin28(q * TAU) * 10 * DEG },
+      mouth: { open: max23(0, munch) * 0.24 },
       eyes: { open: 0.78 }
     });
   }
@@ -10565,7 +10776,7 @@ void main() {
   function clipStretch(q) {
     const p2 = stretchSeq(q);
     const w = win(q, 0.2, 0.78, 0.1);
-    p2.tail.curlSide += 12 * DEG * w * sin25(q * 22);
+    p2.tail.curlSide += 12 * DEG * w * sin28(q * 22);
     return p2;
   }
   var meowSeq = (() => {
@@ -10598,15 +10809,15 @@ void main() {
       } else {
         const w = (ph - duty) / (1 - duty);
         ang = stepArc * duty * (smoothstep(0, 1, w) - 0.5);
-        lift = sin25(PI11 * w);
+        lift = sin28(PI12 * w);
         curl = lift * lift;
       }
       ang *= weight;
       const ox = l.x, oz = l.z;
-      l.x = ox * cos24(ang) + oz * sin25(ang);
-      l.z = oz * cos24(ang) - ox * sin25(ang);
+      l.x = ox * cos27(ang) + oz * sin28(ang);
+      l.z = oz * cos27(ang) - ox * sin28(ang);
       l.y += liftH * weight * lift;
-      l.curl = max21(l.curl, 0.8 * weight * curl);
+      l.curl = max23(l.curl, 0.8 * weight * curl);
     }
   }
   function clipPurr360(q) {
@@ -10645,7 +10856,7 @@ void main() {
     } else if (q < 0.8) {
       const u = (q - 0.38) / 0.42;
       const fall = smoothstep(0, 0.22, u);
-      const wiggle = sin25(u * TAU * 2.5) * (1 - u * 0.4);
+      const wiggle = sin28(u * TAU * 2.5) * (1 - u * 0.4);
       p2.root.roll = 128 * DEG * fall;
       p2.root.pivotY = 17;
       p2.root.y = 4 * fall;
@@ -10696,7 +10907,7 @@ void main() {
     const p2 = Pose.clone(ROLL_BASE);
     const ang = TAU * q;
     p2.root.pitch = -direction * ang;
-    const g = pow6(0.5 + 0.5 * cos24(ang - 130 * DEG), 1.5);
+    const g = pow6(0.5 + 0.5 * cos27(ang - 130 * DEG), 1.5);
     p2.earL.pitch = p2.earR.pitch = (10 + 55 * g) * DEG;
     p2.root.y = 2.2 * g;
     return Pose.lerp(IDLE_0, p2, smoothstep(0, 0.15, q) * (1 - smoothstep(0.82, 1, q)));
@@ -11584,21 +11795,22 @@ void main() {
   ];
 
   // src/behavior/antics/choreography.js
-  var { sin: sin26, cos: cos25, PI: PI12, hypot: hypot10, atan2: atan27 } = Math;
+  var { sin: sin29, cos: cos28, PI: PI13, hypot: hypot11, atan2: atan29 } = Math;
   var arc2 = (q) => 4 * q * (1 - q);
   var phase = (a, b, t) => clamp((t - a) / (b - a));
   var pulse2 = (a, b, c, d, t) => smoothstep(a, b, t) * (1 - smoothstep(c, d, t));
   var blend = (a, b, q) => ({ x: mix(a.x, b.x, q), y: mix(a.y, b.y, q) });
-  var bearing = (a, b) => atan27(b.x - a.x, b.y - a.y);
-  var point = (p2, yaw, dist, scale = p2.scale) => ({ x: p2.x + sin26(yaw) * dist * scale, y: p2.y + cos25(yaw) * dist * scale });
+  var bearing = (a, b) => atan29(b.x - a.x, b.y - a.y);
+  var point = (p2, yaw, dist, scale = p2.scale) => ({ x: p2.x + sin29(yaw) * dist * scale, y: p2.y + cos28(yaw) * dist * scale });
   var mounts = /* @__PURE__ */ new Set(["frogPerch", "duckRide", "catRide"]);
   function knockback(r, t) {
     r.shock = pulse2(0, 0.09, 0.13, 0.4, t);
     r.sweat = pulse2(0, 0.11, 0.44, 0.72, t);
-    r.wobble = sin26(16 * t) * pulse2(0, 0.12, 0.22, 0.74, t);
+    r.wobble = sin29(16 * t) * pulse2(0, 0.12, 0.22, 0.74, t);
     r.since = Math.max(0, t);
   }
-  function roleMotion({ id, cast, t, ball: ball2, spit_at, station: station2 }, i) {
+  function roleMotion(scene, i) {
+    const { id, cast, t, ball: ball2, station: station2 } = scene;
     const p2 = cast[i], a = cast[0], b = cast[1], sc = p2.scale;
     const duration = antics[id].duration;
     const r = {
@@ -11632,7 +11844,7 @@ void main() {
     if (station2) {
       visitMotion({ station: station2, cast, t }, r);
     } else if (id === "cheekPouch" || id === "fireYawn") {
-      surpriseMotion({ id, cast, t, spit_at }, i, r);
+      surpriseMotion(scene, i, r);
     } else if (id === "rebound") {
       face(bearing(p2, ball2));
       knockback(r, t - 0.22);
@@ -11640,10 +11852,10 @@ void main() {
       r.lift = 7 * arc2(phase(0.22, 0.53, t));
     } else if (id === "yarnSnag") {
       const turn = smoothstep(0.14, 0.89, t) - smoothstep(1.12, 1.95, t);
-      r.yaw += turn * 2 * PI12;
+      r.yaw += turn * 2 * PI13;
       gait2("walk", t * 3.2, pulse2(0, 0.19, 1.78, 2.1, t));
       r.sweat = pulse2(0.51, 0.72, 1.42, 1.92, t);
-      r.wobble = sin26(t * 15) * r.sweat;
+      r.wobble = sin29(t * 15) * r.sweat;
       r.lift = 8 * arc2(phase(0.87, 1.19, t));
     } else if (id === "airBump") {
       const other = cast[1 - i], axis = bearing(p2, other);
@@ -11659,11 +11871,11 @@ void main() {
       const axis = bearing(p2, ball2);
       face(axis);
       const pull = pulse2(0.3, 0.55, 1.02, 1.34, t);
-      at3(point(p2, axis, (13 + 5 * sin26(t * 18 + i * PI12)) * pull - 9 * smoothstep(1.07, 1.37, t)));
+      at3(point(p2, axis, (13 + 5 * sin29(t * 18 + i * PI13)) * pull - 9 * smoothstep(1.07, 1.37, t)));
       r.lift = arc2(phase(1.08, 1.44, t)) * 11;
       knockback(r, t - 1.05);
       r.extend = pulse2(0.16, 0.3, 1.05, 1.28, t);
-      r.knot = { x: ball2.x + sin26(18 * t) * 4 * sc, y: ball2.y - 25 * sc };
+      r.knot = { x: ball2.x + sin29(18 * t) * 4 * sc, y: ball2.y - 25 * sc };
     } else if (mounts.has(id)) {
       const dismount = duration - 0.7, on = phase(0.09, 0.65, t), off = phase(dismount, duration - 0.16, t);
       const travel = id === "frogPerch" ? 17 : id === "catRide" ? 82 : 103;
@@ -11682,14 +11894,14 @@ void main() {
         const seat = id === "frogPerch" ? 62 : id === "duckRide" ? 40 : 41;
         at3(blend(blend(a, perch, smoothstep(0, 1, on)), exit, smoothstep(0, 1, off)));
         face(b.yaw);
-        r.yaw += PI12 * smoothstep(dismount - 0.24, dismount + 0.12, t);
-        r.lift = (seat - 4 * dip + walking * 2 * sin26(16 * t)) * on * (1 - off);
+        r.yaw += PI13 * smoothstep(dismount - 0.24, dismount + 0.12, t);
+        r.lift = (seat - 4 * dip + walking * 2 * sin29(16 * t)) * on * (1 - off);
         r.depth = on > 0 && off < 1 ? 1 : 0;
         if (id === "catRide") {
           gait2("run", t * 3.6, Math.max(arc2(on), arc2(off)));
           r.lift += arc2(on) * 8 + arc2(off) * 13;
         } else leap(t < 1 ? on : off, t < 1 ? 28 : 26);
-        r.wobble = walking * sin26(15 * t) * 0.56;
+        r.wobble = walking * sin29(15 * t) * 0.56;
       }
     } else if (id === "frogBoost") {
       const axis = bearing(a, b), first = phase(0.05, 0.51, t), next = phase(0.51, 1.28, t);
@@ -11718,16 +11930,16 @@ void main() {
       r.lift = 10 * arc2(phase(hit, hit + 0.31, t));
       if (i) gait2("jog", t * 3, pulse2(0, 0.08, hit - 0.12, hit, t));
     } else if (id === "bowling") {
-      const length = Math.max(...cast.slice(1).map((q) => hypot10(q.x - a.x, q.y - a.y) / sc)) + 67;
+      const length = Math.max(...cast.slice(1).map((q) => hypot11(q.x - a.x, q.y - a.y) / sc)) + 67;
       if (!i) {
         const progress2 = phase(0.04, 1.1, t);
         at3(point(a, a.yaw, length * progress2));
         gait2("rollForward", progress2 * 2, 1);
       } else {
-        const hit = 0.04 + 1.06 * hypot10(p2.x - a.x, p2.y - a.y) / (sc * length);
-        const side = (p2.x - a.x) * cos25(a.yaw) - (p2.y - a.y) * sin26(a.yaw) || (i % 2 ? 1 : -1);
+        const hit = 0.04 + 1.06 * hypot11(p2.x - a.x, p2.y - a.y) / (sc * length);
+        const side = (p2.x - a.x) * cos28(a.yaw) - (p2.y - a.y) * sin29(a.yaw) || (i % 2 ? 1 : -1);
         knockback(r, t - hit);
-        at3(point(p2, a.yaw + Math.sign(side) * PI12 / 2, 46 * smoothstep(hit, hit + 0.39, t)));
+        at3(point(p2, a.yaw + Math.sign(side) * PI13 / 2, 46 * smoothstep(hit, hit + 0.39, t)));
         r.lift = 17 * arc2(phase(hit, hit + 0.39, t));
         r.flap = r.sweat;
       }
@@ -11736,15 +11948,16 @@ void main() {
   }
   function rolePose(animal, r, t) {
     const idle4 = animal.sample("idle", t / 3 % 1, r.yaw);
-    const pose = r.clip === "idle" ? idle4 : animal.pose.lerp(idle4, animal.sample(r.clip, r.q, r.yaw), r.weight);
+    const q = r.escapeDistance == null ? r.q : r.escapeDistance / (animal.clips.run.stride ?? 48) % 1;
+    const pose = r.clip === "idle" ? idle4 : animal.pose.lerp(idle4, animal.sample(r.clip, q, r.yaw), r.weight);
     if (r.visit === "bounceMat") pose.fx.rise = Math.max(0, r.lift - 26);
-    pose.root.y = r.lift - (pose.fx.rise ?? 0);
+    pose.root.y = r.lift - (pose.fx.rise ?? 0) + (r.escapeDistance == null ? 0 : pose.root.y);
     pose.root.pitch -= 0.18 * r.shock;
     pose.root.roll += 0.33 * r.wobble;
     pose.head.roll -= 0.17 * r.wobble;
     pose.head.pitch += 0.23 * r.shock;
     if (pose.leftWing && r.flap) {
-      pose.leftWing.roll = mix(pose.leftWing.roll, 0.36 + sin26(t * 28) * 0.83, r.flap);
+      pose.leftWing.roll = mix(pose.leftWing.roll, 0.36 + sin29(t * 28) * 0.83, r.flap);
       pose.rightWing.roll = -pose.leftWing.roll;
     }
     if (r.knot) {
@@ -11772,7 +11985,7 @@ void main() {
       }
       return;
     }
-    const { sin: sin27, cos: cos26 } = Math;
+    const { sin: sin30, cos: cos29 } = Math;
     const ink = "#4d3633", ivory = "#fff2ce";
     c.save();
     c.translate(x, y);
@@ -11832,10 +12045,10 @@ void main() {
         box(-32, 4, 64, 8, 4, "#ca794d");
         if (busy) {
           const q = frac(t * 0.9);
-          c.globalAlpha *= sin27(Math.PI * q);
+          c.globalAlpha *= sin30(Math.PI * q);
           c.fillStyle = "#8a5051";
           c.font = "bold 14px sans-serif";
-          c.fillText("?", 32 + 4 * sin27(t * 6), -54 - 16 * q);
+          c.fillText("?", 32 + 4 * sin30(t * 6), -54 - 16 * q);
         }
       }
     } else if (id === "cushion") {
@@ -11859,7 +12072,7 @@ void main() {
         oval3(0, -10, 25, 10, ivory);
         oval3(0, -10, 21, 7, food ? "#8d5035" : "#60d4e6", false);
         if (food) {
-          for (let i = 0; i < 15; i++) oval3(16 * cos26(i * 2.4) * (i / 15), -13 + sin27(i * 2.4) * 5, 3.7, 3, i % 2 ? "#cc7433" : "#f5c75e", "#9c5736");
+          for (let i = 0; i < 15; i++) oval3(16 * cos29(i * 2.4) * (i / 15), -13 + sin30(i * 2.4) * 5, 3.7, 3, i % 2 ? "#cc7433" : "#f5c75e", "#9c5736");
         } else {
           oval3(0, -10, 16, 4, null, "#d1f8ff");
           oval3(-8, -12, 4, 1.5, "white", false);
@@ -11870,14 +12083,14 @@ void main() {
         paw(0, 8, 0.78, ivory);
         if (busy) for (let i = 0; i < 3; i++) {
           const q = frac(t * 1.6 + i / 3), d = i % 2 ? 1 : -1;
-          if (food) oval3(d * (10 + 20 * q), -9 - 17 * sin27(Math.PI * q), 3, 2.5, "#eda652");
+          if (food) oval3(d * (10 + 20 * q), -9 - 17 * sin30(Math.PI * q), 3, 2.5, "#eda652");
           else bubble(d * (8 + 10 * q), -12 - 45 * q, 2 + 3 * q);
         }
       }
     } else if (id === "bounceMat") {
       if (!front) {
         for (const d of [-1, 1]) box(d * 32 - 4, -8, 8, 23, 4, "#498582");
-        const dip = busy ? 6 * (1 - Math.abs(sin27(t * Math.PI))) ** 4 : 0;
+        const dip = busy ? 6 * (1 - Math.abs(sin30(t * Math.PI))) ** 4 : 0;
         oval3(0, -6, 49, 18, "#457993");
         oval3(0, -12, 49, 17, "#ffba50");
         oval3(0, -12 + dip, 39, 12, "#378d9c");
@@ -11886,7 +12099,7 @@ void main() {
       } else if (busy) {
         for (const d of [-1, 1]) {
           const q = frac(t);
-          c.globalAlpha = sin27(q * Math.PI);
+          c.globalAlpha = sin30(q * Math.PI);
           for (let i = 0; i < 2; i++) {
             const px = d * (31 + 7 * i), py = -15 - 25 * q - 5 * i;
             path("M" + px + " " + py + "v-12", null, "#fff3aa");
@@ -11902,7 +12115,7 @@ void main() {
         path("M-46-23Q0-6 46-23Q41 12 0 10Q-41 12-46-23Z", "#90bada");
         path("M-46-22Q0-2 46-22", null, "#f6fdff");
         path("M-24-3Q-15 1 0 1", null, "#d9f7f8");
-        for (let i = 0; i < 5; i++) oval3(-36 + i * 8, -19 - sin27(i) * 3, 6, 5, "#fffdf7", "#a4c3da");
+        for (let i = 0; i < 5; i++) oval3(-36 + i * 8, -19 - sin30(i) * 3, 6, 5, "#fffdf7", "#a4c3da");
         oval3(29, -21, 9, 6, "#ffd25a");
         oval3(24, -28, 6, 6, "#ffe17c");
         oval3(18, -27, 3, 1.7, "#ef823a", false);
@@ -11910,7 +12123,7 @@ void main() {
         if (busy) {
           for (let i = 0; i < 5; i++) {
             const q = frac(i * 0.2 + t * 0.65);
-            bubble((i % 2 ? 1 : -1) * (25 + 8 * sin27(t + i)), -18 - 52 * q, 3 + 3 * q);
+            bubble((i % 2 ? 1 : -1) * (25 + 8 * sin30(t + i)), -18 - 52 * q, 3 + 3 * q);
           }
           if (t > 0.38 && t < 2.85) {
             const r = clamp(Math.min((t - 0.38) * 2.7, (2.85 - t) * 5));

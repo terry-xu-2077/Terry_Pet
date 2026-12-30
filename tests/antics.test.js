@@ -9,6 +9,8 @@ import {createPreview} from '../src/app/antics-preview.js';
 import {antics, createJournal, historyForPet, journalKey} from '../src/behavior/antics/journal.js';
 import {createHunt} from '../src/behavior/antics/hunt.js';
 import {createBallPlay} from '../src/behavior/play.js';
+import {furniture} from '../src/behavior/antics/furniture.js';
+import {bedSettleTime,stationTime} from '../src/behavior/antics/bicycle.js';
 
 const frog = {pet_id:'f', species:'青蛙', x:0,y:0,yaw:Math.PI/2,scale:1,speed:0};
 const cat = {pet_id:'c', species:'猫', x:111,y:27,tip_x:69,tip_y:-34,clip:'idle',speed:0,scale:1,available:true};
@@ -19,9 +21,11 @@ test('Global percentage scales every event live, including zero, without bypassi
     const journal = createJournal({percent:() => percent,random:() => roll});
     assert.equal(journal.begin(id,[frog]),null);
     percent = 100;
-    roll = spec.chance * 1.5;
+    const defaultChance = Math.min(1,spec.chance*10);
+    roll = defaultChance;
     assert.equal(journal.begin(id,[frog]),null);
     percent = 200;
+    roll = defaultChance===1 ? 0.999 : (defaultChance+Math.min(1,2*defaultChance))/2;
     assert.ok(journal.begin(id,[frog]).complete());
     percent = 500;
     assert.equal(journal.begin(id,[frog]),null);
@@ -59,21 +63,21 @@ test('Shared journal credits both participants exactly once, preserving aggregat
   assert.deepEqual(historyForPet(history,'another'),[]);
 });
 
-test('Tail hunting rolls below 0.5% per encounter, cools down per pair for two hours and learns', () => {
+test('Tail hunting rolls below 5% per encounter, cools down per pair for two hours and learns', () => {
   const {open,wait,setRoll} = fixture();
   const journal = open();
   const attempt = () => journal.begin('tailHunt',[frog,cat]);
-  setRoll(0.005);
+  setRoll(0.05);
   assert.equal(attempt(),null);
-  setRoll(0.00499);
+  setRoll(0.04999);
   attempt().complete();
   wait(7199999);
   setRoll(0);
   assert.equal(attempt(),null);
   wait(1);
-  setRoll(0.002);
+  setRoll(0.02);
   assert.equal(attempt(),null);
-  setRoll(0.001);
+  setRoll(0.01);
   attempt().complete();
   assert.equal(journal.snapshot().events.tailHunt.count,2);
 });
@@ -222,8 +226,8 @@ test('Canines match the feline roster and every new pet has working actions', ()
 const participant = (species,x,y=0) => ({species,pet_id:species,x,y,yaw:Math.PI/2,
   scale:1,clip:'idle',speed:0,available:true});
 
-test('All eight pouch pairs hide and release at both timer boundaries or immediately on request', () => {
-  for (const host of ['猫','青蛙']) for (const guest of ['仓鼠','兔子','小羊','玄凤鹦鹉']) {
+test('Pouch pairs hide and release at both timer boundaries or immediately on request', () => {
+  for (const host of ['猫','犬','青蛙']) for (const guest of host==='犬'?['仓鼠']:['仓鼠','兔子','小羊','玄凤鹦鹉']) {
     for (const delay of [0,1,'click']) {
       const pets=[participant(host,0),participant(guest,96)];
       const journal=createJournal({random:()=>0});
@@ -240,7 +244,10 @@ test('All eight pouch pairs hide and release at both timer boundaries or immedia
         director.advance(0.05,{pets});
         assert.ok(scene.spit_at<1);
       } else {
-        assert.equal(scene.spit_at,swallowAt+5+delay*5);
+        const [start,range]=guest==='仓鼠'?[30,90]:[5,5];
+        assert.equal(scene.spit_at,swallowAt+start+delay*range);
+        director.advance(scene.spit_at-scene.t-0.05,{pets});
+        assert.ok(roleMotion(scene,0).holding && roleMotion(scene,1).hidden);
         director.advance(scene.spit_at-scene.t+0.05,{pets});
       }
       assert.ok(!roleMotion(scene,1).hidden && !roleMotion(scene,0).holding);
@@ -256,6 +263,55 @@ test('All eight pouch pairs hide and release at both timer boundaries or immedia
   }
 });
 
+test('All requested props summon the closest reachable pet even when it is busy', () => {
+  const near={...participant('犬',175,250),scale:0.65,clip:'sleep',available:false,antics_blocked:true};
+  const far={...participant('猫',270,250),scale:2,windup:'pounce',want_yarn:true,protected:true};
+  const held={...participant('兔子',200,250),airborne:true};
+  for (const id of Object.keys(furniture)) {
+    const journal=createJournal({percent:()=>0});
+    const director=createEnsemble(journal,()=>0.5);
+    const props=[{id,x:200,y:250,scale:1,requested:5}];
+    const scene=director.advance(0,{pets:[far,near,held],furnishings:props,blocked:true});
+    assert.equal(scene?.cast[0].pet_id,near.pet_id,id);
+    assert.equal(scene.invited,true);
+    assert.equal(director.advance(0.1,{pets:[far,near,held],furnishings:props,blocked:true}),scene,id);
+  }
+});
+
+test('A summoned bed nap lasts 10–30 minutes without tying up other visits', () => {
+  for (const roll of [0,1]) {
+    const journal=createJournal({percent:()=>0});
+    const director=createEnsemble(journal,()=>roll);
+    const pets=[participant('猫',210,250),participant('犬',510,250)];
+    const cushion={id:'cushion',x:250,y:250,scale:1,requested:5};
+    const fountain={id:'fountain',x:500,y:250,scale:1};
+    const furnishings=[cushion,fountain];
+    const advance=dt=>director.advance(dt,{pets,furnishings});
+    const scene=advance(0);
+    const seconds=600+roll*1200;
+    assert.equal(scene.station.sleepSeconds,seconds);
+    cushion.requested=0;
+    advance(scene.station.arrive+bedSettleTime);
+    assert.equal(director.bedVisit,scene);
+    assert.equal(roleMotion(scene,0).clip,'sleep');
+    assert.equal(roleMotion(scene,0).weight,1);
+    fountain.requested=5;
+    assert.equal(advance(0).cast[0].species,'犬');
+    fountain.requested=0;
+    advance(seconds-1);
+    assert.equal(roleMotion(scene,0).clip,'sleep');
+    assert.ok(roleMotion(scene,0).weight>0.99);
+    assert.equal(journal.snapshot().events.cushion,undefined);
+    advance(1.05);
+    assert.equal(roleMotion(scene,0).clip,'walk');
+    assert.equal(stationTime(scene.station),bedSettleTime+seconds);
+    advance(1);
+    assert.equal(director.bedVisit,null);
+    assert.equal(journal.snapshot().events.cushion.count,1);
+    assert.equal(journal.snapshot().events.fountain.count,1);
+  }
+});
+
 test('Fire fans out in front, hits multiple pets and fades from 2 to 5 seconds after each impact', () => {
   const pets=[participant('小恐龙',0),participant('犬',84),participant('兔子',161,23),
     participant('青蛙',-80),participant('猫',110,95)];
@@ -265,11 +321,36 @@ test('Fire fans out in front, hits multiple pets and fades from 2 to 5 seconds a
   assert.equal(scene.cast.length,3);
   const near=fireExposure(pets[0],pets[1]), far=fireExposure(pets[0],pets[2]);
   assert.ok(near.heat>far.heat && near.hit<far.hit);
+  for (const [i,exposure] of [[1,near],[2,far]]) {
+    const target=pets[i], animal=animals.find(a=>a.species===target.species);
+    const before=roleMotion({...scene,t:exposure.hit-0.01},i);
+    assert.deepEqual([before.x,before.y,before.clip,before.sweat],[target.x,target.y,'idle',0]);
+    const t=exposure.hit+0.62;
+    const escaping=roleMotion({...scene,t},i);
+    const pose=rolePose(animal,escaping,t);
+    assert.equal(escaping.clip,'run');
+    assert.ok(escaping.x>target.x+20 && pose.fx.soot===1 && pose.fx.sweat>0.9);
+    const settled=roleMotion({...scene,t:exposure.hit+2},i);
+    assert.ok(settled.x>escaping.x && settled.clip==='idle' && settled.sweat===0 && settled.soot===1);
+  }
   const soot = age => roleMotion({...scene,t:near.hit+age},1).soot;
   assert.equal(soot(-0.01),0);
   assert.equal(soot(2),1);
   assert.ok(Math.abs(soot(3.5)-0.5)<1e-6);
   assert.equal(soot(5),0);
+});
+
+test('Fire escape uses a shorter route when there is limited space', () => {
+  const pets=[participant('小恐龙',0),participant('青蛙',84)];
+  const director=createEnsemble(createJournal({random:()=>0}));
+  const scene=director.advance(0,{pets,fits:proposal=>roleMotion({...proposal,t:3},1).x<=170});
+  assert.equal(scene.id,'fireYawn');
+  assert.equal(scene.escape_scale,0.6);
+  const t=fireExposure(...pets).hit+0.62;
+  const escaping=roleMotion({...scene,t},1);
+  const frog=animals.find(a=>a.species==='青蛙');
+  const pose=rolePose(frog,escaping,t);
+  assert.ok(escaping.x>pets[1].x && pose.root.y>escaping.lift && pose.fx.sweat>0);
 });
 
 test('A long pouch reservation excludes other windows until it is settled', () => {
@@ -278,7 +359,7 @@ test('A long pouch reservation excludes other windows until it is settled', () =
   const shared={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
   const open=()=>createJournal({storage:shared,random:()=>0,now:()=>now});
   const ticket=open().begin('cheekPouch',[cat,participant('仓鼠',96)]);
-  now=12200;
+  now=121000;
   assert.equal(open().begin('skid',[frog]),null);
   ticket.cancel();
   assert.ok(open().begin('skid',[frog]));

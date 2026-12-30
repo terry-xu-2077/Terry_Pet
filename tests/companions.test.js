@@ -7,6 +7,8 @@ import {roleMotion,rolePose} from '../src/behavior/antics/choreography.js';
 import {riders,pedal,grip} from '../src/behavior/antics/bicycle.js';
 import {planVisit} from '../src/behavior/antics/furniture.js';
 import {createFurnishings} from '../src/desktop/furnishings.js';
+import {invAxes,len3,sub3} from '../src/engine/math.js';
+import {updateDogTail} from '../src/animals/companions/dog-tail.js';
 
 test('Every companion clip solves finite, complete skeletons at every frame and heading',()=>{
   for (const a of companions) for (const [name,clip] of Object.entries(a.clips)) {
@@ -26,7 +28,7 @@ test('Every companion clip solves finite, complete skeletons at every frame and 
 test('Non-quadrupeds have their own moving joints and no invisible planting feet',()=>{
   for(const [id,key,feet] of [['crab','crabL2Tip',0],['snail','antennaL',0],['bee','wingTipR',0],
     ['cornSnake','coil18',0],['gecko','coil25',2],['chameleon','coil40',4],['turtle','legBLToe',4],
-    ['chick','leftTip',2],['cockatiel','rightTip',2],['dino','coil18',2],['raccoon','tail6',4]]) {
+    ['chick','leftTip',2],['cockatiel','rightTip',2],['dino','tail5',2],['raccoon','tail6',4]]) {
     const a=companions.find(a=>a.id===id);
     assert.equal(a.feet.length,feet);
     const from=a.solve(a.sample('walk',0.13)),to=a.solve(a.sample('walk',0.66));
@@ -35,6 +37,36 @@ test('Non-quadrupeds have their own moving joints and no invisible planting feet
     if (id==='crab') assert.ok(Math.abs(from.pose.root.yaw+Math.PI/2)<0.05);
     if (a.clips.trick) assert.ok(a.sample('trick',0.45).fx.flourish>0.1);
   }
+});
+
+test('Dog tail tips lag behind the base, and each tail segment keeps its length',()=>{
+  const dog=companions.find(a=>a.id==='retriever');
+  const pose=dog.pose.rest();
+  pose.tail.wagCos=0.65;
+  const rig=dog.solve(pose),tail=rig.dogTail;
+  const segment=i=>invAxes(rig.bodyAxes,sub3(tail[i+1],tail[i]));
+  assert.ok(Math.abs(segment(0).x)<1e-6);
+  assert.ok(Math.abs(segment(5).x)>2);
+  for(const breed of companions.filter(a=>a.species==='犬')) {
+    const length=breed.solve(breed.pose.rest()).dogTail;
+    const first=len3(sub3(length[1],length[0]));
+    for(const action of ['walk','run','wag','sleep']) {
+      const {dogTail}=breed.solve(breed.sample(action,0.53,1.2));
+      for(let i=1;i<dogTail.length;i++) {
+        assert.ok(Math.abs(len3(sub3(dogTail[i],dogTail[i-1]))-first)<1e-6,breed.id);
+      }
+    }
+  }
+});
+
+test('Turning sends a delayed impulse down a live dog tail',()=>{
+  const state={speed:0,prevSpeed:0,turnRate:3,tailChainSide:Array(6).fill(0),tailChainUp:Array(6).fill(0)};
+  updateDogTail(state,1/60,1);
+  assert.ok(state.tailChainSide[0]<-0.08);
+  assert.equal(state.tailChainSide[5],0);
+  state.turnRate=0;
+  for(let i=0;i<14;i++) updateDogTail(state,1/60,1);
+  assert.ok(Math.abs(state.tailChainSide[5])>Math.abs(state.tailChainSide[0]));
 });
 
 test('Riders maintain opposite pedal phases and stay on the handlebar at each turn',()=>{

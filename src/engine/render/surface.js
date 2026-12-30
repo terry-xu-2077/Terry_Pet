@@ -265,6 +265,23 @@ export function addSpineSweep(s, pelvis, spine, chest, axes, r0, r1, r2, part, s
   }
 }
 // Integral-image morphological corner rounding (rounds ear roots, cheeks & tucked paws at model scale)
+// Sample a rectangular patch in camera space, with exact shared edge samples.
+export function addSurfacePatch(s,part,columns,rows,point) {
+  const stride=columns+1;
+  const positions=new Float32Array(stride*(rows+1)*3);
+  const indices=new Uint16Array(columns*rows*6);
+  let v=0,i=0;
+  for(let row=0;row<=rows;row++) for(let col=0;col<=columns;col++) {
+    const {x,y,z}=point(col/columns,row/rows);
+    positions[v++]=x; positions[v++]=y; positions[v++]=z;
+    if(col===columns||row===rows) continue;
+    const n=row*stride+col;
+    indices[i++]=n; indices[i++]=n+1; indices[i++]=n+stride;
+    indices[i++]=n+1; indices[i++]=n+stride+1; indices[i++]=n+stride;
+  }
+  addMesh(s,positions,indices,part);
+}
+
 // Indexed triangles in the same camera space as addOval. Each mesh uses one part ID.
 export function addMesh(s, positions, indices, part) {
   if (!indices.length) return;

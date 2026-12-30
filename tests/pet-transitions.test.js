@@ -225,12 +225,12 @@ test('Desktop settings update the event multiplier without recreating a pet', t 
     storage.setItem(rosterKey,JSON.stringify({...roster,anticPercent}));
     pet.onStorage({key:rosterKey});
   };
-  for (const rate of [0,100,200]) {
+  for (const rate of [0,10,20]) {
     change(rate);
     frame.typing_active = true;
     frame.typing_rate = 11;
     for (let i=0;i<60*16;i++) step();
-    assert.equal(pet.anticsHistory.events.typingOverload?.count ?? 0,rate === 200 ? 1 : 0);
+    assert.equal(pet.anticsHistory.events.typingOverload?.count ?? 0,rate === 20 ? 1 : 0);
     frame.typing_active = false;
     frame.typing_rate = 0;
     for (let i=0;i<60*5;i++) step();
@@ -314,7 +314,7 @@ for (const interrupt of [false,true]) {
   });
 }
 
-for (const [host,guest] of [['siamese','goldenHamster'],['frog','rabbit']]) {
+for (const [host,guest] of [['siamese','goldenHamster'],['shiba','goldenHamster'],['frog','rabbit']]) {
   test(host+' releases a hidden guest by click without grabbing either actor',t=>{
     const {pet,actor,frame,storage,step,scale}=desktop(t,host,{saved:{x:390,y:360},anticRandom:()=>0});
     storage.setItem(profileKey('other'),JSON.stringify({animalId:guest,username:'QA',petName:'小客人'}));

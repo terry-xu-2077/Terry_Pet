@@ -3,6 +3,7 @@ import {Pose} from '../cat/pose.js';
 import {TAU,clamp,mix,frac,smoothstep,bump,wrapAngle,follow} from '../../engine/math.js';
 import {gait,dinoStride} from './rig.js';
 import {isBird} from './birds.js';
+import {addDogWag,updateDogTail} from './dog-tail.js';
 
 const {sin,cos,abs,max}=Math;
 // Labels and tempo follow anatomy. The action keys are shared with the input,
@@ -45,7 +46,8 @@ export function motionSet(id,dog) {
       p.earL.pitch=0.25*c;
       p.tail.side=0.21*sin(a-0.7);
     } else if(dog) {
-      p.tail.side=0.45*sin(3*a); p.head.pitch=-0.08+0.04*c;
+      addDogWag(p.tail,2*a+0.24*sin(a),0.38+0.13*sin(a));
+      p.head.pitch=-0.08+0.04*c;
       p.mouth.open=0.25+0.21*sin(4*a);
       p.earR.pitch=0.27*bump(q,0.38,0.1);
     } else if(id==='rabbit') {
@@ -98,6 +100,8 @@ export function motionSet(id,dog) {
       p.head.yaw+=k*(bird?1.15:id==='cornSnake'?0.84:0.26);
       p.head.roll+=k*(bird?0.32:0.09);
       p.eyes.open*=1-k;p.mouth.open*=1-k;p.fx.zzz=k;
+      p.tail.wagSin*=1-k;
+      p.tail.wagCos*=1-k;
       if(id==='rabbit') p.earL.pitch=p.earR.pitch=-0.96*k;
     }
     p.tail.side*=1-k*0.88;
@@ -120,7 +124,8 @@ export function motionSet(id,dog) {
     }
     return p;
   }
-  function flourish(p,k,w) {
+  function flourish(p,k,a) {
+    const w=sin(3*a);
     if(wing) {
       p.legFL.y=p.legFR.y=k*(20+4*w);p.earL.pitch+=k*0.7;
       if(id==='bee') p.root.y+=11*k;
@@ -129,7 +134,8 @@ export function motionSet(id,dog) {
       if(id==='crab') p.legFL.y=p.legFR.y=30*k;
       if(id==='cornSnake') p.head.y+=k*18;
     } else if(dog) {
-      p.head.y-=21*k;p.chest.y-=11*k;p.legFL.z+=11*k;p.legFR.z+=11*k;p.tail.side+=0.8*w*k;
+      p.head.y-=21*k;p.chest.y-=11*k;p.legFL.z+=11*k;p.legFR.z+=11*k;
+      addDogWag(p.tail,3*a,0.8*k);
     } else if(id==='rabbit') {
       p.legBL.z-=13*k;p.legBR.z-=13*k;p.pelvis.y-=8*k;p.earR.pitch-=0.6*k;
     } else {
@@ -156,12 +162,13 @@ export function motionSet(id,dog) {
       case 'greet':
         p.mouth.open=k*(bird?beat:0.72+0.28*w);p.fx.meow=k;
         p.head.pitch-=0.27*p.mouth.open;
-        if(dog) p.tail.side+=0.91*w;
-        else flourish(p,0.62*k,w);
+        if(dog) addDogWag(p.tail,3*a,0.85*k);
+        else flourish(p,0.62*k,a);
         break;
       case 'pet':
         p.eyes.happy=k;p.head.roll+=0.27*sin(a);p.head.pitch-=0.21*k;
-        p.tail.side+=(dog?0.85:0.23)*w;
+        if(dog) addDogWag(p.tail,3*a,0.8*k);
+        else p.tail.side+=0.23*w;
         if(bird) p.earL.pitch+=k;
         if(id==='turtle'||id==='snail') p.fx.flourish=0.45*k;
         break;
@@ -176,7 +183,7 @@ export function motionSet(id,dog) {
           return p;
         }
         return reach(p,key==='pawBoth'?0:key==='pawLeft'?1:-1,bump(q,0.41,0.4));
-      case 'stretch': return flourish(p,k,w);
+      case 'stretch': return flourish(p,k,a);
       case 'groom':
         if(id==='turtle'||id==='snail'||id==='bee') p.fx.flourish=k;
         else if(bird) {p.head.yaw+=1.22*k;p.legFL.y=17*k;p.head.pitch+=k*(0.51+0.18*w);}
@@ -207,19 +214,19 @@ export function motionSet(id,dog) {
         const t=clamp((q-0.36)/0.37),air=4*t*(1-t);
         p.root.y+=air*(wing?38:ground?8:25);
         p.root.squash-=0.12*(bump(q,0.25,0.15)+bump(q,0.78,0.11));
-        if(wing) flourish(p,air,w);
+        if(wing) flourish(p,air,a);
         return reach(p,0,bump(q,0.7,0.19));
       }
       case 'roll': case 'rollForward': case 'spinFall':
         p.root.pivotY=ground?17:24;
-        if(wing||ground) {p.root.yaw=TAU*smoothstep(0,1,q);flourish(p,k,w);}
+        if(wing||ground) {p.root.yaw=TAU*smoothstep(0,1,q);flourish(p,k,a);}
         else {p.root.roll=TAU*smoothstep(0,1,q)*(key==='roll'?-1:1);p.legBL.y+=k*14;p.legBR.y+=k*14;}
         p.root.y+=10*k;
         if(key==='spinFall') p.eyes.dizzy=k;
         break;
       case 'beg':
         p.head.pitch-=0.36*k;p.mouth.open=beat;p.root.y+=beat*(ground?1:4);
-        if(bird||id==='gecko') flourish(p,beat,w);
+        if(bird||id==='gecko') flourish(p,beat,a);
         break;
       case 'drink': case 'eat':
         p.head.y-=(ground?23:bird?28:30)*(0.75+0.25*beat);
@@ -250,6 +257,7 @@ export function motionSet(id,dog) {
 // Live locomotion and cursor cues use the same poses as the motion viewer.
 export function companionDynamics(animal) {
   const {clips,id}=animal;
+  const dog=animal.species==='犬';
   return {
     shotPursuit:id==='snail'?0.55:undefined,
     dodgeDistance:low.has(id)?36:isBird(id)||id==='bee'?68:94,
@@ -259,9 +267,14 @@ export function companionDynamics(animal) {
       const length=mix(clips.walk.stride,clips.run.stride,s.gaitMix);
       s.gaitPhase=frac(s.gaitPhase+moved/max(8,length*scale));
       s.lookYaw=mix(s.lookYaw,target?clamp(wrapAngle(heading-s.yaw),-0.62,0.62):0,follow(8,dt));
+      if(dog) updateDogTail(s,dt,scale);
     },
     apply(s,p) {
       p.root.yaw=wrapAngle(p.root.yaw+s.yaw);
+      if(dog) {
+        p.tail.flexSide=s.tailChainSide.map((value,i)=>value+(p.tail.flexSide?.[i]??0));
+        p.tail.flexUp=s.tailChainUp.map((value,i)=>value+(p.tail.flexUp?.[i]??0));
+      }
       if(s.lift>0) {
         p.root.y+=s.lift;
         const air=smoothstep(0,18,s.lift);

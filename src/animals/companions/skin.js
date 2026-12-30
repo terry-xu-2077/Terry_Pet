@@ -1,8 +1,11 @@
 import {blend32} from '../../engine/render/color.js';
 import {PART_PATTERN} from '../cat/parts.js';
 import {frame,oval,ball} from '../../accessories/geometry.js';
-import {addBall,addMesh} from '../../engine/render/surface.js';
-import {lerp3,bez3,clamp} from '../../engine/math.js';
+import {addBall} from '../../engine/render/surface.js';
+import {lerp3,bez3,clamp,sampleSpline} from '../../engine/math.js';
+import {drawDinoHead} from './dino-head.js';
+import {drawDinoBody} from './dino-body.js';
+import {DINO_TAIL_SEGMENTS} from './dino.js';
 
 const {sin,cos,abs,max,hypot} = Math;
 const BASE=60, MARK=61, BIB=62, INK=63, PINK=64, WHITE=65, LIP=66;
@@ -12,7 +15,7 @@ const upright = new Set(['shiba','corgi','husky','borderCollie']);
 
 export function companionCoat(id,[base,mark,bib,ink,pink,white],dog,garden) {
   return {
-    companion:true,orbitEyes:id==='chameleon'||id==='crab',eyeLift:id==='dino'?5.6:0,customEars:!upright.has(id),customTail:true,headOnly:garden||id==='cornSnake',
+    companion:true,orbitEyes:id==='chameleon'||id==='crab',customHead:id==='dino',customEars:!upright.has(id),customTail:true,headOnly:garden||id==='cornSnake'||id==='dino',
     customLegs:id==='dino',ear:mark,earHeight:id==='corgi'?1.32:0.93,
     bodyWidth:id==='dachshund'?0.84:id==='lamb'?1.13:1,
     head(x,y,z) {
@@ -73,7 +76,7 @@ export function companionCoat(id,[base,mark,bib,ink,pink,white],dog,garden) {
     body(u,h,x) {
       if (id==='beagle' && h>0 && u<0.85) return mark;
       if (id==='dalmatian' && sin(16*u+0.22*x)*cos(0.37*h+0.22*x)>0.57) return mark;
-      return (dog || id==='dino') && (h < -9 || (u>1.02 && h<0)) ? bib : base;
+      return dog && (h < -9 || (u>1.02 && h<0)) ? bib : base;
     },
     leg:h => h<5 ? bib : base
   };
@@ -106,12 +109,15 @@ function puppy(s,rig,id,h) {
       ball(s,h,6*u,-8.5+smile,z+0.45-0.6*u*u,0.73,INK);
     }
   }
-  if (id==='corgi') return addBall(s,rig.joints.wag0,7,BIB);
+  if (id==='corgi') {
+    addBall(s,rig.dogTail[0],6.4,BIB);
+    return addBall(s,rig.dogTail[1],4.2,BIB);
+  }
   const curl = id==='shiba' || id==='husky';
   for (let i=0;i<=19;i++) {
     const t=i/19;
     const r=curl ? 6.8 : id==='poodle' ? (i===19?8:3) : long ? 3-t : 4+3*sin(t*3.14);
-    addBall(s,rig.joints['wag'+i],r,t>0.71?BIB:BASE);
+    addBall(s,sampleSpline(rig.dogTail,t),r,t>0.71?BIB:BASE);
   }
 }
 
@@ -137,41 +143,14 @@ function serpent(s,rig,h) {
 }
 
 function dinosaur(s,rig,h,rear) {
-  const p=rig.pose,open=clamp(p.mouth.open);
-  // Wide snout, hinged lower jaw and scalloped lip line.
-  const upper=h.offset(0,-2+3*open,18,0,-0.16*open);
-  oval(s,BASE,upper,0,0,0,18,7.6,14);
-  const jaw=h.offset(0,-10,9,0,0.75*open);
-  oval(s,BASE,jaw,0,-1,9,16,5.6,13);
-  oval(s,MARK,jaw,0,-3,10,13,3.7,11);
-  // Join the two moving lip contours with a recessed, curved mouth lining.
-  const vertices=[],indices=[];
-  for(let i=-24;i<=24;i++) {
-    const a=i*0.063;
-    // 4.2 cycles across the muzzle, keeping the lip sampling density intact.
-    const wave=1-abs(abs((i*0.7)%8)-4)*0.5;
-    const x=16*sin(a),z=10.5*cos(a);
-    const y=-6.8+2.2*wave;
-    const top=h.at(x,y+4*open,21+z);
-    addBall(s,top,0.98,INK);
-    oval(s,BASE,h,x,y+3.2+4*open,20.4+z,1.55,3.1,1.55);
-    if(open<=0.08) continue;
-    const bottom=h.at(x*(1-0.1*open),y-1.1-open*(9+5*cos(a)),21+z-5*open);
-    const n=vertices.length/3;
-    for(const point of [top,bottom]) vertices.push(point.x,point.y,point.z);
-    if(i>-24) indices.push(n-2,n-1,n,n,n-1,n+1);
-    addBall(s,bottom,1.55,BASE);
-    if(abs(i)===24) oval(s,BASE,h,x*0.91,-9,17,3.2,6,5);
-  }
-  if(indices.length) addMesh(s,new Float32Array(vertices),new Uint16Array(indices),LIP);
-  if(open>0.08) oval(s,PINK,h,0,-7.9-9*open,23,11.8,4*open,9.1-3.4*open);
+  drawDinoBody(s,rig);
+  drawDinoHead(s,rig,h);
   for (const d of sides) {
-    oval(s,INK,upper.offset(d*6,4.2,10.2,0,0,-d*0.6),0,0,0,1,1.65,1.35);
     const {shoulder,elbow,hand}=rig.arms[d>0?'L':'R'];
-    for(let i=0;i<=10;i++) addBall(s,bez3(shoulder,elbow,hand,i/10),4.5-0.115*i,BASE);
+    for(let i=0;i<=10;i++) addBall(s,bez3(shoulder,elbow,hand,i/10),4.8-0.155*i,BASE);
     const palm=frame(hand,rig.bodyAxes);
     for(const j of [-1,0,1]) {
-      oval(s,INK,palm,j*2.18,-2.4,2.2-.65*j*j,1.18,1.75,1.95);
+      oval(s,INK,palm,j*1.82,-2.05,1.94-.55*j*j,0.9,1.45,1.65);
     }
 
     const name=d>0?'legBL':'legBR';
@@ -183,8 +162,8 @@ function dinosaur(s,rig,h,rear) {
         addBall(s,lerp3(a,b,t),r0+(r1-r0)*t*t*(3-2*t),BASE);
       }
     };
-    sweep(hip,knee,11.9,9.2,11);
-    sweep(knee,ankle,9.2,5.45,12);
+    sweep(hip,knee,13.2,9.7,11);
+    sweep(knee,ankle,9.7,5.45,12);
     sweep(ankle,paw,5.45,4.4,8);
     const foot=frame(paw,rig.axes[name+'Toe']);
     oval(s,BASE,foot,0,0.4,2,6.6,4.2,7);
@@ -193,17 +172,20 @@ function dinosaur(s,rig,h,rear) {
       oval(s,BASE,toe,0,0,0,3.15,3,5.4);
       for(let i=0;i<5;i++) {
         const t=i/4;
-        ball(s,toe,0,0.18-2.6*t*t,3.35+4.5*t,2.55-2.02*t,INK);
+        ball(s,toe,0,0.07-2*t*t,3.08+3.8*t,2.15-1.7*t,INK);
       }
     }
   }
-  for (let i=0;i<=22;i++) {
-    const t=i/22, r=14-12*t;
-    const c=rig.joints['coil'+i];
-    addBall(s,c,r,BASE);
-    if (i%5===0) oval(s,MARK,frame(c,rear.axes),0,r,0,3.5,7-4*t,5);
+  const tail=Array.from({length:DINO_TAIL_SEGMENTS+1},(_,i)=>rig.joints['tail'+i]);
+  const radius=t=>2.3+12.6*(1-t)**0.85;
+  for (let i=0;i<=28;i++) {
+    const t=i/28;
+    addBall(s,sampleSpline(tail,t),radius(t),BASE);
   }
-  for (let i=0;i<4;i++) oval(s,MARK,h,0,18-i*i*1.6,5-7*i,3.3,6,5);
+  for (const t of [0.13,0.36,0.59]) {
+    const c=sampleSpline(tail,t);
+    oval(s,MARK,frame(c,rear.axes),0,radius(t)-1.65,0,3.05,4.35-2.4*t,5-2.4*t);
+  }
 }
 
 export function buildFeatures(s,rig,id,dog) {

@@ -88,6 +88,7 @@ struct VisitStation {
 struct PetEvent {
     station: Option<VisitStation>,
     spit_at: Option<f64>,
+    escape_scale: Option<f64>,
     id: String,
     t: f64,
     cast: Vec<EventRole>,

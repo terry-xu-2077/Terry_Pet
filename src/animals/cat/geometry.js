@@ -3,7 +3,7 @@ import { PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PAR
 import { addBall, addOval } from '../../engine/render/surface.js';
 import {
   DEG, clamp, mix, ramp, add3, sub3, mul3, dot3, len3, lerp3, bez3, CAM_AXES, xfAxes,
-  xfAxesXYZ, turnAxes
+  xfAxesXYZ, turnAxes, sampleSpline
 } from '../../engine/math.js';
 const {sin, cos, sqrt, abs, max, pow} = Math;
 
@@ -21,18 +21,6 @@ function addPlushRound(s, rig, center, r, part) {
   }
 }
 
-// Smooth Catmull-Rom spline interpolation for rendering silky curves from sparse control bones
-function catmullRom(p0, p1, p2, p3, t) {
-  const t2 = t * t, t3 = t2 * t;
-  const f = (a, b, c, d) => 0.5 * (
-    (2 * b) +
-    (-a + c) * t +
-    (2 * a - 5 * b + 4 * c - d) * t2 +
-    (-a + 3 * b - 3 * c + d) * t3
-  );
-  return {x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), z: f(p0.z, p1.z, p2.z, p3.z)};
-}
-
 export function buildCatSurface(s, rig, coat) {
   const p = rig.pose;
   const {joints, axes} = rig;
@@ -42,14 +30,7 @@ export function buildCatSurface(s, rig, coat) {
   const ctrlPts = Array.from({length: TAIL_BONES + 1}, (_, b) => joints['tail' + b]);
   for (let i = 0; !coat?.customTail && i <= TAIL_SEGS; i++) {
     const u = i / TAIL_SEGS;
-    const f = u * TAIL_BONES;
-    const b = Math.min(TAIL_BONES - 1, f | 0);
-    const t = f - b;
-    const p0 = ctrlPts[Math.max(0, b - 1)];
-    const p1 = ctrlPts[b];
-    const p2 = ctrlPts[Math.min(TAIL_BONES, b + 1)];
-    const p3 = ctrlPts[Math.min(TAIL_BONES, b + 2)];
-    const pt = catmullRom(p0, p1, p2, p3, t);
+    const pt = sampleSpline(ctrlPts, u);
     const r = mix(2.85, 3.45, pow(u, 0.65)) * (coat?.tailWidth ?? 1);
     addBall(s, pt, r, PART_TAIL + i);
   }
@@ -122,9 +103,11 @@ export function buildCatSurface(s, rig, coat) {
   const cheekW = coat?.cheeks ?? 1;
   const crownC = add3(joints.head, axes.head.up, 0.9 * hs);
   const cheekC = add3(add3(joints.head, axes.head.up, -1.8 * hs), axes.head.nose, 0.5 * hs);
-  addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
-  addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
-  if (p.fx.cheeks) {
+  if (!coat?.customHead) {
+    addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
+    addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+  }
+  if (!coat?.customHead && p.fx.cheeks) {
     const puff = p.fx.cheeks * hs;
     for (const sign of [-1,1]) {
       const cheek = add3(joints.head, xfAxesXYZ(axes.head, sign*16*hs, -6*hs, 8*hs));
