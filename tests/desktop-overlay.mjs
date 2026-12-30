@@ -32,12 +32,13 @@ try {
     window.qaRoster = count => {
       const enabled = Array.from({length: count}, (_, slot) => slot ? 'test-'+slot : 'main');
       const key = 'TerryPet.desktop.roster.v1';
-      localStorage.setItem(key, JSON.stringify({pets: enabled.map(id => ({id})), enabled, size: 100}));
+      (window.terryPetStorage ?? localStorage).setItem(key, JSON.stringify({pets: enabled.map(id => ({id})), enabled, size: 100}));
       dispatchEvent(new StorageEvent('storage', {key}));
     };
-    if (location.pathname === '/index.html' || !localStorage.getItem('TerryPet.desktop.roster.v1')) window.qaRoster(5);
-    localStorage.setItem('TerryPet.desktop.propbox.v2', JSON.stringify({visible:false}));
-    if (location.pathname === '/index.html') {
+    const configKey = 'qa-native-config';
+    if (!localStorage.getItem(configKey)) {
+      window.qaRoster(5);
+      localStorage.setItem('TerryPet.desktop.propbox.v2', JSON.stringify({visible:false}));
       localStorage.setItem('TerryPet.desktop.profile.v1', JSON.stringify({
         animalId:'frog', username:'QA', petName:'团子', pointBudget:20, outfit:{head:'straw', neck:'bell', face:'glasses'}
       }));
@@ -46,6 +47,23 @@ try {
     window.__TAURI__ = {event: {listen: async () => {}},
       webviewWindow: {getCurrentWebviewWindow: () => ({label: 'pet'})},
       core: {async invoke(command, args) {
+      if (command === 'open_desktop_config') {
+        const saved = localStorage.getItem(configKey);
+        if (saved) return JSON.parse(saved);
+        const snapshot = {revision:0, entries:args.legacy};
+        localStorage.setItem(configKey, JSON.stringify(snapshot));
+        return snapshot;
+      }
+      if (command === 'write_desktop_config') {
+        const snapshot = JSON.parse(localStorage.getItem(configKey));
+        for (const [key, value] of Object.entries(args.changes)) {
+          if (value === null) delete snapshot.entries[key];
+          else snapshot.entries[key] = value;
+        }
+        snapshot.revision++;
+        localStorage.setItem(configKey, JSON.stringify(snapshot));
+        return {revision:snapshot.revision, changes:args.changes};
+      }
       if (command === 'render_mode') return legacy ? 'legacy' : 'single';
       if (command === 'sync_pets') return;
       if (command === 'quit_desktop') { state.quit = true; return; }
@@ -113,7 +131,8 @@ try {
   await page.mouse.click(chosen.x, chosen.y, {button: 'right'});
   await page.click('#menuQuiet');
   assert.equal(await page.getAttribute('#menuQuiet','aria-checked'),'false');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('TerryPet.desktop.preferQuiet.v1')),'0');
+  assert.equal(await page.evaluate(()=>terryPetStorage.getItem('TerryPet.desktop.preferQuiet.v1')),'0');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('TerryPet.desktop.preferQuiet.v1')),null);
   await page.locator('#menuSettings').click();
   assert.deepEqual(await page.evaluate(() => qa.opens), [2]);
   const grab = await area('grab');
@@ -148,7 +167,7 @@ try {
   const pausedPet = await area('context');
   await page.mouse.click(pausedPet.x, pausedPet.y, {button: 'right'});
   await page.locator('#menuQuit').click();
-  assert.equal(await page.evaluate(() => qa.quit), true);
+  await page.waitForFunction(() => qa.quit);
 
   const petIsVisible = () => page.locator('.desktop-sprite').evaluateAll(nodes =>
     nodes.some(node => !node.hidden && node.width >= 500));
@@ -174,7 +193,11 @@ try {
     canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value > 200)),
   'The legacy pet canvas still contains the pet while its grab area is disabled');
 
-  await page.evaluate(() => localStorage.removeItem('TerryPet.desktop.profile.v1'));
+  await page.evaluate(async () => {
+    qaRoster(5);
+    terryPetStorage.removeItem('TerryPet.desktop.profile.v1');
+    await terryPetStorage.flush();
+  });
   await page.setViewportSize({width: 1080, height: 740});
   await page.goto('http://terrypet.test/settings.html');
   await page.getByRole('heading', {name: '性格与能力'}).waitFor();
@@ -205,7 +228,7 @@ try {
   await page.evaluate(() => {
     const participants = [{id:'main',species:'青蛙'},{id:'test-1',species:'猫'}];
     const group = {count:2,firstAt:1,lastAt:2,participants};
-    localStorage.setItem('TerryPet.desktop.antics.v1', JSON.stringify({version:1,recent:[],
+    terryPetStorage.setItem('TerryPet.desktop.antics.v1', JSON.stringify({version:1,recent:[],
       events:{tailHunt:{count:2,groups:{'["main","test-1"]':group}}}}));
   });
   const frequency = page.locator('#anticPercent');
@@ -306,7 +329,7 @@ try {
   const editedType = await label.textContent();
   await page.getByRole('button', {name: '保存并返回'}).click();
   await page.waitForFunction(() => qa.saved);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')));
+  const saved = await page.evaluate(() => JSON.parse(terryPetStorage.getItem('TerryPet.desktop.profile.v1')));
   assert.equal(saved.personality.curiosity, 0.2);
   assert.equal(saved.pointBudget, 32);
   await page.reload();
@@ -317,13 +340,14 @@ try {
   assert.equal(await label.textContent(), 'MBTI · INFP');
   assert.deepEqual([saved.personality.clingy, saved.personality.agility, saved.personality.endurance], [1, 0.2, 0.2]);
   // A pre-growth pet keeps its allocation until the user explicitly resets and saves.
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const key = 'TerryPet.desktop.profile.v1';
-    const profile = JSON.parse(localStorage.getItem(key));
+    const profile = JSON.parse(terryPetStorage.getItem(key));
     delete profile.pointBudget;
     Object.assign(profile.personality, {talkative:0.6,playful:0.4,lazy:0.5,ballDrive:0.5,curiosity:0.5,
       clingy:1,agility:0.4,endurance:0.6});
-    localStorage.setItem(key, JSON.stringify(profile));
+    terryPetStorage.setItem(key, JSON.stringify(profile));
+    await terryPetStorage.flush();
   });
   await page.reload();
   await page.getByRole('button', {name:'重置为32点'}).waitFor();
@@ -422,10 +446,10 @@ try {
   assert.deepEqual(await swatches(), original);
   await page.click('#submitProfileBtn');
   await page.waitForFunction(() => qa.saved);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).anticPercent),250);
+  assert.equal(await page.evaluate(() => JSON.parse(terryPetStorage.getItem('TerryPet.desktop.roster.v1')).anticPercent),250);
   const newPet = await page.evaluate(() => {
-    const {id} = JSON.parse(localStorage.getItem('TerryPet.desktop.roster.v1')).pets.at(-1);
-    return JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1.' + id));
+    const {id} = JSON.parse(terryPetStorage.getItem('TerryPet.desktop.roster.v1')).pets.at(-1);
+    return JSON.parse(terryPetStorage.getItem('TerryPet.desktop.profile.v1.' + id));
   });
   assert.equal(newPet.animalId, 'frog');
   assert.equal(newPet.outfit.coat.id, 'frog');
@@ -466,16 +490,17 @@ try {
   await page.reload();
   await avatars.last().waitFor();
   assert.equal(await avatars.count(), 16);
-  const prior = await page.evaluate(() => {
+  const prior = await page.evaluate(async () => {
     const key = 'TerryPet.desktop.profile.v1';
-    const profile = JSON.parse(localStorage.getItem(key));
+    const profile = JSON.parse(terryPetStorage.getItem(key));
     profile.animalId = 'ragdoll';
     profile.petName = '布偶猫';
     delete profile.petNameIsDefault;
-    localStorage.setItem(key, JSON.stringify(profile));
+    terryPetStorage.setItem(key, JSON.stringify(profile));
     const care = JSON.stringify({preferences:{explore:0.05}, affinity:0.5, updatedAt:Date.now()});
-    localStorage.setItem('TerryPet.care.v1:main', care);
-    return {profile, care, journal:localStorage.getItem('TerryPet.desktop.antics.v1')};
+    terryPetStorage.setItem('TerryPet.care.v1:main', care);
+    await terryPetStorage.flush();
+    return {profile, care, journal:terryPetStorage.getItem('TerryPet.desktop.antics.v1')};
   });
   await page.reload();
   await avatars.first().waitFor();
@@ -487,9 +512,9 @@ try {
   await page.click('#submitProfileBtn');
   await page.waitForFunction(() => qa.saved);
   const switched = await page.evaluate(() => ({
-    profile:JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')),
-    care:localStorage.getItem('TerryPet.care.v1:main'),
-    journal:localStorage.getItem('TerryPet.desktop.antics.v1')
+    profile:JSON.parse(terryPetStorage.getItem('TerryPet.desktop.profile.v1')),
+    care:terryPetStorage.getItem('TerryPet.care.v1:main'),
+    journal:terryPetStorage.getItem('TerryPet.desktop.antics.v1')
   }));
   assert.equal(switched.profile.uuid, prior.profile.uuid);
   assert.equal(switched.profile.animalId, 'ragdoll');
@@ -504,15 +529,15 @@ try {
   assert.ok(await breedPicker.isHidden());
   await page.click('#submitProfileBtn');
   await page.waitForFunction(() => qa.saved);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')).animalId), 'ragdoll');
+  assert.equal(await page.evaluate(() => JSON.parse(terryPetStorage.getItem('TerryPet.desktop.profile.v1')).animalId), 'ragdoll');
   await page.goto('http://terrypet.test/index.html');
-  await page.waitForFunction(() => qa.last?.pets?.length === 5);
+  await page.waitForFunction(() => qa.last?.pets?.length > 0);
   await page.evaluate(() => window.qaRoster(16));
   await page.waitForFunction(() => qa.last?.pets?.length === 16 && document.querySelectorAll('.desktop-sprite').length === 17);
   await page.evaluate(() => {
     window.qaRoster(1);
     const key='TerryPet.desktop.propbox.v2';
-    localStorage.setItem(key,JSON.stringify({visible:true,x:-900,y:1000}));
+    terryPetStorage.setItem(key,JSON.stringify({visible:true,x:-900,y:1000}));
     dispatchEvent(new StorageEvent('storage',{key}));
   });
   await page.waitForFunction(() => qa.last.pets.length===2);

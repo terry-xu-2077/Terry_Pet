@@ -85,7 +85,7 @@ let roster, selected;
 const profileFor = id => drafts.get(id) ?? readDesktopProfile(id);
 const animalFor = profile => animals.find(animal => animal.id === profile.animalId) ?? animals[0];
 
-const studio = createOnboarding(() => {
+const studio = createOnboarding(async () => {
   for (const [id, profile] of drafts) {
     if (id !== selected) saveProfile(profile, profileKey(id));
   }
@@ -93,7 +93,13 @@ const studio = createOnboarding(() => {
   writeRoster(roster);
   for (const id of removed) localStorage.removeItem(profileKey(id));
   removed.clear();
-  invoke('close_settings').catch(console.error);
+  try {
+    await window.terryPetStorage?.flush();
+    await invoke('close_settings');
+  } catch (error) {
+    window.alert('无法保存桌宠配置。\n' + error);
+    await open();
+  }
 }, undefined, {
   randomAccessoryColors: true,
   traitBudget: desktopTraits,

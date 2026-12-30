@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod config;
 mod media;
 mod screen_capture;
 mod screen_circle;
@@ -8,7 +9,7 @@ mod typing;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{
-    Mutex,
+    Arc, Mutex,
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -1373,6 +1374,8 @@ fn main() {
             ..DesktopState::default()
         })
         .invoke_handler(tauri::generate_handler![
+            config::open_desktop_config,
+            config::write_desktop_config,
             desktop_frame,
             overlay_frame,
             render_mode,
@@ -1389,6 +1392,9 @@ fn main() {
             sync_pets
         ])
         .setup(|app| {
+            app.manage(Arc::new(config::DesktopConfig::new(
+                app.path().app_config_dir()?,
+            )));
             let window = app.get_webview_window("pet").expect("pet window");
             window.set_ignore_cursor_events(true)?;
             typing::install(&window)?;

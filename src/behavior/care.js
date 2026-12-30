@@ -55,8 +55,11 @@ export function createCareStore(petId = 'default', {
   now = () => Date.now()
 } = {}) {
   const key = careKey(petId);
+  const bodyOf = target => JSON.stringify([target.hunger, target.energy, target.affinity, target.preferences ?? {}]);
+  let lastSavedBody = null;
   let state = load();
   let saveTimer = 0;
+  let lastRecordSaveAt = -Infinity;
 
   function load() {
     const t = now();
@@ -64,6 +67,7 @@ export function createCareStore(petId = 'default', {
     try {
       const raw = storage.getItem(key);
       if (!raw) return defaultState(t);
+      lastSavedBody = bodyOf(JSON.parse(raw));
       const parsed = sanitize(JSON.parse(raw), t);
       applyElapsed(parsed, t);
       return parsed;
@@ -98,11 +102,16 @@ export function createCareStore(petId = 'default', {
   }
 
   function save() {
-    state.updatedAt = now();
     saveTimer = 0;
     if (!storage) return;
+    // Only touch updatedAt (and write) when persisted fields actually changed.
+    // Offline decay relies on updatedAt marking the last real persisted change.
+    const body = bodyOf(state);
+    if (body === lastSavedBody) return;
+    state.updatedAt = now();
     try {
       storage.setItem(key, JSON.stringify(state));
+      lastSavedBody = body;
     } catch {}
   }
 
@@ -173,7 +182,12 @@ export function createCareStore(petId = 'default', {
     if (!delta) return;
     reinforce(intent, delta, false);
     if (result === 'contact') state.affinity = clamp(state.affinity + 0.004, 0, 1);
-    save();
+    // Burst outcomes stay in memory and ride the next periodic save; at most one
+    // immediate write per second instead of one per interaction event.
+    if (now() - lastRecordSaveAt >= 1000) {
+      lastRecordSaveAt = now();
+      save();
+    }
   }
 
   function snapshot() {

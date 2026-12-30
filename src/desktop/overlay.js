@@ -114,11 +114,14 @@ function saveAllPets() {
   for (const pet of pets.values()) pet.saveSessionState?.();
 }
 
+async function quitDesktop() {
+  saveAllPets();
+  await window.terryPetStorage?.flush().catch(console.error);
+  invoke('quit_desktop').catch(console.error);
+}
+
 const menu = createPetMenu({
-  quit: () => {
-    saveAllPets();
-    invoke('quit_desktop').catch(console.error);
-  },
+  quit: quitDesktop,
   configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
   scan: enabled => {
     menu.close();
@@ -588,10 +591,7 @@ const boxMenu = createBoxMenu({
     redraw = true;
   },
   configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
-  quit: () => {
-    saveAllPets();
-    invoke('quit_desktop').catch(console.error);
-  }
+  quit: quitDesktop
 });
 
 function displayAt(x, y) {

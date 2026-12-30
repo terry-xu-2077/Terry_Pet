@@ -31,8 +31,9 @@ const pet = createPet({
   }
 }, slot);
 const petMenu = createPetMenu({
-  quit: () => {
+  quit: async () => {
     pet.saveSessionState?.();
+    await window.terryPetStorage?.flush().catch(console.error);
     invoke('quit_desktop').catch(console.error);
   },
   configure: () => invoke('open_settings').catch(console.error),
