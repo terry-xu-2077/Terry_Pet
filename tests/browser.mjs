@@ -59,7 +59,7 @@ try {
     await page.click('[data-animal="' + id + '"]');
     assert.equal(await page.evaluate(() => window.TerryPet.animal.id), id);
   }
-  assert.equal(await page.locator('#animalList button').count(), 18);
+  assert.equal(await page.locator('#animalList button').count(), 40);
   for (const name of ['british', 'ginger', 'ragdoll', 'silver', 'tuxedo', 'golden', 'lihua']) {
     await choose(name);
     assert.equal(await page.textContent('#frameInfo'), '2 / 16');
@@ -133,7 +133,7 @@ try {
     if (top(150) - Math.max(top(105), top(195)) < 6) throw Error('Frog needs two raised brows in front view');
     return draws;
   });
-  assert.equal(result, 3048);
+  assert.equal(result, await page.evaluate(() => TerryPet.animals.reduce((n,a) => n+Object.keys(a.clips).length*TerryPet.DIRS.length,0)));
   await page.click('#studioBtn');
   assert.equal(await page.locator('#actions button').count(), 10);
   await page.click('[data-mode="run"]');

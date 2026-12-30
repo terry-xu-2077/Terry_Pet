@@ -29,25 +29,24 @@ export function softKnee(start, end, pole, fallback, span, amount) {
 
 // Ordered parent-local transforms. A constraint may supply a projected point or
 // frame for any joint; ordinary descendants still inherit its transform.
-export function compileSkeleton({bones, constrain}, rest) {
+export function compileSkeleton({bones, constrain, channels}, rest) {
   if (!rest.root) throw Error('Missing root channel');
+  const localRest = channels ? channels(rest) : rest;
   const seen = new Set(['root']);
   const contacts = new Set();
   for (const {id, parent, channel, contact, limits} of bones) {
     if (!id || seen.has(id) || !seen.has(parent)) throw Error('Invalid joint or parent: ' + id);
-    for (const key of [channel, contact]) {
-      if (key && !Object.hasOwn(rest, key)) throw Error('Unknown pose channel: ' + key);
-    }
+    if (channel && !Object.hasOwn(localRest, channel)) throw Error('Unknown pose channel: ' + channel);
     if (contact) {
       const target = rest[contact];
-      if (contacts.has(contact) || ![target.x, target.y, target.z].every(Number.isFinite)) {
+      if (!target || contacts.has(contact) || ![target.x, target.y, target.z].every(Number.isFinite)) {
         throw Error('Invalid foot target: ' + contact);
       }
       contacts.add(contact);
     }
     if (limits) {
       for (const [field, [lo, hi]] of Object.entries(limits)) {
-        if (!Number.isFinite(rest[channel]?.[field]) || !Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
+        if (!Number.isFinite(localRest[channel]?.[field]) || !Number.isFinite(lo) || !Number.isFinite(hi) || lo > hi) {
           throw Error('Invalid joint limit: ' + id + '.' + field);
         }
       }
@@ -63,13 +62,15 @@ export function compileSkeleton({bones, constrain}, rest) {
 
   return pose => {
     const root = rootFrame(pose.root);
-    const rig = constrain?.(pose, root) ?? {};
+    const locals = channels ? channels(pose) : pose;
+    const rig = constrain?.(locals, root) ?? {};
+    if (channels) rig.channels = locals;
     const joints = Object.create(null), axes = Object.create(null);
     joints.root = rig.center ?? root.place0(V3());
     axes.root = root.bodyAxes;
     for (const bone of bones) {
       const {id, parent, channel, offset, point, frame, limits} = bone;
-      const local = channel && pose[channel];
+      const local = channel && locals[channel];
       const base = axes[parent];
       if (point) {
         joints[id] = point(rig, joints, axes);

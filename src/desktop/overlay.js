@@ -1,9 +1,11 @@
+import {createDensitySampler,densityKey,paintDensity} from './desktop-density.js';
+import {createFurnishings,furnitureArea} from './furnishings.js';
 import {clamp} from '../engine/math.js';
 import {createPet} from './pet-instance.js';
 import {createPetMenu, createBoxMenu} from './menu.js';
 import {buildControlPoints, bounceBallInPlayZone, clampToPlayZone, hitControlPoint, insertControlPoint, removeControlPoint, zoneFromControls} from './play-zone.js';
 import {propPosition} from '../behavior/antics/choreography.js';
-import {ballTypeKey, maxDesktopPets, playZoneKey, randomDesktopBall, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
+import {ballTypeKey, playZoneKey, randomDesktopBall, readDesktopBall, readPetBehavior, readPlayZoneState, readRoster, rosterKey, setPlayZoneEnabled, writeDesktopBall, writePetBehavior, writePlayZone} from './profile.js';
 import {clampPropBoxPosition, defaultPropBoxPosition, drawDesktopTreat, drawPropBox, hitsPropBox, propBoxHitArea, propBoxKey, readPropBoxState, writePropBoxState} from './prop-box.js';
 import {desktopYarnBounds, desktopYarnOpenEdges} from './yarn-play.js';
 import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
@@ -12,8 +14,14 @@ import {drawDesktopYarn, drawScreenToy, interpolateScreenToy, updateScreenTextur
 
 const lab = window.terryLab;
 const {invoke} = (lab ?? window.__TAURI__).core;
+const density=createDensitySampler(invoke);
+let preferQuiet=localStorage.getItem(densityKey)!=='0';
 const canvas = document.getElementById('pet');
 document.body.classList.add('overlay');
+// Isolate pet depth sorting so even a crowded desktop stays behind the menus.
+const spriteLayer = document.createElement('div');
+spriteLayer.className = 'desktop-sprites';
+canvas.after(spriteLayer);
 const sprites = new Map();
 const texture = document.createElement('canvas');
 let screenProp;
@@ -122,6 +130,15 @@ const menu = createPetMenu({
     for (const pet of pets.values()) pet.setBehaviorMode(mode);
   },
   openZone: () => openZonePanel(),
+  quietMode: {
+    enabled:()=>preferQuiet,
+    toggle() {
+      preferQuiet=!preferQuiet;
+      localStorage.setItem(densityKey,preferQuiet?'1':'0');
+      density.clear();
+      host.status(preferQuiet?'智能避让已开启 · 在活动区域中查看分布':'已关闭智能避让',menuSlot??0);
+    }
+  },
   getPropBoxVisible: () => propBoxState.visible,
   setPropBoxVisible: visible => {
     propBoxState = writePropBoxState({...propBoxState, visible});
@@ -199,6 +216,7 @@ function renderLasso() {
   lassoCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   lassoCtx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
   if (lasso.mode === 'off') return;
+  if (preferQuiet) paintDensity(lassoCtx,density.maps,origin,dpr);
   if (lasso.mode === 'draw') {
     lassoCtx.fillStyle = 'rgba(39, 135, 131, 0.04)';
     lassoCtx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
@@ -217,9 +235,8 @@ function syncZoneBar() {
   positionZoneBar();
   const drawing = lasso.mode === 'draw';
   if (zoneBarHint) {
-    zoneBarHint.textContent = drawing
-      ? '按住左键拖动绘制活动区域（松开自动闭合）'
-      : '拖动点调整 · 双击点删点 · 双击边线加点';
+    const legend = preferQuiet && density.maps.length ? '绿区宜停 · 橙区快行 ｜ ' : '';
+    zoneBarHint.textContent = legend + (drawing ? '拖动绘制活动区域，松开闭合' : '拖动调点 · 双击点删除 · 双击边加点');
   }
   if (zoneToggleBtn) {
     zoneToggleBtn.hidden = drawing || !playZone;
@@ -531,7 +548,13 @@ function stowAllDesktopBalls() {
   removeDesktopBall(null);
 }
 
+const furnishings=createFurnishings({
+  displayAt,boxPosition:propBoxPos,storage:localStorage,
+  status:message=>host.status(message,0),
+  insideZone:(x,y,k)=>playZoneEnabled && playZone ? clampToPlayZone(x,y,playZone,32*k) : {x,y}
+});
 const boxMenu = createBoxMenu({
+  furnishings,
   dropFood: () => dropDesktopFood(),
   startFoodDrag: event => {
     const {x, y} = physical(event);
@@ -559,8 +582,9 @@ const boxMenu = createBoxMenu({
     }
   },
   stowAllBalls: stowAllDesktopBalls,
-  hideBox: () => {
-    propBoxState = writePropBoxState({...propBoxState, visible: false});
+  boxVisible: () => propBoxState.visible,
+  toggleBox: () => {
+    propBoxState = writePropBoxState({...propBoxState, visible: !propBoxState.visible});
     redraw = true;
   },
   configure: () => invoke('open_settings', {slot: menuSlot ?? 0}).catch(console.error),
@@ -585,7 +609,7 @@ function displayAt(x, y) {
 }
 
 function syncRoster() {
-  const count = clamp(readRoster().enabled.length, 1, maxDesktopPets);
+  const count = readRoster().enabled.length;
   for (let slot = 0; slot < count; slot++) {
     if (pets.has(slot)) continue;
     const pet = createPet(host, slot);
@@ -617,7 +641,7 @@ function frameFor(pet) {
     freshCue: nowMs < (b.cueUntil ?? 0), cueId: b.cueId
   }));
   const shelter = propBoxState.visible && !propBoxDrag ? propBoxPos() : null;
-  return {...frame, peers, shelter, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
+  return {...frame, density, peers, shelter, furnishings:furnishings.items, yarn_motion: pet.primary ? null : yarnState, extra_balls, treat};
 }
 
 const boundsFor = display => ({
@@ -661,8 +685,10 @@ canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !frame?.visible || frame.paused) return;
   const {x, y} = physical(event);
   for (const pet of frontToBack()) {
-    if (!pet.pointerDown(x, y, event.pointerId)) continue;
+    const action = pet.pointerDown(x, y, event.pointerId);
+    if (!action) continue;
     event.preventDefault();
+    if (action === 'spit') return;
     grabbers.set(event.pointerId, pet);
     canvas.setPointerCapture(event.pointerId);
     return;
@@ -697,6 +723,11 @@ canvas.addEventListener('pointerdown', event => {
       return;
     }
   }
+  if (furnishings.down(x,y,event.pointerId)) {
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    return;
+  }
   const boxPos = propBoxState.visible ? propBoxPos() : null;
   if (boxPos && hitsPropBox(x, y, boxPos, displayAt(boxPos.x, boxPos.y).scale)) {
     event.preventDefault();
@@ -710,12 +741,16 @@ canvas.addEventListener('pointerdown', event => {
 });
 
 function finishPointer(event, phase) {
+  if (furnishings.finish(event.pointerId,phase==='release')) {
+    if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+    redraw=true;
+    return;
+  }
   grabbers.get(event.pointerId)?.releaseGrab();
   if (foodDrag && event.pointerId === foodDrag.pointerId) {
     if (phase === 'lostcapture') return;
     const drag = foodDrag;
     foodDrag = null;
-    boxMenu.close();
     if (phase === 'release') {
       if (!drag.moved) {
         dropDesktopFood();
@@ -818,7 +853,6 @@ window.addEventListener('pointermove', event => {
   const {x, y} = physical(event);
   if (!foodDrag.moved && Math.hypot(x - foodDrag.startX, y - foodDrag.startY) > 6 * dpr) {
     foodDrag.moved = true;
-    boxMenu.close();
   }
   foodDrag.x = x;
   foodDrag.y = y;
@@ -833,10 +867,10 @@ window.addEventListener('pointercancel', event => {
 canvas.addEventListener('pointermove', event => {
   if ((event.buttons & 1) === 0) grabbers.get(event.pointerId)?.releaseGrab();
   const {x, y} = physical(event);
+  if (furnishings.move(x,y,event.pointerId)) { redraw=true; return; }
   if (foodDrag && event.pointerId === foodDrag.pointerId) {
     if (!foodDrag.moved && Math.hypot(x - foodDrag.startX, y - foodDrag.startY) > 6 * dpr) {
       foodDrag.moved = true;
-      boxMenu.close();
     }
     foodDrag.x = x;
     foodDrag.y = y;
@@ -885,9 +919,16 @@ canvas.addEventListener('pointermove', event => {
 
 window.addEventListener('storage', event => {
   if (!frame?.ready) return;
+  if (event.key === densityKey) {
+    preferQuiet=localStorage.getItem(densityKey)!=='0';
+    density.clear();
+  }
   if (event.key === rosterKey) syncRoster();
   if (event.key === ballTypeKey) ballSpec = readDesktopBall();
-  if (event.key === propBoxKey) propBoxState = readPropBoxState();
+  if (event.key === propBoxKey) {
+    propBoxState = readPropBoxState();
+    boxMenu.sync();
+  }
   if (event.key === playZoneKey) {
     playZoneState = readPlayZoneState();
     playZone = playZoneState?.polygon ?? null;
@@ -909,7 +950,7 @@ function renderSprite(key, {x, y, w, h}, layer, draw, {revision, now, interval =
     const element = document.createElement('canvas');
     element.className = 'desktop-sprite';
     element.setAttribute('aria-hidden', 'true');
-    document.body.insertBefore(element, statusLine);
+    spriteLayer.append(element);
     sprite = {canvas: element, ctx: element.getContext('2d')};
     sprites.set(key, sprite);
   }
@@ -1007,6 +1048,8 @@ function render(now) {
       ctx => drawDesktopYarn(ctx, x, y, k, yarnState.spin, held, ballSpec),
       {revision: `${x},${y},${k},${yarnState.spin},${held},${ballSpec.ballType},${ballSpec.colorIdx}`});
   } else hide('yarn');
+  const scene=pets.get(0)?.groupEvent;
+  layer=furnishings.render(false,scene,origin,dpr,renderSprite,hide,layer);
   for (const pet of ordered) {
     if (!pet.canRender()) {
       hide(pet.slot);
@@ -1016,6 +1059,7 @@ function render(now) {
     renderSprite(pet.slot, area, layer++, ctx => pet.render(ctx, origin.x, origin.y, dpr),
       {now, interval: pet.renderInterval()});
   }
+  furnishings.render(true,scene,origin,dpr,renderSprite,hide,layer);
 }
 
 async function tick(now) {
@@ -1027,7 +1071,13 @@ async function tick(now) {
   dpr = scale;
   const active = frame.visible && !frame.paused;
   const ordered = [...pets.values()].sort((a, b) => a.slot - b.slot);
+  if (!active || !preferQuiet) {
+    if (density.maps.length) density.clear();
+  } else if (lasso.mode==='off' && !menu.visible && !boxMenu.visible) {
+    density.update(now,points.values());
+  }
   // Commit the peer snapshot only after every pet has read the previous tick.
+  furnishings.update(active?dt:0,pets.get(0)?.groupEvent);
   const nextPoints = new Map();
   let eaters = 0;
   for (const pet of ordered) {
@@ -1115,38 +1165,42 @@ async function tick(now) {
   const primary = pets.get(0);
   const sendYarn = primary && frame.visible && now - lastYarnSent > 200;
   if (sendYarn) lastYarnSent = now;
+  const draggingFood = Boolean(foodDrag);
   const activeMenuBounds = menu.visible ? menu.screenBounds(origin, dpr)
     : boxMenu.visible ? boxMenu.screenBounds(origin, dpr) : null;
   const boxPos = propBoxState.visible && active ? propBoxPos() : null;
   const boxArea = boxPos ? propBoxHitArea(boxPos, displayAt(boxPos.x, boxPos.y).scale) : null;
   const circleArea = active ? screenToyHitArea() : null;
   const overlayPets = ordered.map(pet => ({...pet.areas(), point: points.get(pet.slot) ?? null}));
-  if (boxArea) overlayPets.push({slot: 98, grab: boxArea, context: null, point: null});
-  if (circleArea) overlayPets.push({slot: 99, grab: circleArea, context: null, point: null});
-  extraBalls.forEach((ball, i) => {
+  let hitSlot = ordered.length;
+  if (active) for (const item of furnishings.items) if(!item.inUse)
+    overlayPets.push({slot:hitSlot++,grab:furnitureArea(item),context:null,point:null});
+  if (boxArea) overlayPets.push({slot: hitSlot++, grab: boxArea, context: null, point: null});
+  if (circleArea) overlayPets.push({slot: hitSlot++, grab: circleArea, context: null, point: null});
+  extraBalls.forEach(ball => {
     const r = 18 * displayAt(ball.toy.x, ball.toy.y).scale;
     const area = {x: ball.toy.x, y: ball.toy.y, rx: r, ry: r};
-    overlayPets.push({slot: 90 + i, grab: area, context: null, point: null});
+    overlayPets.push({slot: hitSlot++, grab: area, context: null, point: null});
   });
   frame = await invoke('overlay_frame', {
     pets: overlayPets,
     yarn: sendYarn ? {...yarnState, play: null} : null,
     yarnArea: primary && active && !primary.yarnIsCarried() ? primary.yarnHitArea() : null,
     menuBounds: activeMenuBounds,
-    dragging: grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || foodDrag !== null || lasso.mode !== 'off',
+    dragging: furnishings.dragging || grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || foodDrag !== null || lasso.mode !== 'off',
     sampleForeground: sampling
   });
   if (origin.x !== frame.overlay.left || origin.y !== frame.overlay.top) redraw = true;
   origin = {x: frame.overlay.left, y: frame.overlay.top};
   if (sampling) for (const pet of ordered) pet.receiveForeground(frame);
   if (menu.visible && (!frame.visible || frame.dismiss_menu)) menu.close();
-  if (boxMenu.visible && (!frame.visible || frame.dismiss_menu)) {
+  if (boxMenu.visible && (!frame.visible || (frame.dismiss_menu && !draggingFood && !foodDrag && !propBoxDrag))) {
     boxMenu.close();
     redraw = true;
   }
   canvas.classList.toggle('configurable', Boolean(frame.configurable));
   canvas.classList.toggle('grabbable', Boolean(frame.grabbable || frame.over_yarn));
-  canvas.classList.toggle('grabbing', grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || Boolean(foodDrag?.moved));
+  canvas.classList.toggle('grabbing', furnishings.dragging || grabbers.size > 0 || yarnPointer !== null || extraBallPointer !== null || screenPointer !== null || propBoxDrag !== null || Boolean(foodDrag?.moved));
   if (frame.visible && (!frame.paused || redraw)) {
     render(now);
     redraw = false;

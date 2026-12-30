@@ -40,7 +40,7 @@ export function buildCatSurface(s, rig, coat) {
 
   // 1. Tail: 6 control bones interpolated smoothly via Catmull-Rom into TAIL_SEGS + 1 plush spheres
   const ctrlPts = Array.from({length: TAIL_BONES + 1}, (_, b) => joints['tail' + b]);
-  for (let i = 0; i <= TAIL_SEGS; i++) {
+  for (let i = 0; !coat?.customTail && i <= TAIL_SEGS; i++) {
     const u = i / TAIL_SEGS;
     const f = u * TAIL_BONES;
     const b = Math.min(TAIL_BONES - 1, f | 0);
@@ -61,7 +61,7 @@ export function buildCatSurface(s, rig, coat) {
   const shoulder = (14.4 + 1.4 * stand) * wScale;
   const ctrl = add3(mul3(joints.spine, 2), lerp3(joints.pelvis, joints.chest, 0.5), -1);
   const bodyBalls = [];
-  for (let i = 0; i <= 20; i++) {
+  for (let i = 0; !coat?.headOnly && i <= 20; i++) {
     const t = i / 20;
     const r = mix(mix(ha, waist, t), mix(waist, shoulder, t), t);
     const c = bez3(joints.pelvis, ctrl, joints.chest, t);
@@ -71,14 +71,14 @@ export function buildCatSurface(s, rig, coat) {
   const scruff = ramp(p.root.y, 6, 20) * ramp(-p.legBL.y, 2, 7);
   let neckCtrl = add3(lerp3(joints.chest, joints.head, 0.44), xfAxes(axes.root, rig.forward), 2.5);
   if (scruff > 0.01) neckCtrl = add3(neckCtrl, axes.root.up, 8.5 * scruff);
-  for (let i = 1; i < 14; i++) {
+  for (let i = 1; !coat?.headOnly && i < 14; i++) {
     const t = i / 14;
     const c = bez3(joints.chest, neckCtrl, joints.head, t);
     const r = mix(shoulder, 11.8 + 1.2 * stand, sqrt(t));
     addPlushRound(s, rig, c, r, PART_TRUNK);
     bodyBalls.push({c, r});
   }
-  if (scruff > 0.02) {
+  if (!coat?.headOnly && scruff > 0.02) {
     const scruffBase = add3(lerp3(joints.chest, joints.head, 0.22), axes.root.up, 11.5 * scruff);
     for (let i = 0; i <= 3; i++) {
       const u = i / 3;
@@ -89,6 +89,7 @@ export function buildCatSurface(s, rig, coat) {
   // 3. Four short chubby limbs + rounded pill paws (slenderer in front when seated so cream pear hips frame them!)
   const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
   for (const [i, {name, front: isFront}] of limbs.entries()) {
+    if (coat?.headOnly || coat?.customLegs) continue;
     const slim = isFront ? sitSlim : 1;
     const anchor = isFront ? joints.chest : joints.pelvis;
     const a = lerp3(joints[name], anchor, 0.24);
@@ -107,7 +108,7 @@ export function buildCatSurface(s, rig, coat) {
 
   // 4. Seated / Loaf haunch spread (wide cream flat-bottomed pear haunches framing the neat central front paws!)
   const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
-  if (sitAmt > 0.02) {
+  if (!coat?.headOnly && sitAmt > 0.02) {
     for (const side of [1, -1]) {
       const hMid = add3(add3(add3(joints.pelvis, axes.root.side, side * 11.4 * sitAmt), CAM_AXES.up, -3.5 * sitAmt), axes.root.nose, 3.5 * sitAmt);
       addPlushRound(s, rig, hMid, 12.2 * sitAmt, PART_TRUNK);
@@ -123,6 +124,13 @@ export function buildCatSurface(s, rig, coat) {
   const cheekC = add3(add3(joints.head, axes.head.up, -1.8 * hs), axes.head.nose, 0.5 * hs);
   addOval(s, crownC, axes.head, 22.4 * hs, 17.4 * hs, 19.6 * hs, PART_SKULL, cheeks);
   addOval(s, cheekC, axes.head, 23.6 * hs * cheekW, 15.4 * hs, 19.8 * hs, PART_SKULL, cheeks);
+  if (p.fx.cheeks) {
+    const puff = p.fx.cheeks * hs;
+    for (const sign of [-1,1]) {
+      const cheek = add3(joints.head, xfAxesXYZ(axes.head, sign*16*hs, -6*hs, 8*hs));
+      addOval(s, cheek, axes.head, 15*puff, 12*puff, 11*puff, PART_SKULL, cheeks);
+    }
+  }
   rig.neckGeom = {
     headOvals: [
       {cy: 0.9 * hs, cz: 0, rx: 22.4 * hs, ry: 17.4 * hs, rz: 19.6 * hs},
@@ -142,6 +150,7 @@ export function buildCatSurface(s, rig, coat) {
     const eAxes = turnAxes(axes.head, sign * 34 * DEG, fold, -splay * sign);
     earFrames[idx] = eAxes;
     earBases[idx] = add3(joints.head, mul3(xfAxesXYZ(axes.head, 12.2 * sign, 13.4, -0.6), es));
+    if (coat?.customEars) continue;
     for (let n = 0; n <= 16; n++) {
       const u = n / 16;
       const height = 15.2 * (1 - u) * (coat?.earHeight ?? 1);

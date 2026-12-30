@@ -67,10 +67,11 @@ export function presetForAnimal(animalId) {
   return buildPersonality({talkative: 0.62, playful: 0.68, lazy: 0.38, ballDrive: 0.65}, '鸭鸭性格');
 }
 
-export function randomPet(traits, budget = traits?.budget, animal = animals[Math.floor(Math.random() * animals.length)]) {
+export function randomPet(traits, budget = traits?.budget, animal = animals[Math.floor(Math.random() * animals.length)], previousCoat) {
   const pick = list => list[Math.floor(Math.random() * list.length)];
   const outfit = readOutfit(animal, {});
-  outfit.coat = {id: animal.id, colors: randomCoat(animal.id)};
+  outfit.coat = {id: animal.id, colors: randomCoat(animal.id, previousCoat?.colors)};
+  outfit.lastRoll = {id:animal.id,colors:[...outfit.coat.colors]};
   const base = presetForAnimal(animal.id);
   let allocation;
   if (traits) allocation = traits.randomize(budget);
@@ -659,6 +660,20 @@ export function createOnboarding(onComplete, storageKey, {
       refreshPreviewLayer();
     }, randomAccessoryColors ? swatchIcon : null));
 
+    if (animal.id==='chick') {
+      const suit=document.createElement('button');
+      suit.type='button';
+      suit.className='chick-kit';
+      suit.textContent='一键穿搭 · iKun 球场小鸡';
+      suit.title='中分假发 + 篮球背带';
+      suit.onclick=()=>{
+        Object.assign(draft.outfit,{head:'parting',neck:'jersey'});
+        for (const id of ['parting','jersey']) draft.outfit.colors[id]=[...items[id].colors];
+        renderAccessorySlots();
+        refreshPreviewLayer();
+      };
+      accessorySlots.append(suit);
+    }
     for (const slot of animal.slots) {
       const {label, options} = slotFor(animal, slot);
       const section = document.createElement('div');
@@ -745,8 +760,23 @@ export function createOnboarding(onComplete, storageKey, {
     setSettingsOpen(false);
   };
 
-  // Curated, realistic per-accessory palettes so random outfits always look natural and cohesive
+  // Keep recognisable materials together, even when rolling a full outfit.
+  const pairs = (...rows) => rows.map(row=>row.split(' ').map(hex=>'#'+hex));
+  const leaves = pairs('697336 a5b464','437954 91c779','547d62 bbd99a','6a8739 d5df71');
+  const leather = pairs('43323a d79b65','342c35 9e8cab','6b4231 f4bc78','324053 cca56c');
+  const metal = pairs('ffc14e fff1ab','a8baca e9f8ff','e09564 ffe0b9');
+  const ribbons = pairs('c9555a ffe6b6','50789d f7e6c7','508b7a fff2d5','946c98 f9ddcd',
+    'db8657 fff4dc','b5637d ffd8d4','474967 e7b666','57979d f2cb86');
   const RANDOM_PALETTES = {
+    greenBud:leaves, sprout:leaves, parting:leather, moustache:leather, patch:leather,
+    cowboyHat:leather, topHat:leather, halo:metal,
+    egg:pairs('fffdf1 ffb92f','fff6e9 ee9238','fff5d2 f5a142'),
+    citrus:pairs('ff9c39 449963','fcc64c 839c50','f07b33 608749'),
+    carrot:pairs('50a272 ff9136','709e4d f3aa55','42895b e97536'),
+    blush:pairs('fa878a ffe3d4','ec8b7e fff4de','e57e91 ffe3ec'),
+    sunglasses:pairs('232024 ffffff','463949 eed2c5','283d55 a7dbe6'),
+    visor:pairs('373854 86e9ef','344952 8de3ca','4d355a f4bade'),
+    jersey:pairs('f7f6ee 292831 f39032','ffefdc 9a3937 ea8830','e7f3fe 354670 ffa348'),
     bow: [
       ['#56afe3', '#93dcfa'], // 晴空蓝
       ['#f27d9b', '#ffd1df'], // 樱花粉
@@ -822,7 +852,7 @@ export function createOnboarding(onComplete, storageKey, {
   };
 
   function pickPalette(id, current = []) {
-    const choices = (RANDOM_PALETTES[id] ?? [items[id].colors])
+    const choices = (RANDOM_PALETTES[id] ?? ribbons)
       .filter(palette => palette.some((color, i) => color !== current[i]));
     const palette = choices[Math.floor(Math.random() * choices.length)] ?? current;
     return [...palette];
@@ -831,10 +861,12 @@ export function createOnboarding(onComplete, storageKey, {
   randomizePetBtn.title = (lockBreed ? '随机花色、配饰和性格' : '重新随机品种、花色、配饰和性格') +
     (traitBudget ? '与能力配点' : '');
   randomizePetBtn.onclick = () => {
-    Object.assign(draft, randomPet(traitBudget, pointBudget, lockBreed ? getAnimal() : undefined));
+    Object.assign(draft, randomPet(traitBudget, pointBudget, lockBreed ? getAnimal() : undefined, draft.outfit.coat));
     syncPetName();
     const animal = getAnimal();
     const nextOutfit = draft.outfit;
+    // Let fabric accessories echo the same trim instead of rolling competing accents.
+    const fabric = pickPalette('scarf');
     const randomizedIds = new Set();
     for (const slot of animal.slots) {
       const opts = slotFor(animal, slot).options;
@@ -845,7 +877,7 @@ export function createOnboarding(onComplete, storageKey, {
         const id = itemId(slot, choice);
         if (randomizedIds.has(id)) continue;
         randomizedIds.add(id);
-        nextOutfit.colors[id] = pickPalette(id);
+        nextOutfit.colors[id] = !RANDOM_PALETTES[id] || id==='bow' ? [...fabric] : pickPalette(id);
       }
     }
     syncSlidersUI();

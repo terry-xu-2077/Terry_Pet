@@ -82,8 +82,10 @@ function pointerPosition(event) {
 canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !lastPosition) return;
   const {x, y} = pointerPosition(event);
-  if (!pet.pointerDown(x, y, event.pointerId)) return;
+  const action = pet.pointerDown(x, y, event.pointerId);
+  if (!action) return;
   event.preventDefault();
+  if (action === 'spit') return;
   canvas.setPointerCapture(event.pointerId);
   syncCursor();
 });

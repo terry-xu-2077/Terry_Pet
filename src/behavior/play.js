@@ -11,7 +11,7 @@ const flight = {duration: flightDuration, impact: flightImpact, reach: 65, stren
 
 export function aerialLeap(species) {
   if (species === '鸭') return flight;
-  if (species === '猫' || species === '青蛙') return pounceLeap;
+  if (['猫','青蛙','犬','小恐龙','兔子','小鸡','玄凤鹦鹉','小羊','玉米蛇','螃蟹','蜗牛','蜜蜂','乌龟','守宫','变色龙','浣熊'].includes(species)) return pounceLeap;
   return null;
 }
 
@@ -41,7 +41,7 @@ export function moveAerial(animal, job, actor, toy, scale, dt, bounds) {
   if (!animal.intercept) return;
   if (animal.species !== '鸭') {
     moveYarnPounce(job, actor, toy, scale, dt, bounds, animal.ballReach,
-      animal.species === '青蛙' ? frogTakeoff : 0.46);
+      animal.species === '青蛙' ? frogTakeoff : animal.id==='dino' ? 0.08 : 0.46);
     return;
   }
   const elapsed = job.elapsed;

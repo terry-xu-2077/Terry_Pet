@@ -1,3 +1,5 @@
+import {hats} from './collection.js';
+import {noveltyHat} from './novelty.js';
 import {frame, applyFit, oval, ball, flower} from './geometry.js';
 import {addBall, addMesh, addOval} from '../engine/render/surface.js';
 import {TAU, DEG, dot3} from '../engine/math.js';
@@ -181,6 +183,7 @@ const FROG_HEAD_FITS = {
 };
 
 export function buildHead(s, rig, choice, colors, pet, fit) {
+  if (Object.hasOwn(hats,choice)) return noveltyHat(s,rig,choice,colors,pet,fit);
   const mount = rig.hat;
   const head = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
   if (choice === 'crown') {

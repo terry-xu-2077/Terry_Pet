@@ -174,7 +174,7 @@ export const sfx = {
     if (kind === 'quack') return this.playQuack(volume);
     if (kind === 'croak') return playKey('frog-croak', {volume: volume ?? 0.6, cooldownMs: 350});
     if (kind === 'squeak') return this.playSqueak(volume);
-    return this.playMeow(volume);
+    if (kind === 'meow') return this.playMeow(volume);
   },
 
   playPurr(volume = 0.52) {

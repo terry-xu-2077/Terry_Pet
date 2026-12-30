@@ -22,6 +22,7 @@
 <header id="toolbar">
   <strong><svg width="30" height="30" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><ellipse cx="5" cy="13" rx="3.5" ry="4.6"/><ellipse cx="12" cy="6" rx="3.5" ry="4.5"/><ellipse cx="21" cy="7" rx="3.5" ry="4.6"/><ellipse cx="27" cy="14" rx="3.5" ry="4.6"/><path d="M16 13C10 13 3 23 6 27Q8 30 14 28Q16 27 20 29C32 32 25 13 16 13"/></svg>TerryPet <small>桌宠实验台</small></strong>
   <nav aria-label="实验台">
+    <button id="surpriseDemo" aria-haspopup="dialog">趣事试演</button>
     <button id="chaseDemo">猫鼠追逐</button>
     <button id="pauseLab" aria-label="暂停" title="暂停"><svg viewBox="0 0 20 20"><path d="M7 4v12m6-12v12"/></svg></button>
     <button id="stepLab" aria-label="逐帧" title="暂停并前进一帧"><svg viewBox="0 0 20 20"><path d="M4 4l8 6-8 6zM16 4v12"/></svg></button>
@@ -39,6 +40,30 @@
   <p>在页面内打字可触发陪打。圆形识别使用模拟道具。</p>
 </aside>
 <div id="labHint">拖动宠物或球 · 右键打开菜单 · 点击纸箱取道具</div>
+<dialog id="surprises" aria-label="趣事试演">
+  <header>
+    <select id="surpriseChoice" aria-label="选择趣事">
+      <option value="cheekPouch">嘴里藏了谁</option>
+      <option value="fireYawn">哈欠喷火了</option>
+    </select>
+    <button id="playSurprise">重播</button>
+    <button id="endSurprise">关闭</button>
+  </header>
+  <div id="rideOptions" hidden>
+    <label>骑行路线 <select id="rideKind">
+      <option value="circle">绕圈</option><option value="s">S 形</option><option value="zone">活动区巡游</option>
+    </select></label>
+    <label>播放速度 <select id="rideRate"><option value="1">原速</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    <output id="rideClock"></output>
+  </div>
+  <div id="surprisePair">
+    <select id="surpriseHost" aria-label="选择主角"><option>猫</option><option>青蛙</option></select>
+    和
+    <select id="surpriseGuest" aria-label="选择同伴"><option>仓鼠</option><option>小羊</option><option>兔子</option><option>玄凤鹦鹉</option></select>
+  </div>
+  <canvas width="920" height="392" aria-label="趣事动画"></canvas>
+  <p></p>
+</dialog>
 <dialog id="debugger" aria-labelledby="debugTitle">
   <header>
     <h2 id="debugTitle">动作调试</h2>

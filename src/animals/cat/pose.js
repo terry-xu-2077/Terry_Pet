@@ -16,5 +16,5 @@ export const Pose = createPose({
   eyes:   {open: 1, lookX: 0, lookY: 0, happy: 0, dizzy: 0, phase: 0},
   mouth:  {open: 0, tongue: 0, blush: 0},
   shadow: {alpha: 1, scale: 1},
-  fx:     {zzz: 0, hearts: 0, stars: 0, impactL: 0, impactR: 0, meow: 0, spinner: 0, phase: 0}
+  fx:     {lap: 0, kick: 0, stride: 0, flourish: 0, zzz: 0, hearts: 0, stars: 0, impactL: 0, impactR: 0, meow: 0, spinner: 0, phase: 0}
 }, ['root.yaw', 'root.pitch', 'root.roll', 'head.yaw', 'tail.phase'], 'tail');

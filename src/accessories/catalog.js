@@ -1,7 +1,9 @@
+import {collection,hats,pendants,masks} from './collection.js';
 import {readCoat} from '../animals/coat-colors.js';
 
 // Palette order is shared by the color controls and the surface builders.
 export const items = {
+  ...collection,
   glasses: {label: '圆框眼镜', fields: ['镜框', '铰链'], colors: ['#49352d', '#edb85e']},
   sunglasses: {label: '炫酷墨镜', fields: ['镜框', '反光'], colors: ['#232024', '#ffffff']},
   bow: {label: '蝴蝶结', fields: ['缎带', '结心'], colors: ['#56afe3', '#93dcfa']},
@@ -17,12 +19,12 @@ export const items = {
 };
 
 export const slots = {
-  face: {label: '眼镜', options: ['glasses', 'sunglasses']},
-  neck: {label: '颈饰', options: ['bow', 'bell', 'clover']},
+  face: {label: '面饰', options: ['glasses', 'sunglasses', ...Object.keys(masks)]},
+  neck: {label: '颈饰', options: ['bow', 'bell', 'clover', ...Object.keys(pendants)]},
   ears: {label: '耳花', options: ['left', 'right', 'both']},
-  head: {label: '头饰', options: ['cap', 'straw', 'topHat', 'cowboyHat', 'headphones', 'crown']}
+  head: {label: '头饰', options: ['cap', 'straw', 'topHat', 'cowboyHat', 'headphones', 'crown', ...Object.keys(hats)]}
 };
-const catHead = {label:slots.head.label, options:['crown', 'topHat', 'cowboyHat']};
+const catHead = {label:slots.head.label, options:['crown', 'topHat', 'cowboyHat', ...Object.keys(hats)]};
 export const slotFor = (pet, slot) => slot === 'head' && pet.species === '猫' ? catHead : slots[slot];
 
 const flowerLabels = {left: '左耳花', right: '右耳花', both: '双耳花'};
@@ -31,7 +33,11 @@ export const labelFor = (slot, choice) => slot === 'ears' ? flowerLabels[choice]
 
 export function readOutfit(pet, saved) {
   const outfit = {colors: {}};
+  if (saved?.lastRoll?.id === pet.id) outfit.lastRoll = {id:pet.id,colors:readCoat(pet.id,saved.lastRoll.colors)};
   if (saved?.coat?.id === pet.id) outfit.coat = {id: pet.id, colors: readCoat(pet.id, saved.coat.colors)};
+  // Older profiles stored only the active colors. Keep a way back after trying a preset.
+  const custom=saved?.customCoat ?? (!saved?.lastRoll ? saved?.coat : undefined);
+  if (custom?.id === pet.id) outfit.customCoat={id:pet.id,colors:readCoat(pet.id,custom.colors)};
   for (const slot of pet.slots) {
     const {options} = slotFor(pet, slot);
     if (options.includes(saved?.[slot])) outfit[slot] = saved[slot];

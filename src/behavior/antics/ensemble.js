@@ -1,4 +1,7 @@
-import {antics} from './journal.js';
+import {rideKinds} from './ride-route.js';
+import {riders} from './bicycle.js';
+import {planVisit} from './furniture.js';
+import {fireExposure, swallowAt, sceneDuration} from './surprises.js';
 
 const {sin, cos, hypot, abs} = Math;
 const gap = (p,q) => hypot(p.x-q.x,p.y-q.y) / p.scale;
@@ -14,8 +17,9 @@ const mark = ({pet_id,species,x,y,yaw,scale}) => ({pet_id,species,x,y,yaw,scale}
 
 // Every participant follows the same initial coordinates and clock. Only slot 0
 // arbitrates simultaneous opportunities and owns the journal reservation.
-export function createEnsemble(journal) {
-  let time = 0, scene, ticket;
+export function createEnsemble(journal, random = Math.random) {
+  const yawnAt = new Map();
+  let time = 0, scene, ticket, rideIndex;
   const seen = new Map(), shots = new Map(), moving = new Map();
   function struck(id, petId, ball) {
     if (petId) shots.set(String(id),{petId, at:time, vx:ball.vx, vy:ball.vy, fresh:true});
@@ -31,24 +35,61 @@ export function createEnsemble(journal) {
     shots.clear();
     return null;
   }
-  function advance(dt,{pets, balls = [], blocked = false, fits = () => true, requireAck = false}) {
+  function advance(dt,{pets, balls = [], furnishings = [], rideArea, blocked = false, fits = () => true, requireAck = false}) {
     time += dt;
     if (blocked) return end();
     const ballFor = id => balls.find(b => String(b.id) === id && !b.held && !b.hidden);
     if (scene) {
+      if (scene.station && !furnishings.some(f => f.id===scene.id && f.x===scene.station.x &&
+          f.y===scene.station.y && !f.moving)) return end();
       if (scene.ball && !ballFor(scene.ball.id)) return end();
       for (const role of scene.cast) {
         const p = pets.find(p => p.pet_id === role.pet_id && p.species === role.species);
         if (!p || !usable(p) || (requireAck && scene.t > 0.35 && p.performing !== scene.id)) return end();
       }
+      if (scene.id === 'cheekPouch' && scene.t >= swallowAt &&
+          pets.some(p => p.pet_id === scene.cast[0].pet_id && p.request_spit)) {
+        scene.spit_at = Math.min(scene.spit_at,scene.t);
+      }
       scene.t += dt;
-      if (scene.t >= antics[scene.id].duration) return end(true);
+      if (scene.t >= sceneDuration(scene)) return end(true);
       return scene;
     }
+    for (const [key,at] of yawnAt) if (time>=at) yawnAt.delete(key);
     for (const [key,last] of seen) if (time - last > 2) seen.delete(key);
     for (const [key,last] of moving) if (time - last > 0.65) moving.delete(key);
     const ready = pets.filter(p => usable(p) && !p.performing &&
       ['idle','sit','walk','run','jog','jump','roll','rollForward'].includes(p.clip));
+    const free = ready.filter(p => !p.windup && !p.want_yarn && p.available);
+    function tryFurniture(invited) {
+      for (const item of furnishings) {
+        if (item.moving || Boolean(item.requested)!==invited) continue;
+        const candidates=free.filter(p => (item.id!=='bicycle'||riders.has(p.species)) && (invited || gap(p,item)<156)).sort((a,b)=>gap(a,item)-gap(b,item));
+        for (const p of candidates) {
+          const key=JSON.stringify([item.id,p.pet_id]);
+          if (!invited && seen.has(key)) { seen.set(key,time); continue; }
+          const bike=item.id==='bicycle';
+          if(bike) rideIndex??=Math.floor(random()*rideKinds.length);
+          const options=bike?{kind:rideKinds[rideIndex],random,...rideArea?.(item,p)}:undefined;
+          const station=planVisit(p,item,undefined,options);
+          if(!station) {seen.set(key,time);continue;}
+          const proposal={id:item.id,cast:[mark(p)],t:0,station,ball:null};
+          if (!fits(proposal)) {
+            // At a screen or play area edge, approach and leave on the open side.
+            proposal.station=planVisit(p,item,-proposal.station.side,options);
+            if (!proposal.station || !fits(proposal)) continue;
+          }
+          seen.set(key,time);
+          ticket=journal.begin(item.id,[p],{invited});
+          if (!ticket) break;
+          if(bike) rideIndex=(rideIndex+1)%rideKinds.length;
+          scene=proposal;
+          return true;
+        }
+      }
+      return false;
+    }
+    if (tryFurniture(true)) return scene;
     const attempt = (id,cast,b) => {
       const key = JSON.stringify([id,...cast.map(p => p.pet_id).sort()]);
       const tried = seen.has(key);
@@ -56,6 +97,7 @@ export function createEnsemble(journal) {
       if (tried) return false;
       const proposal = {id,t:0,cast:cast.map(mark),
         ball:b ? {id:String(b.id),x:b.x,y:b.y} : null};
+      if (id === 'cheekPouch') proposal.spit_at = swallowAt + 5 + random()*5;
       if (!fits(proposal)) return false;
       ticket = journal.begin(id,cast);
       if (!ticket) return false;
@@ -76,6 +118,13 @@ export function createEnsemble(journal) {
       if (shot.bounced && gap(p,b) < 58 && (p.x-b.x)*b.vx+(p.y-b.y)*b.vy > 0 &&
           abs((p.x-b.x)*b.vy-(p.y-b.y)*b.vx) < 32*p.scale*hypot(b.vx,b.vy) &&
           attempt('rebound',[p],b)) return scene;
+    }
+    if (tryFurniture(false)) return scene;
+    for (const p of free) {
+      if (p.species !== '小恐龙' || speed(p) > 12 || time < (yawnAt.get(p.pet_id) ?? 0)) continue;
+      yawnAt.set(p.pet_id,time+15);
+      const targets = free.filter(q => p !== q && fireExposure(p,q));
+      if (attempt('fireYawn',[p,...targets])) return scene;
     }
     if (ready.length < 2) return null;
     for (const b of balls) {
@@ -99,8 +148,11 @@ export function createEnsemble(journal) {
         }
       }
     }
-    const free = ready.filter(p => !p.windup && !p.want_yarn && p.available);
     for (const p of free) {
+      if (p.species === '猫' || p.species === '青蛙') {
+        const guest = free.find(q => ['仓鼠','小羊','兔子','玄凤鹦鹉'].includes(q.species) && gap(p,q)<128);
+        if (guest && attempt('cheekPouch',[p,guest])) return scene;
+      }
       if (p.species === '鸭') {
         if (speed(p) > 28) moving.set(p.pet_id,time);
         if (speed(p) < 10 && moving.has(p.pet_id)) {

@@ -1,3 +1,5 @@
+import {furniture} from '../behavior/antics/furniture.js';
+import {drawFurniture} from './furniture-draw.js';
 import {clamp} from '../engine/math.js';
 import {BALL_TYPES} from '../lan/balls.js';
 import {sfx} from '../lan/sfx.js';
@@ -19,11 +21,19 @@ function menuScreenBounds(menu, origin, dpr) {
     right: Math.ceil(origin.x + rect.right * dpr), bottom: Math.ceil(origin.y + rect.bottom * dpr)};
 }
 
-export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, setBehavior, openZone, getPropBoxVisible, setPropBoxVisible}) {
+export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, setBehavior, openZone, quietMode, getPropBoxVisible, setPropBoxVisible}) {
   const menu = document.getElementById('petMenu');
   const mute = document.getElementById('menuMute');
   const stay = document.getElementById('menuStay');
   const follow = document.getElementById('menuFollow');
+  const quiet = document.getElementById('menuQuiet');
+  if (quiet) {
+    quiet.hidden = !quietMode;
+    quiet.onclick = () => {
+      quietMode.toggle();
+      syncZone();
+    };
+  }
   const zoneBtn = document.getElementById('menuZone');
   const propBoxBtn = document.getElementById('menuPropBox');
 
@@ -39,6 +49,7 @@ export function createPetMenu({configure, scan, onUnmute, quit, getBehavior, set
     follow?.setAttribute('aria-checked', String(mode.followMouse !== false));
   }
   function syncZone() {
+    if (quietMode) quiet.setAttribute('aria-checked',String(quietMode.enabled()));
     if (zoneBtn) zoneBtn.hidden = !openZone;
     if (propBoxBtn) {
       propBoxBtn.hidden = !setPropBoxVisible;
@@ -127,7 +138,7 @@ const DESKTOP_BALL_OPTIONS = [
   {id: 'bouncy'}
 ];
 
-export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBalls, stowAllBalls, getActiveBallTypes, hideBox, configure, quit}) {
+export function createBoxMenu({furnishings, dropFood, startFoodDrag, toggleBall, spawnAllBalls, stowAllBalls, getActiveBallTypes, boxVisible, toggleBox, configure, quit}) {
   const menu = document.getElementById('boxMenu');
   if (!menu) {
     return {open() {}, close() {}, sync() {}, get visible() { return false; }, screenBounds() { return null; }};
@@ -144,9 +155,8 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
     event.preventDefault();
     startFoodDrag(event);
   });
-  foodBtn.onclick = () => {
-    if (startFoodDrag) return;
-    close();
+  foodBtn.onclick = event => {
+    if (startFoodDrag && event.detail) return;
     dropFood?.();
   };
 
@@ -190,7 +200,28 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
     chips.set(id, btn);
   }
 
+  const shelf=document.createElement('div');
+  shelf.className='furniture-shelf';
+  const heading=document.createElement('div');
+  heading.className='prop-drawer-header';
+  heading.innerHTML='<span class="prop-drawer-title">宠物用品 · 再点收回</span>';
+  if (furnishings) for (const [id,spec] of Object.entries(furniture)) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.dataset.furniture=id;
+    button.title=spec.label+' · '+spec.name;
+    const icon=document.createElement('canvas');
+    icon.width=96; icon.height=68;
+    icon.setAttribute('aria-hidden','true');
+    const scale= Math.min(42/spec.rx,30/spec.ry);
+    for (const front of [false,true]) drawFurniture(icon.getContext('2d'),id,48,34-spec.cy*scale,scale,NaN,front);
+    button.append(icon,spec.label);
+    button.onclick=()=>{furnishings.toggle(id); sync();};
+    shelf.append(button);
+  }
   function sync() {
+    hideBtn.innerHTML = boxVisible?.() === false ? `${TABLER.packageImport}显示箱子` : `${TABLER.eyeOff}隐藏箱子`;
+    for (const b of shelf.children) b.setAttribute('aria-pressed',String(furnishings.items.some(f=>f.id===b.dataset.furniture)));
     const active = getActiveBallTypes?.() ?? new Set();
     for (const [id, btn] of chips) {
       btn.setAttribute('aria-pressed', String(active.has(id)));
@@ -205,21 +236,14 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
   div2.className = 'menu-divider';
   const hideBtn = document.createElement('button');
   hideBtn.type = 'button';
-  hideBtn.innerHTML = `${TABLER.eyeOff}隐藏箱子`;
-  hideBtn.onclick = () => {
-    close();
-    hideBox?.();
-  };
+  hideBtn.onclick = () => { toggleBox?.(); sync(); };
 
-  const items = [foodBtn, div1, ballHeader, ballGrid, div2, hideBtn];
+  const items = [foodBtn, div1, ...(furnishings?[heading,shelf]:[]), ballHeader, ballGrid, div2, hideBtn];
   if (configure) {
     const settingsBtn = document.createElement('button');
     settingsBtn.type = 'button';
     settingsBtn.replaceChildren(...Array.from(document.getElementById('menuSettings').childNodes, n => n.cloneNode(true)));
-    settingsBtn.onclick = () => {
-      close();
-      configure();
-    };
+    settingsBtn.onclick = configure;
     items.push(settingsBtn);
   }
   if (quit) {
@@ -230,10 +254,7 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
     quitBtn.className = 'menu-quit';
     quitBtn.innerHTML = TABLER.power;
     quitBtn.append(document.getElementById('menuQuit').textContent.trim());
-    quitBtn.onclick = () => {
-      close();
-      quit();
-    };
+    quitBtn.onclick = quit;
     items.push(div3, quitBtn);
   }
 
@@ -248,7 +269,8 @@ export function createBoxMenu({dropFood, startFoodDrag, toggleBall, spawnAllBall
     open(anchorX, anchorY, bounds) {
       sync();
       menu.hidden = false;
-      menu.style.width = Math.min(204, bounds.right - bounds.left - 16) + 'px';
+      menu.style.maxHeight=Math.max(100,bounds.bottom-bounds.top-16)+'px';
+      menu.style.width = Math.min(220, bounds.right - bounds.left - 16) + 'px';
       const width = menu.offsetWidth;
       const height = menu.offsetHeight;
       const left = clamp(anchorX - width * 0.5, bounds.left + 8, Math.max(bounds.left + 8, bounds.right - width - 8));

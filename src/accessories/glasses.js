@@ -1,3 +1,5 @@
+import {masks} from './collection.js';
+import {facePiece} from './novelty.js';
 import {frame, applyFit, ball} from './geometry.js';
 import {addBall, addOval} from '../engine/render/surface.js';
 import {lerp3, sub3, nrm3, cross3, len3, TAU, DEG} from '../engine/math.js';
@@ -11,6 +13,8 @@ const ring = Array.from({length:32}, (_, i) => {
 });
 const fits = {
   猫:   {y:2.65, z:21.7, width:24.9},
+  小鸡: {y:1, z:19.4, width:21},
+  玄凤鹦鹉: {y:2.4, z:19.8, width:21},
   鸭:   {y:2.4, z:19.15, width:21},
   青蛙: {y:14.15, z:21.5, width:25.5},
   仓鼠: {y:2.8, z:17.2, width:19.5}
@@ -76,11 +80,16 @@ const SPECIES_FACE_FITS = {
 
 export function buildGlasses(s, rig, choice, colors, pet, fit) {
   rig.glasses = true;
-  const fitSpec = fits[pet.species];
+  let fitSpec = fits[pet.species] ?? fits.猫;
+  if(pet.id==='crab') {
+    const y=29+rig.pose.eyes.lookY-1.5*(1-rig.pose.eyes.open);
+    fitSpec={y:y*rig.headSize-(choice==='sunglasses'?5:0),z:14,width:19};
+  }
   let base = frame(rig.joints.head, rig.faceAxes ?? rig.axes.head);
   base = applyFit(base, SPECIES_FACE_FITS[pet.species]?.[choice]);
   base = applyFit(base, fit);
   rig.glassesAxes = base.axes;
+  if (Object.hasOwn(masks,choice)) return facePiece(s,base,choice,colors,fitSpec);
   if (choice === 'sunglasses') {
     sunglasses(s, base, fitSpec, colors, pet.species);
     return;

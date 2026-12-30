@@ -54,6 +54,11 @@ try {
       if (command === 'close_settings') { state.saved = true; return; }
       if (command === 'show_pet') { state.visible = true; return; }
       if (command === 'open_settings') { state.opens.push(args.slot); return; }
+      if (command === 'desktop_density') {
+        state.densityScans=(state.densityScans??0)+1;
+        return [{left:display.workLeft,top:display.workTop,width:2880,height:1300,cols:60,rows:27,
+          cells:Array.from({length:60*27},(_,i)=>i%60<7?95:0)}];
+      }
       if (command === 'find_screen_circle') {
         state.scans++;
         if (state.scans !== 1) return null;
@@ -92,8 +97,23 @@ try {
       return {x: (area.x + 1920) / 1.5, y: (area.y + 100) / 1.5};
     }, [key, slot]);
   }
+  await page.waitForFunction(()=>qa.densityScans>=1);
+  const location=await area('context',2);
+  await page.mouse.click(location.x,location.y,{button:'right'});
+  assert.equal(await page.getAttribute('#menuQuiet','aria-checked'),'true');
+  await page.click('#menuZone');
+  assert.match(await page.textContent('#zoneBarHint'),/绿区宜停/);
+  const colors=await page.evaluate(()=>{
+    const c=document.querySelector('#lassoCanvas').getContext('2d');
+    return [125,1300].map(x=>Array.from(c.getImageData(x,500,1,1).data));
+  });
+  assert.ok(colors[0][0]>colors[0][1] && colors[1][0]<colors[1][1]);
+  await page.click('#zoneClose');
   const chosen = await area('context', 2);
   await page.mouse.click(chosen.x, chosen.y, {button: 'right'});
+  await page.click('#menuQuiet');
+  assert.equal(await page.getAttribute('#menuQuiet','aria-checked'),'false');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('TerryPet.desktop.preferQuiet.v1')),'0');
   await page.locator('#menuSettings').click();
   assert.deepEqual(await page.evaluate(() => qa.opens), [2]);
   const grab = await area('grab');
@@ -329,7 +349,7 @@ try {
   const beforeAdd = await avatars.count();
   assert.ok(await page.locator('.breed-tile').first().isHidden());
   await page.click('#addDesktopPet');
-  assert.equal(await breedPicker.getByRole('button').count(), 19);
+  assert.equal(await breedPicker.getByRole('button').count(), 41);
   await breedPicker.getByRole('button', {name:'取消'}).click();
   assert.equal(await avatars.count(), beforeAdd);
   await addPet('frog');
@@ -353,11 +373,33 @@ try {
   await frameColor.fill('#315778');
   assert.equal(await coat.locator('input').count(), 4);
   assert.equal(await coat.locator('h3').textContent(), '肤色');
+  await coat.locator('input').first().fill('#e33a55');
+  const customColors=await swatches();
+  const presets=coat.getByRole('combobox',{name:'切换花色'});
+  await presets.selectOption('shuffle');
+  const shuffled=await swatches();
+  assert.notDeepEqual(shuffled,customColors);
+  assert.deepEqual([...shuffled].sort(),[...customColors].sort());
+  await presets.selectOption('custom');
+  assert.deepEqual(await swatches(),customColors);
   await coat.getByRole('button', {name:'随机肤色'}).click();
   const frogColors = await swatches();
+  await presets.selectOption({label:'随机预设'});
+  assert.notDeepEqual(await swatches(),frogColors);
+  for(const label of ['协调生成','鲜艳配色','随机生成','撞色','互补色']) {
+    const before=await swatches();
+    await presets.selectOption({label});
+    assert.notDeepEqual(await swatches(),before);
+  }
+  const generated=await swatches();
+  assert.notDeepEqual(generated,frogColors);
+  await presets.selectOption({label:'深海极光'});
+  assert.deepEqual(await swatches(),['#315188','#37ead2','#c7fdff','#9384f9']);
+  await presets.selectOption('last');
+  assert.deepEqual(await swatches(),generated);
   await avatars.first().click();
   await avatars.last().click();
-  assert.deepEqual(await swatches(), frogColors);
+  assert.deepEqual(await swatches(), generated);
   assert.equal(await page.locator('[data-choice="straw"].active').count(), 1);
   assert.equal(await page.locator('[data-choice="bell"].active').count(), 1);
   assert.equal(await frameColor.inputValue(), '#315778');
@@ -398,15 +440,32 @@ try {
   await coat.getByRole('button', {name:'还原毛色'}).click();
   assert.deepEqual(await swatches(), original);
   assert.equal(await avatars.count(), 6);
-  assert.equal(await page.locator('.desktop-pet-empty').count(), 3);
+  assert.equal(await page.locator('.desktop-pet-empty').count(), 0);
+  const spacing = () => avatars.evaluateAll(nodes => nodes.slice(1).map((el,i) =>
+    el.getBoundingClientRect().x - nodes[i].getBoundingClientRect().x));
+  assert.deepEqual([...new Set(await spacing())], [64]);
+  assert.ok(await page.locator('#desktopPetScroll').isHidden());
   for (const breed of ['duckling', 'ginger', 'ragdoll', 'goldenHamster']) await addPet(breed);
   assert.equal(await avatars.count(), 10);
-  assert.ok(await page.locator('#addDesktopPet').isHidden());
+  assert.ok(await page.locator('#addDesktopPet').isVisible());
+  for (const breed of ['gecko','chameleon','cornSnake','turtle','chick','cockatiel']) await addPet(breed);
+  assert.equal(await avatars.count(), 16);
+  assert.deepEqual([...new Set(await spacing())], [64]);
+  const scroll = page.locator('#desktopPetScroll');
+  await scroll.waitFor();
+  const shelf = page.locator('#desktopPetShelf');
+  assert.ok(await shelf.evaluate(el=>el.scrollLeft>0));
+  await scroll.fill('0');
+  assert.equal(await shelf.evaluate(el=>el.scrollLeft),0);
+  await scroll.press('End');
+  await page.waitForFunction(()=>desktopPetShelf.scrollLeft+desktopPetShelf.clientWidth>=desktopPetShelf.scrollWidth-1);
+  await scroll.evaluate(el=>el.blur());
+  if(process.argv.includes('--proof')) await page.locator('.catalog-topbar').screenshot({path:'work/roster.png'});
   await page.click('#submitProfileBtn');
   await page.waitForFunction(() => qa.saved);
   await page.reload();
   await avatars.last().waitFor();
-  assert.equal(await avatars.count(), 10);
+  assert.equal(await avatars.count(), 16);
   const prior = await page.evaluate(() => {
     const key = 'TerryPet.desktop.profile.v1';
     const profile = JSON.parse(localStorage.getItem(key));
@@ -448,10 +507,34 @@ try {
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('TerryPet.desktop.profile.v1')).animalId), 'ragdoll');
   await page.goto('http://terrypet.test/index.html');
   await page.waitForFunction(() => qa.last?.pets?.length === 5);
-  await page.evaluate(() => window.qaRoster(10));
-  await page.waitForFunction(() => qa.last?.pets?.length === 10 && document.querySelectorAll('.desktop-sprite').length === 11);
+  await page.evaluate(() => window.qaRoster(16));
+  await page.waitForFunction(() => qa.last?.pets?.length === 16 && document.querySelectorAll('.desktop-sprite').length === 17);
+  await page.evaluate(() => {
+    window.qaRoster(1);
+    const key='TerryPet.desktop.propbox.v2';
+    localStorage.setItem(key,JSON.stringify({visible:true,x:-900,y:1000}));
+    dispatchEvent(new StorageEvent('storage',{key}));
+  });
+  await page.waitForFunction(() => qa.last.pets.length===2);
+  const box=await area('grab',1);
+  const clickBox=()=>page.mouse.click(box.x,box.y);
+  await clickBox();
+  const drawer=page.locator('#boxMenu');
+  await drawer.waitFor();
+  assert.ok(await drawer.evaluate(menu=>Number(getComputedStyle(menu).zIndex)>
+    Number(getComputedStyle(document.querySelector('.desktop-sprites')).zIndex)));
+  for(const selector of ['.prop-food-btn','[data-furniture]','[data-furniture]','.prop-ball-chip','.prop-all-btn','text=隐藏箱子','text=显示箱子']) {
+    await drawer.locator(selector).first().click({timeout:3500});
+    assert.ok(await drawer.isVisible(),selector);
+  }
+  await clickBox();
+  assert.ok(await drawer.isHidden());
+  await clickBox();
+  await drawer.waitFor();
+  await page.mouse.click(12,12);
+  assert.ok(await drawer.isHidden());
   assert.deepEqual(errors, []);
-  console.log('Overlay smoke passed: ten pets, saved outline settings, negative coordinates at 150%, menu slot, grab, yarn, roster removal, textured screen toy, pause, quit, focused-input visibility in both modes, and trait allocation.');
+  console.log('Overlay smoke passed: sixteen pets, scrollable roster, persistent box menu, saved outline settings, negative coordinates at 150%, menu slot, grab, yarn, roster removal, textured screen toy, pause, quit, focused-input visibility in both modes, and trait allocation.');
 } finally {
   await browser.close();
 }

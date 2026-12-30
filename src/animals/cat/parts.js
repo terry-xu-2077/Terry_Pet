@@ -1,3 +1,4 @@
+export const PART_PATTERN = 69; // companion surface with a body-local pattern
 export const PART_TRUNK = 1;
 export const PART_SKULL = 2;
 export const PART_EAR_L = 3;

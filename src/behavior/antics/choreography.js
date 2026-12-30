@@ -1,5 +1,8 @@
 import {clamp, mix, smoothstep as ease, wrapAngle} from '../../engine/math.js';
 import {aimTongue} from '../../animals/frog/tongue.js';
+import {ridePose} from './bicycle.js';
+import {visitMotion} from './furniture.js';
+import {surpriseMotion,surprisePose} from './surprises.js';
 import {antics} from './journal.js';
 
 const {sin,cos,PI,hypot,atan2} = Math;
@@ -10,7 +13,7 @@ const blend = (a,b,q) => ({x:mix(a.x,b.x,q),y:mix(a.y,b.y,q)});
 const bearing = (a,b) => atan2(b.x-a.x,b.y-a.y);
 const point = (p,yaw,dist,scale=p.scale) => ({x:p.x+sin(yaw)*dist*scale,y:p.y+cos(yaw)*dist*scale});
 const mounts = new Set(['frogPerch','duckRide','catRide']);
-const height = {猫:44,青蛙:32,鸭:47,仓鼠:35};
+const height = {浣熊:42,螃蟹:22,蜗牛:24,蜜蜂:34,乌龟:22,守宫:21,变色龙:26,小鸡:30,犬:44,小恐龙:45,玉米蛇:26,小羊:34,兔子:32,玄凤鹦鹉:32,猫:44,青蛙:32,鸭:47,仓鼠:35};
 
 export function propPosition({id,t,cast:[p],ball}) {
   if (!ball) return null;
@@ -36,7 +39,7 @@ function knockback(r,t) {
 
 // The same trajectory drives the actor's hit area, feet and projected pose.
 // The roster is frozen at takeoff to avoid feedback loops between peers.
-export function roleMotion({id,cast,t,ball},i) {
+export function roleMotion({id,cast,t,ball,spit_at,station},i) {
   const p = cast[i], a = cast[0], b = cast[1], sc = p.scale;
   const duration = antics[id].duration;
   const r = {species:p.species,scale:sc,x:p.x,y:p.y,yaw:p.yaw,lift:0,clip:'idle',q:t/3,weight:1,shock:0,sweat:0,
@@ -45,12 +48,16 @@ export function roleMotion({id,cast,t,ball},i) {
   const face = (yaw,amount=ease(0,0.2,t)) => { r.yaw = p.yaw + wrapAngle(yaw-p.yaw)*amount; };
   const gait = (clip,cycle,weight) => Object.assign(r,{clip,q:cycle%1,weight});
   const leap = (q,up) => {
-    const clip = p.species === '鸭' ? 'fly' : p.species === '猫' ? 'pounce' : 'jump';
+    const clip = p.species === '鸭' ? 'fly' : ['青蛙','仓鼠'].includes(p.species) ? 'jump' : 'pounce';
     const f = p.species === '猫' ? mix(0.40,0.76,q) : mix(0.14,0.85,q);
     gait(clip,f,pulse(0,0.15,0.75,1,q));
     r.lift += arc(q)*up;
   };
-  if (id === 'rebound') {
+  if (station) {
+    visitMotion({station,cast,t},r);
+  } else if (id === 'cheekPouch' || id === 'fireYawn') {
+    surpriseMotion({id,cast,t,spit_at},i,r);
+  } else if (id === 'rebound') {
     face(bearing(p,ball));
     knockback(r,t-0.22);
     at(point(p,bearing(p,ball),-15*ease(0.22,0.53,t)));
@@ -156,7 +163,9 @@ export function roleMotion({id,cast,t,ball},i) {
 export function rolePose(animal,r,t) {
   const idle = animal.sample('idle',(t/3)%1,r.yaw);
   const pose = r.clip === 'idle' ? idle : animal.pose.lerp(idle,animal.sample(r.clip,r.q,r.yaw),r.weight);
-  pose.root.y = r.lift;
+  // Leave headroom for tall hats in the model surface at the top of a bounce.
+  if (r.visit==='bounceMat') pose.fx.rise=Math.max(0,r.lift-26);
+  pose.root.y = r.lift-(pose.fx.rise??0);
   pose.root.pitch -= 0.18*r.shock;
   pose.root.roll += 0.33*r.wobble;
   pose.head.roll -= 0.17*r.wobble;
@@ -173,7 +182,8 @@ export function rolePose(animal,r,t) {
   }
   pose.fx.sweat = r.sweat;
   pose.fx.sweatTime = r.since;
-  return pose;
+  if (r.bike) return ridePose(animal,pose,r);
+  return surprisePose(pose,r);
 }
 
 export function drawEventFx(ctx,scene,r,x,y,scale) {

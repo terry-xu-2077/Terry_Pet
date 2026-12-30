@@ -675,6 +675,8 @@ html, body {
   padding: 24px 16px 12px;
 }
 
+.chick-kit {cursor:pointer;flex:none;padding:8px 10px;font-weight:600;font-size:13px;border-radius:12px;border:1px solid #e1a456;background:#ffe5b2;color:#653b24}
+.chick-kit:hover {background:#ffd389}
 .acc-slots-list {
   flex: 1;
   min-height: 0;
@@ -695,6 +697,7 @@ html, body {
   background: #f8f5ec;
   border-radius: 10px;
 }
+.coat-controls select {font:600 12px "Microsoft YaHei UI",sans-serif; color:#286d64; background:#fffdf7; border:1px solid #d8d4bd; border-radius:8px; padding:4px 5px; cursor:pointer}
 .coat-controls h3 { font-size: 13px; color: #4f3928; margin: 0; }
 .coat-controls .swatches:not(:empty) { flex: 1 1 auto; padding: 0; justify-content: flex-start; }
 .coat-controls button:first-of-type { margin-left: auto; }

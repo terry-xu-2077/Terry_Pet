@@ -46,6 +46,16 @@ body.overlay :is(#petMenu,#boxMenu,#petStatus) {z-index:40}
 @media(max-width:815px) {#toolbar strong small{display:none} #toolbar {left:10px;right:10px;top:10px}}
 @media(max-width:360px){#toolbar nav{gap:0} #toolbar nav button{padding-inline:4px}}
 @media(max-width:590px) {#toolbar strong{display:none} #toolbar {justify-content:center} #toolbar button {font-size:12px;padding:0 8px} #toolbar button:has(svg){padding:0 5px} #inspector{top:70px;right:10px} #labHint{font-size:11px}}
+#surprises {width:min(590px,86vw); border:1px solid white; border-radius:24px; background:#fffdf7; color:#294a41; padding:18px; pointer-events:auto}
+#surprises::backdrop {background:#193d348f}
+#surprises header {display:flex; align-items:center; gap:8px; margin-bottom:10px}
+#surprises :is(select,button) {border:0; border-radius:12px; font:inherit; font-weight:600; color:inherit; padding:8px 12px; background:#e1f0e6; cursor:pointer}
+#surprises #surpriseChoice {background:#21786c; color:white; margin-right:auto}
+#rideOptions:not([hidden]) {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:14px; font-variant-numeric:tabular-nums}
+#surprises canvas {display:block; margin-top:10px; width:100%; border-radius:16px; background:#f0f4dc}
+#surprises p {margin:14px 0 0; text-align:center; line-height:1.6}
+@media(max-width:940px) {#toolbar strong small{display:none}}
+@media(max-width:745px) {#toolbar strong{display:none} #toolbar nav{flex-wrap:wrap; justify-content:center}}
 #debugger {box-sizing:border-box; width:min(1520px,97vw); height:min(840px,94dvh); max-width:none; max-height:none; padding:18px; border:1px solid white; border-radius:24px; background:#fffdf7; color:#294a41; overflow:hidden; box-shadow:0 20px 90px #122d3044}
 #debugger[open] {display:flex; flex-direction:column; gap:14px}
 #debugger::backdrop {background:#193d34a8}

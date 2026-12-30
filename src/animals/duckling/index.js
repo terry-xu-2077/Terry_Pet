@@ -7,7 +7,7 @@ import {duckPose, sides} from './pose.js';
 import {duckClips} from './clips.js';
 import {whiteDuck, mallard} from './plumages.js';
 
-const skeleton = {
+export const duckSkeleton = {
   // Foot targets stay in model space while the torso sways over them.
   constrain(pose, {place0}) {
     return {projectFoot: side => place0(pose[side + 'Foot'])};
@@ -37,7 +37,7 @@ function duck(id, label, pattern) {
     return skin;
   }
   return Object.assign(defineAnimal({
-    id, label, pose: duckPose, skeleton, skin: createSkin(), clips: duckClips
+    id, label, pose: duckPose, skeleton:duckSkeleton, skin: createSkin(), clips: duckClips
   }), {createSkin});
 }
 

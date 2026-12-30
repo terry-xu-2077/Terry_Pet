@@ -2,6 +2,10 @@ import {clamp, DEG} from '../engine/math.js';
 
 // Maximum angular error in degrees. Lower values give steadier automatic shots.
 const shotError = {
+  raccoon:5.6, crab:6.8, snail:12.1, bee:7.6, turtle:8.1, gecko:5.8, chameleon:4.9,
+  chick: 10.7, shiba: 5.2, corgi: 7.2, husky: 9.1, beagle: 5.3, retriever: 4.6, dalmatian: 5.7,
+  poodle: 7.7, borderCollie: 3.2, dachshund: 8.3, dino: 8.8, cornSnake: 9.4,
+  lamb: 10.8, rabbit: 6.3, cockatiel: 8.4,
   ginger: 7, siamese: 4, british: 10, silver: 5,
   ragdoll: 12, tuxedo: 6, golden: 8, lihua: 3, whiteCat: 6.5,
   duckling: 14, whiteDuck: 11, mallard: 9, frog: 13, naiwaFrog: 13.5, orangeFrog: 12.5,

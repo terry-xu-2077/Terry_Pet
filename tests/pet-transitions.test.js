@@ -43,6 +43,28 @@ function desktop(t, id, {hungry = false, slot = 0, saved, anticRandom = () => 1}
 }
 
 for (const id of ['siamese', 'duckling', 'frog', 'goldenHamster']) {
+  test(id+' leaves newly covered ground, yields the mouse in transit and becomes grabbable on clear ground',t=>{
+    const {pet,actor,frame,step}=desktop(t,id,{saved:{x:430,y:420,yaw:Math.PI/2,mode:'follow'}});
+    const m={left:0,top:0,width:1280,height:680,cols:40,rows:20,
+      cells:Array.from({length:800},(_,i)=>i%40<20?100:0)};
+    frame.density={forDisplay:()=>m};
+    pet.setBehaviorMode({stayInPlace:true,followMouse:false});
+    for(let i=0;i<70;i++) step();
+    assert.ok(Math.abs(actor.x-430)<1);
+    assert.ok(pet.areas().grab);
+    pet.setBehaviorMode({stayInPlace:false,followMouse:false});
+    let yielded=false,arrived=false;
+    for(let i=0;i<460;i++){
+      step();
+      if(actor.x<610 && !pet.areas().grab && !pet.areas().context) yielded=true;
+      if(actor.x>675 && pet.areas().grab) {arrived=true;break;}
+    }
+    assert.ok(yielded);
+    assert.ok(arrived,'x='+actor.x+' '+actor.clip);
+  });
+}
+
+for (const id of ['siamese', 'duckling', 'frog', 'goldenHamster']) {
   test(id + ' approaches and faces the cursor before asking, then gives up without waiting for food', t => {
     const {pet, actor, frame, step, scale, storage} = desktop(t, id, {hungry:true, saved:{x:780,y:455,mode:'beg'}});
     assert.notEqual(actor.mode, 'beg');
@@ -289,6 +311,36 @@ for (const interrupt of [false,true]) {
     assert.equal(duck.petPoint().performing,null);
     assert.equal(pet.anticsHistory.events.frogPerch?.count ?? 0,interrupt ? 0 : 1);
     assert.deepEqual(duck.anticsHistory,pet.anticsHistory);
+  });
+}
+
+for (const [host,guest] of [['siamese','goldenHamster'],['frog','rabbit']]) {
+  test(host+' releases a hidden guest by click without grabbing either actor',t=>{
+    const {pet,actor,frame,storage,step,scale}=desktop(t,host,{saved:{x:390,y:360},anticRandom:()=>0});
+    storage.setItem(profileKey('other'),JSON.stringify({animalId:guest,username:'QA',petName:'小客人'}));
+    storage.setItem(sessionStateKey('other'),JSON.stringify({x:390+100*scale,y:360}));
+    const friend=createPet({scanCircle:async()=>null,paintCircle:()=>false,status(){},releaseCapture(){}},1);
+    friend.init(frame);
+    friend.update(frame,dt,false);
+    step();
+    let clicked=false;
+    for (let i=0;i<220;i++) {
+      frame.peers=[{slot:1,...friend.petPoint()}];
+      step();
+      const message=JSON.parse(JSON.stringify(pet.petPoint()));
+      friend.update({...frame,peers:[{slot:0,...message}]},dt,false);
+      if (!clicked && message.group_event?.t>0.95) {
+        assert.equal(message.group_event.id,'cheekPouch');
+        assert.equal(friend.canRender(),false);
+        assert.equal(friend.areas().grab,null);
+        assert.equal(pet.pointerDown(actor.x,actor.y-28*scale,42),'spit');
+        assert.equal(pet.grabId,null);
+        clicked=true;
+      }
+    }
+    assert.ok(clicked);
+    assert.ok(friend.canRender());
+    assert.equal(pet.anticsHistory.events.cheekPouch.count,1);
   });
 }
 

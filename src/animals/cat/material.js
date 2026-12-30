@@ -1,6 +1,6 @@
-import {matteEye} from '../../engine/render/matte-eye.js';
+import {matteEye, PUPIL, projectedEye} from '../../engine/render/matte-eye.js';
 import { TAIL_SEGS } from './skeleton.js';
-import { PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PART_TAIL } from './parts.js';
+import { PART_PATTERN, PART_TRUNK, PART_SKULL, PART_EAR_L, PART_EAR_R, PART_LEG, PART_TIP, PART_TAIL } from './parts.js';
 import {
   COL_EARIN, COL_EARIN_WARM, COL_EYE, COL_PINK,
   COL_BLUSH, COL_PAD
@@ -70,7 +70,7 @@ function prepare(rig, aa, coat, palette, tailCols) {
   const cxW = 1.48 * wScale, cyW = -2.05, rW = 1.48 * wScale;
   const invNoseX = 1 / (1.22 * wScale);
   const eyeXBase = mix(8.1, 17.6, sideView);
-  const ey0 = 1.25 + lookY;
+  const ey0 = 1.25 + lookY + (coat?.eyeLift ?? 0);
   const makeEye = sign => {
     const ex0 = sign * eyeXBase + lookX;
     const ez0 = 19.7 * sqrt(max(0.08, 1 - (ex0 / 23.4) ** 2 - (ey0 / 16.4) ** 2));
@@ -85,6 +85,14 @@ function prepare(rig, aa, coat, palette, tailCols) {
   const eyePhase = (p.eyes.phase || 0) * TAU;
 
   return (id, qx, qy, qz, shade, rim) => {
+    if (id === PUPIL) return projectedEye(rig,qx,qy,qz);
+    if (id===PART_PATTERN && rig.patternFrame) {
+      const {origin,axes}=rig.patternFrame;
+      const x=qx-origin.x,y=qy-origin.y,z=qz-origin.z;
+      const local=a=>x*a.x+y*a.y+z*a.z;
+      return velvet32(coat.pattern(local(axes.side),local(axes.up),local(axes.nose)),shade,rim);
+    }
+    if (coat?.companion && id >= 60) return velvet32(palette[id-60], shade, rim);
     let col = COL_FUR;
     let skipVelvet = false;
 
@@ -173,7 +181,7 @@ function prepare(rig, aa, coat, palette, tailCols) {
         const eye = tx >= 0 ? eyeL : eyeR;
         const u = (tx - eye.ex0) * eye.tanX + (tz - eye.ez0) * eye.tanZ;
         const v = ty - ey0;
-        if (abs(u) < 4.6 && abs(v) < 4.6) {
+        if ((!coat?.companion || (dizzy>0.25 && !coat.orbitEyes)) && abs(u) < 4.6 && abs(v) < 4.6) {
           if (dizzy > 0.25) {
             const d2 = u * u + v * v;
             if (d2 < 10.24) {
@@ -212,7 +220,7 @@ function prepare(rig, aa, coat, palette, tailCols) {
         }
 
         // 4. High-set tiny oval nose & compact ':3' ('w') mouth
-        if (ax < maxMouthX && ty < 0.2 && ty > -8.0 && tz > 12.0) {
+        if (!coat?.companion && ax < maxMouthX && ty < 0.2 && ty > -8.0 && tz > 12.0) {
           if (mOpen > 0.12) {
             const my = (ty + 4.1) / (1.8 * mOpen + 0.3);
             const mx = tx * (1 / 2.1);

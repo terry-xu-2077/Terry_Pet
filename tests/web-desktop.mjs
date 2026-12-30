@@ -15,6 +15,28 @@ try {
   assert.deepEqual((await snapshot()).pets.map(p=>p.species),['猫','仓鼠']);
   await page.click('#pauseLab');
   const paused = (await snapshot()).time;
+  await page.click('#surpriseDemo');
+  await page.selectOption('#surpriseHost','青蛙');
+  await page.selectOption('#surpriseGuest','玄凤鹦鹉');
+  await page.waitForFunction(()=>document.querySelector('#surprises canvas').style.cursor==='pointer');
+  const rect = await page.locator('#surprises canvas').boundingBox();
+  await page.mouse.click(rect.x+rect.width*108/460,rect.y+rect.height*105/196);
+  await page.waitForFunction(()=>document.querySelector('#surprises canvas').style.cursor==='default',null,{timeout:2000});
+  await page.selectOption('#surpriseChoice','fireYawn');
+  assert.ok(await page.isHidden('#surprisePair'));
+  await page.waitForFunction(()=>{
+    const ctx=document.querySelector('#surprises canvas').getContext('2d');
+    const pixels=ctx.getImageData(360,105,200,180).data;
+    return pixels.some((v,i)=>i%4===0 && v>245 && pixels[i+1]>145 && pixels[i+1]<185 && pixels[i+2]<55);
+  });
+  await page.selectOption('#surpriseChoice','bicycle');
+  await page.waitForFunction(()=>{
+    const ctx=document.querySelector('#surprises canvas').getContext('2d');
+    const p=ctx.getImageData(612,110,220,270).data;
+    return p.some((v,i)=>i%4===0 && v===77 && p[i+1]===204 && p[i+2]===182);
+  });
+  await page.click('#endSurprise');
+  assert.equal((await snapshot()).time,paused);
   await page.click('#stepLab');
   await page.waitForFunction(time=>terryLab.snapshot().time>time,paused);
   assert.ok(Math.abs((await snapshot()).time - paused - 1/60)<1e-8);
@@ -58,7 +80,7 @@ try {
   await page.getByRole('button',{name:'动作调试'}).click();
   await page.waitForSelector('#debugger[open]');
   assert.equal(await page.locator('#playgroundWorkspace,#openArena,#soloArena,#studioDocument,#behaviorControls').count(),0);
-  assert.equal(await page.locator('#animalList button').count(),18);
+  assert.equal(await page.locator('#animalList button').count(),40);
   assert.equal(await page.locator('#dirList button').count(),8);
   await page.click('#stPlay');
   const head = '#fitSlots [data-slot="head"] select';

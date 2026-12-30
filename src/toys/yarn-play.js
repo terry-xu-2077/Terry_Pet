@@ -406,7 +406,7 @@ export const carriedBallScale = 0.39;
 export function yarnInMouth(animal, pose) {
   const rig = animal.solve(pose);
   if (pose.tongue) return frogBite(rig);
-  const cat = animal.species === '猫';
+  const cat = Boolean(rig.faceAxes);
   const head = cat ? rig.head : rig.joints.mouth ?? rig.joints.bill;
   const axes = cat ? rig.faceAxes : rig.axes.head;
   const forward = cat ? 20.0 * rig.headSize : rig.joints.mouth ? 1.5 : 7.2;

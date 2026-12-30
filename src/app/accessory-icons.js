@@ -1,3 +1,4 @@
+import {collection} from '../accessories/collection.js';
 // Static shapes only. Color swatches feed the same palette as the 3D model.
 const icons = {
   glasses: `<g fill="none" stroke="var(--c0)" stroke-width="4">
@@ -40,5 +41,5 @@ const icons = {
 };
 
 export function icon(id) {
-  return '<svg viewBox="0 0 68 56" aria-hidden="true">' + icons[id] + '</svg>';
+  return '<svg viewBox="0 0 68 56" aria-hidden="true">' + (icons[id] ?? collection[id].paths) + '</svg>';
 }

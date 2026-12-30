@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {companions} from '../src/animals/companions/index.js';
+import {animals} from '../src/animals/catalog.js';
+import {frameProgress} from '../src/engine/runtime.js';
+import {roleMotion,rolePose} from '../src/behavior/antics/choreography.js';
+import {riders,pedal,grip} from '../src/behavior/antics/bicycle.js';
+import {planVisit} from '../src/behavior/antics/furniture.js';
+import {createFurnishings} from '../src/desktop/furnishings.js';
+
+test('Every companion clip solves finite, complete skeletons at every frame and heading',()=>{
+  for (const a of companions) for (const [name,clip] of Object.entries(a.clips)) {
+    for(let i=0;i<clip.frames;i++) {
+      const q=frameProgress(clip,i);
+      for(let k=0;k<8;k++) {
+        const rig=a.solve(a.sample(name,q,k*Math.PI/4));
+        assert.equal(Object.keys(rig.joints).length, a.skeleton.bones.length+1);
+        for(const {x,y,z} of Object.values(rig.joints)) {
+          if(!Number.isFinite(x+y+z)) assert.fail([a.id,name,q,k].join('/'));
+        }
+      }
+    }
+  }
+});
+
+test('Non-quadrupeds have their own moving joints and no invisible planting feet',()=>{
+  for(const [id,key,feet] of [['crab','crabL2Tip',0],['snail','antennaL',0],['bee','wingTipR',0],
+    ['cornSnake','coil18',0],['gecko','coil25',2],['chameleon','coil40',4],['turtle','legBLToe',4],
+    ['chick','leftTip',2],['cockatiel','rightTip',2],['dino','coil18',2],['raccoon','tail6',4]]) {
+    const a=companions.find(a=>a.id===id);
+    assert.equal(a.feet.length,feet);
+    const from=a.solve(a.sample('walk',0.13)),to=a.solve(a.sample('walk',0.66));
+    assert.ok(from.joints[key],id);
+    assert.notDeepEqual(from.joints[key],to.joints[key],id);
+    if (id==='crab') assert.ok(Math.abs(from.pose.root.yaw+Math.PI/2)<0.05);
+    if (a.clips.trick) assert.ok(a.sample('trick',0.45).fx.flourish>0.1);
+  }
+});
+
+test('Riders maintain opposite pedal phases and stay on the handlebar at each turn',()=>{
+  for(const a of animals.filter(a=>riders.has(a.species))) {
+    const p={species:a.species,x:180,y:260,scale:1.35,yaw:0};
+    const station=planVisit(p,{x:400,y:260,scale:1.5,id:'bicycle'});
+    let angle=0;
+    for(let i=0;i<=60;i++) {
+      const t=station.arrive+0.36+i*(station.ride.seconds-.04)/60;
+      const r=roleMotion({id:'bicycle',station,t,cast:[p]},0);
+      const pose=rolePose(a,r,t),rig=a.solve(pose),bike=pose.fx.bicycle;
+      assert.ok(bike.angle>=angle && bike.weight===1);
+      angle=bike.angle;
+      for(const d of [-1,1]){
+        const side=d>0?'L':'R';
+        const hand=rig.footTargets[d>0?0:1],foot=rig.footTargets[d>0?2:3];
+        assert.equal(hand.x,grip(d).x);
+        assert.equal(hand.y,grip(d).y-2.4);
+        assert.ok(Math.abs(foot.y-pedal(d,bike.spin).y)<1e-6,a.id+side);
+      }
+      assert.equal(Math.round(pose.legBL.y+pose.legBR.y),34);
+    }
+    const end=roleMotion({id:'bicycle',station,t:station.arrive+station.ride.seconds+.66,cast:[p]},0);
+    assert.ok(Math.hypot(end.x-station.x,end.y-station.y)<0.001);
+  }
+});
+
+test('The vacant parking spot is click-through while the bike is away',()=>{
+  const shelf=createFurnishings({storage:{getItem:()=>JSON.stringify({bicycle:{x:300,y:250}})},
+    displayAt:()=>({workLeft:0,workRight:900,workTop:0,workBottom:500,scale:1}),
+    insideZone:(x,y)=>({x,y}),status:()=>{}});
+  shelf.update(0,{station:{id:'bicycle',arrive:1},t:2});
+  assert.equal(shelf.down(300,230,1),false);
+  shelf.update(0,null);
+  assert.equal(shelf.down(300,230,1),true);
+});

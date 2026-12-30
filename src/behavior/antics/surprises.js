@@ -1,0 +1,116 @@
+import {clamp, mix, smoothstep as ease, wrapAngle} from '../../engine/math.js';
+import {stationTime} from './bicycle.js';
+import {antics} from './journal.js';
+import {rollPose} from '../../animals/hamster/clips.js';
+
+const {sin,cos,atan2,abs} = Math;
+export const swallowAt = 0.6;
+const fireRange = 176;
+const progress = (a,b,t) => clamp((t-a)/(b-a));
+const pulse = (a,b,c,d,t) => ease(a,b,t)*(1-ease(c,d,t));
+export function sceneDuration(scene) {
+  if (scene.station) return scene.station.arrive+stationTime(scene.station)+1.02;
+  if (scene.id === 'cheekPouch') return scene.spit_at + (scene.cast[1].species === '仓鼠' ? 2.3 : 1.25);
+  if (scene.id === 'fireYawn' && scene.cast.length === 1) return 2.05;
+  return antics[scene.id].duration;
+}
+
+// Measure the widening jet in desktop coordinates before either pet reacts.
+export function fireExposure(a,p) {
+  const x=(p.x-a.x)/a.scale, y=(p.y-a.y)/a.scale;
+  const along=x*sin(a.yaw)+y*cos(a.yaw);
+  if (along < 35 || along > fireRange) return null;
+  const edge=abs(x*cos(a.yaw)-y*sin(a.yaw))/(22+0.14*along);
+  if (edge > 1) return null;
+  const reach=(along-35)/(fireRange-35);
+  return {hit:0.74+0.44*reach, heat:clamp(1.18-0.78*reach-0.52*edge,0.22,1)};
+}
+
+export function surpriseMotion(scene,i,r) {
+  const {id,cast:[a,b],t}=scene;
+  if (id==='fireYawn') {
+    if (!i) {
+      r.yawn=pulse(0.1,0.78,1.35,1.9,t);
+      r.jet=pulse(0.7,0.87,1.33,1.63,t);
+      r.reach=(fireRange-35)*progress(0.74,1.18,t);
+      r.depth=r.jet>0 ? 2 : 0;
+    } else {
+      const {hit,heat}=fireExposure(a,r);
+      const age=t-hit;
+      const startled=pulse(0,0.09,0.14,0.45,age);
+      r.soot=age<0 ? 0 : 1-ease(2,5,age);
+      r.heat=heat;
+      r.since=age;
+      r.lift=9*startled;
+      r.wobble=sin(age*19)*startled;
+      r.yaw+=wrapAngle(-r.yaw)*ease(0,0.33,age);
+    }
+    return;
+  }
+  const u=t-scene.spit_at;
+  const yaw=atan2(b.x-a.x,b.y-a.y);
+  const take=ease(0.19,swallowAt,t);
+  const release=ease(0,0.39,u);
+  if (!i) {
+    r.yaw+=wrapAngle(yaw-a.yaw)*ease(0,0.23,t);
+    r.yaw+=wrapAngle(-yaw)*ease(0.55,0.94,t)*(1-ease(0,0.15,u)); // face the viewer while holding
+    r.holding=t>=swallowAt && u<0;
+    r.cheeks=ease(0.4,0.64,t)*(1-ease(0,0.2,u))*(1+0.046*sin(12*t));
+    r.gulp=pulse(0.11,0.32,0.48,0.63,t)+pulse(0,0.1,0.2,0.35,u);
+    r.wobble=0.17*sin(9*t)*r.cheeks;
+    return;
+  }
+  const hamster=b.species==='仓鼠';
+  const roll=progress(0.4,1.37,u);
+  const run=ease(1.33,2.26,u);
+  const distance=36+55*release+(hamster ? 69*roll+106*run : 27*ease(0.48,1.1,u));
+  r.x=mix(b.x,a.x+sin(yaw)*distance*a.scale,take);
+  r.y=mix(b.y,a.y+cos(yaw)*distance*a.scale,take);
+  r.yaw+=wrapAngle(yaw-b.yaw)*take;
+  r.depth=1;
+  r.hidden=t>=swallowAt && u<0.025;
+  r.size=1-ease(0.28,swallowAt,t)+ease(0.025,0.28,u);
+  r.lift=(a.species==='青蛙'?17:34)*take*(1-release)+14*4*release*(1-release);
+  r.sweat=pulse(0.06,0.2,0.29,0.5,t)+pulse(hamster?1.27:0.28,hamster?1.45:0.43,hamster?1.99:0.87,hamster?2.28:1.22,u);
+  r.since=Math.max(0,u);
+  if (hamster && u>=0.4 && u<1.37) r.turns=roll*3;
+  if (hamster && u>=1.33) Object.assign(r,{clip:'run',q:run*4%1,weight:pulse(1.33,1.45,2.09,2.28,u)});
+  if (!hamster) r.lift+=9*pulse(0.4,0.65,0.68,0.95,u);
+}
+
+export function surprisePose(p,r) {
+  if (r.turns!=null) {
+    p=rollPose(r.turns,1,3);
+    p.root.yaw=r.yaw;
+  }
+  if (r.cheeks!=null) {
+    p.fx.cheeks=r.cheeks;
+    if (p.face) {
+      p.face.open=r.gulp;
+      p.face.puff=r.cheeks*0.92;
+    } else {
+      p.mouth.open=r.gulp;
+      p.eyes.lookX=sin(r.since*4)*r.cheeks;
+    }
+    p.head.pitch+=0.18*r.gulp;
+  }
+  if (r.yawn!=null) {
+    p.head.pitch-=0.26*r.yawn;
+    p.head.y+=4*r.yawn;
+    p.head.yaw=0;
+    p.eyes.open=1-r.yawn;
+    p.mouth.open=r.yawn;
+    p.fx.jet=r.jet;
+    p.fx.reach=r.reach;
+    p.fx.jetTime=r.since;
+  }
+  if (r.soot) {
+    Object.assign(p.fx,{eyeLift:r.species==='小恐龙'?5.6:0,soot:r.soot,heat:r.heat,age:r.since});
+    p.head.roll+=0.12*r.soot;
+    p.head.yaw*=1-r.soot;
+    if (p.eyes) p.eyes.open=1;
+    if (p.face) p.face.blink=0;
+  }
+  if (r.size!=null) p.fx.size=r.size;
+  return p;
+}

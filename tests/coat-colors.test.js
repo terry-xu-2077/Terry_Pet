@@ -5,12 +5,33 @@ import {addBall, addMesh, getSurface, MODEL_X0, MODEL_Y0} from '../src/engine/re
 import {shadeSurfaceAndOutline} from '../src/engine/render/lighting.js';
 import {MAX_PRIMS} from '../src/engine/render/gpu.js';
 import {add3, xfAxesXYZ, invAxes, sub3, len3} from '../src/engine/math.js';
-import {COL_EYE, matteEye} from '../src/engine/render/matte-eye.js';
+import {COL_EYE, matteEye, PUPIL} from '../src/engine/render/matte-eye.js';
 import {frameProgress} from '../src/engine/runtime.js';
 import {animals} from '../src/animals/catalog.js';
-import {coats, randomCoat, readCoat, packedColor} from '../src/animals/coat-colors.js';
+import {toLab, distance, coatDistance, generateColors, generateTones, swatch} from '../src/animals/coat-harmony.js';
+import {coats, randomCoat, randomPresetCoat, randomNaturalCoat, coatPresets, readCoat, packedColor} from '../src/animals/coat-colors.js';
+import {collection,hats,masks} from '../src/accessories/collection.js';
 import {readOutfit} from '../src/accessories/catalog.js';
 import {createDecoration} from '../src/accessories/render.js';
+
+test('New accessories produce valid geometry when layered across all breeds',()=>{
+  const rec={gpu:true,prims:new Float32Array(MAX_PRIMS*12)};
+  for (const pet of animals) {
+    const skin=pet.createSkin();
+    const rig=pet.solve(pet.sample('walk',0.45,0.7));
+    for (const id of Object.keys(collection)) {
+      const slot=hats[id]?'head':masks[id]?'face':'neck';
+      const outfit=readOutfit(pet,{head:'parting',neck:'jersey',face:'glasses',[slot]:id});
+      assert.equal(outfit[slot],id);
+      const layer=createDecoration(pet,outfit);
+      rec.count=0;
+      skin.build(rec,rig);
+      layer(rec,rig,skin.material);
+      assert.ok(rec.count<=MAX_PRIMS && rec.prims.subarray(0,12*rec.count).every(Number.isFinite),pet.id+'/'+id);
+      assert.ok(layer.palette.every(Number.isFinite));
+    }
+  }
+});
 
 test('Natural palettes remain species-specific, even after a free-form manual edit', () => {
   for (const pet of animals) {
@@ -22,7 +43,7 @@ test('Natural palettes remain species-specific, even after a free-form manual ed
     assert.deepEqual(readCoat(id, ['invalid', 4, null]), colors);
     const variants = new Set();
     for (let i = 0; i < 100; i++) {
-      const result = randomCoat(id, manual, () => i / 100);
+      const result = randomNaturalCoat(id, manual, () => i / 100);
       assert.deepEqual(readCoat(id, result), result);
       variants.add(result.join());
       if (pet.species !== '猫') continue;
@@ -33,6 +54,138 @@ test('Natural palettes remain species-specific, even after a free-form manual ed
       }
     }
     assert.ok(variants.size > 20, id);
+  }
+});
+
+test('Whole-palette rolls are coordinated, skip the current coat and survive preset changes', () => {
+  for (const pet of animals) {
+    const presets = coatPresets(pet.id);
+    assert.ok(presets.length>=14);
+    for (const p of presets) assert.deepEqual(readCoat(pet.id,p.colors),p.colors);
+    const pool=presets.slice(0,coats[pet.id].palettes.length+24);
+    const distinct=new Set();
+    for(let i=0;i<100;i++) {
+      const rolled=randomPresetCoat(pet.id,coats[pet.id].colors,()=>i/100);
+      assert.notDeepEqual(rolled,coats[pet.id].colors);
+      assert.ok(pool.some(p=>p.colors.join()===rolled.join()),pet.id);
+      distinct.add(rolled.join());
+    }
+    assert.ok(distinct.size>=24,pet.id);
+    const colors=randomCoat(pet.id);
+    assert.notDeepEqual(randomCoat(pet.id,colors,()=>0),colors);
+    const saved=readOutfit(pet,{lastRoll:{id:pet.id,colors},coat:{id:pet.id,colors:presets[1].colors}});
+    assert.deepEqual(saved.lastRoll.colors,colors);
+    assert.notEqual(saved.lastRoll.colors,colors);
+  }
+});
+
+test('OKLCH gamut mapping keeps luminance and preserves in-gamut swatches',()=>{
+  for (const hex of ['#ea8b53','#ffcc41','#88b397','#59628e','#c584ab','#bcbcbc']) {
+    const [L,a,b]=toLab(hex);
+    assert.equal(swatch(L,Math.hypot(a,b),Math.atan2(b,a)*180/Math.PI),hex);
+  }
+  for(const L of [0.36,0.78,0.975]) for(let h=0;h<360;h+=5) {
+    const hex=swatch(L,0.36,h);
+    assert.match(hex,/^#[0-9a-f]{6}$/);
+    assert.ok(Math.abs(toLab(hex)[0]-L)<0.003);
+  }
+});
+
+test('Soft tones keep pale patches above the main coat and marks below it',()=>{
+  for(let i=0;i<360;i++) {
+    const {light,base,shade,deep}=generateTones('soft',()=>i/360);
+    const [l,b,s,d]=[light,base,shade,deep].map(color=>toLab(color)[0]);
+    assert.ok(l>0.95 && l>b && b-s>0.15 && b-s<0.22 && s-d>0.11);
+  }
+});
+
+test('All pets share the same generated colours and slot order for the same inputs',()=>{
+  function seeded(seed) {
+    return ()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  }
+  for(const scheme of [undefined,'soft','vivid','contrast','complement']) {
+    for(let i=1;i<=20;i++) {
+      const seed=i*7867;
+      const palette=generateColors(4,undefined,seeded(seed),scheme);
+      for(const {id} of animals) {
+        const count=coats[id].fields.length;
+        const first=palette.slice(0,count);
+        assert.deepEqual(randomCoat(id,undefined,seeded(seed),scheme),first,id);
+        // Force a repeat and check that the retry also ignores the pet.
+        const next=randomCoat(id,first,seeded(seed),scheme);
+        assert.notDeepEqual(next,first,id);
+        assert.deepEqual(next,generateColors(count,first,seeded(seed),scheme),id);
+      }
+    }
+  }
+});
+
+function hueSeparation(colors) {
+  const hues=colors.map(toLab).filter(([,a,b])=>Math.hypot(a,b)>0.034)
+    .map(([,a,b])=>Math.atan2(b,a)*180/Math.PI);
+  return hues.flatMap((h,i)=>hues.slice(i+1).map(x=>Math.min(Math.abs(h-x),360-Math.abs(h-x))));
+}
+
+test('Complementary and contrasting colours survive sRGB conversion',()=>{
+  let seed=43;
+  const rng=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  for(const {id} of animals) for(const scheme of ['complement','contrast']) {
+    let prev;
+    for(let i=0;i<100;i++) {
+      const colors=randomCoat(id,prev,rng,scheme);
+      const gaps=hueSeparation(colors);
+      assert.ok(gaps.some(g=>scheme==='complement' ? g>=175 : g>=98 && g<=150),
+        [id,scheme,colors,gaps].join(' '));
+      prev=colors;
+    }
+  }
+});
+
+test('Dice mix muted, vivid and opposing hues, with saturation varying at a fixed hue',()=>{
+  let state=928;
+  const rng=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);
+  const saturation=hex=>{
+    const rgb=hex.slice(1).match(/../g).map(v=>parseInt(v,16));
+    return 1-Math.min(...rgb)/Math.max(...rgb);
+  };
+  const values=[];
+  let complementary=0,contrast=0;
+  for(let i=0;i<1000;i++) {
+    const colors=randomCoat('ginger',undefined,rng);
+    const [gap]=hueSeparation(colors.slice(0,2));
+    if(gap>=175) complementary++;
+    if(gap>=98 && gap<=150) contrast++;
+    values.push(saturation(colors[0]));
+  }
+  assert.ok(contrast>230 && complementary>230);
+  assert.ok(values.filter(v=>v<0.42).length>100);
+  assert.ok(values.filter(v=>v>0.75).length>100);
+  const cyan=[0.35,0.65,0.95].map(f=>saturation(swatch(0.7,0.265,190,f)));
+  assert.ok(cyan[2]>cyan[1]+0.15 && cyan[1]>cyan[0]+0.15);
+});
+
+test('Dice produce distinct, readable coats outside the preset catalogue for all pets',()=>{
+  let seed=604;
+  const rng=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+  for(const {id} of animals) {
+    const known=new Set(coatPresets(id).map(p=>p.colors.join()));
+    const seen=new Set();
+    let previous=coats[id].colors;
+    for(let i=0;i<1000;i++) {
+      const colors=randomCoat(id,previous,rng);
+      assert.deepEqual(readCoat(id,colors),colors);
+      assert.ok(coatDistance(previous,colors)>=0.06,id);
+      for(let j=0;j<colors.length;j++) for(let k=0;k<j;k++) {
+        assert.ok(distance(colors[j],colors[k])>=0.07,id+' '+colors);
+      }
+      if(!known.has(colors.join())) seen.add(colors.join());
+      previous=colors;
+    }
+    assert.ok(seen.size>990,id);
+    const repeat=()=>0.5;
+    const a=randomCoat(id,[],repeat);
+    assert.deepEqual(a,randomCoat(id,[],repeat));
+    assert.notDeepEqual(a,randomCoat(id,a,repeat));
   }
 });
 
@@ -79,6 +232,73 @@ test('Hamsters share the cat eye sheen through head turns and lose it when blink
           assert.equal(shadow, matteEye(0.35,-0.45));
           assert.ok((highlight & 255) > (shadow & 255));
         }
+      }
+    }
+  }
+});
+
+test('Reptiles have species-specific pupils inside a separate ring, including in profile', () => {
+  for (const id of ['frog','naiwaFrog','orangeFrog','gecko','dino','chameleon','cornSnake','turtle']) {
+    const animal=animals.find(a=>a.id===id);
+    for(const angle of [0,1.25]) {
+      const rig=animal.solve(animal.sample('idle',0.12,angle));
+      const rec={gpu:true,prims:new Float32Array(MAX_PRIMS*12),count:0};
+      animal.createSkin().build(rec,rig);
+      const parts=Array.from({length:rec.count},(_,i)=>rec.prims[12*i+10]);
+      assert.equal(parts.filter(p=>p===(animal.species==='青蛙'?5:65)).length,2,id);
+      for (const i of [0,8]) {
+        const planeLength=k=>Math.hypot(...rig.pupilPlanes.slice(i+k,i+k+3));
+        const widthOverHeight=planeLength(4)/planeLength(0);
+        if (id==='gecko') assert.ok(widthOverHeight<0.5);
+        else if(id==='orangeFrog'||id==='dino') assert.ok(widthOverHeight>2);
+        else assert.ok(Math.abs(widthOverHeight-1)<0.1);
+      }
+    }
+  }
+});
+
+test('Separate pupils use the cat finish at any heading, including partial blinks', () => {
+  const rec={gpu:true,prims:new Float32Array(MAX_PRIMS*12)};
+  for (const animal of animals) {
+    // Cats paint the reference directly on the head. Shiba smiles with two arcs.
+    if (animal.species==='猫' || animal.id==='shiba') continue;
+    const skin=animal.createSkin();
+    const part=({仓鼠:5,鸭:4,小鸡:4,玄凤鹦鹉:4,青蛙:4})[animal.species] ?? PUPIL;
+    for (const yaw of [-1.1,0,0.95]) for (const blink of [0,0.45,1]) {
+      const pose=animal.sample('idle',0.12,yaw);
+      if (pose.eyes) Object.assign(pose.eyes,{open:1-blink,lookX:0.45,lookY:-0.3});
+      else pose.face.blink=blink;
+      const rig=animal.solve(pose);
+      rec.count=0;
+      skin.build(rec,rig);
+      const shade=skin.material.prepare(rig,0.25);
+      const planes=rig.pupilPlanes;
+      if (blink===1) {
+        assert.equal(planes,undefined,animal.id);
+        if (part!==PUPIL) assert.equal(shade(part,0,0,0,0,0),COL_EYE);
+        continue;
+      }
+      assert.ok(planes?.every(Number.isFinite),animal.id);
+      const centers=[];
+      for(let i=0;i<rec.count*12;i+=12) if(rec.prims[i+10]===part) {
+        centers.push({x:rec.prims[i],y:rec.prims[i+1],z:rec.prims[i+2]});
+      }
+      assert.equal(centers.length,2,animal.id);
+      for(const center of centers) {
+        const delta=sub3(center,rig.joints.head);
+        const start=invAxes(rig.axes.head,delta).x>=0?0:8;
+        const sample=(u,v)=>{
+          const point={...center};
+          for(const [i,t] of [[start,u],[start+4,v]]) {
+            const a=planes[i],b=planes[i+1],c=planes[i+2],k=t/(a*a+b*b+c*c);
+            point.x+=a*k;point.y+=b*k;point.z+=c*k;
+          }
+          return shade(part,point.x,point.y,point.z,0,0);
+        };
+        const light=sample(-0.35,0.45),shadow=sample(0.35,-0.45);
+        const reference=matteEye(-0.35,0.45,0.325,Math.sqrt(0.325),rig.eyeSheen);
+        assert.ok(Math.abs((light&255)-(reference&255))<=1,animal.id);
+        assert.ok((light&255)>(shadow&255) && (light&255)<80,animal.id);
       }
     }
   }

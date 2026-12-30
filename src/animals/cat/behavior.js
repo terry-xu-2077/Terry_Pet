@@ -18,10 +18,21 @@ const motion = {
 
 // The host supplies coordinates, elapsed time and toy state. No browser events here.
 export function createCatBehavior(animal, world, random = Math.random) {
+  return createPursuitBehavior(animal,world,random);
+}
+
+// State transitions, target selection and toy physics are independent of
+// the animation provider. Companions supply their own gait and reactions.
+export function createPursuitBehavior(animal,world,random=Math.random,dynamics) {
+  const advanceDynamics=dynamics?.update??updateDynamics;
+  const finishPose=dynamics?.apply??applyDynamics;
+  const groom=dynamics?'groom':'wash', quietAction=dynamics?'groom':'knead';
   const player = createPlayer(animal, {
     sampleLive(name, progress) {
-      if (name === 'walk' || name === 'run') return evalLocomotion(cat.gaitMix, cat.gaitPhase);
-      if (name === 'pet') return clipPet(progress, cat.petLean, cat.petWasSitting);
+      if (name === 'walk' || name === 'run') {
+        return dynamics ? animal.gaitPose(cat.gaitPhase,cat.gaitMix) : evalLocomotion(cat.gaitMix,cat.gaitPhase);
+      }
+      if (!dynamics && name === 'pet') return clipPet(progress, cat.petLean, cat.petWasSitting);
     },
     onEnd(finished) {
       if (cat.mode === 'paw' || cat.mode === 'meow' || cat.mode === 'perform') cat.mode = 'follow';
@@ -123,7 +134,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
   function selectMode(id, perform = false) {
     const {toy, simTime} = world;
-    if (id === 'meow' && !perform) {
+    if ((id === 'meow' || id === 'greet') && !perform) {
       // Head-only meow overlays cleanly onto sit, walk, stretch, idle and grabbed without breaking posture.
       cat.meowTime = 0;
       if (!cat.grabbed && (cat.clip === 'sleep' || cat.clip === 'lieDown')) {
@@ -133,6 +144,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
       return;
     }
     if (cat.grabbed) return;
+    if (id==='trick' && animal.clips.trick) perform=true;
     cat.mode = perform ? 'perform' : id;
     cat.restTime = 0;
     cat.following = false;
@@ -176,7 +188,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     cat.quirkCooldown = max(0, cat.quirkCooldown - dt);
     if (cat.meowTime >= 0) {
       cat.meowTime += dt;
-      if (cat.meowTime >= animal.clips.meow.duration) cat.meowTime = -1;
+      if (cat.meowTime >= animal.clips[animal.call ?? 'meow'].duration) cat.meowTime = -1;
     }
     if (cat.grabbed) {
       player.advance(dt);
@@ -200,7 +212,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
         cat.grabMeowTimer = 2.6 + random() * 3.2;
         if (cat.meowTime < 0 && random() < 0.35 + personality.talkative * 0.45) cat.meowTime = 0;
       }
-      updateDynamics(cat, dt, {
+      advanceDynamics(cat, dt, {
         prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
         random, scale, moved: 0, isSwiping: false, target: null, heading: cat.yaw, isSleeping: false
       });
@@ -223,7 +235,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
       if (cat.lift === 0) {
         cat.liftVel = 0; cat.throwVx = 0; cat.throwVz = 0; cat.restTime = 0;
       }
-      updateDynamics(cat, dt, {
+      advanceDynamics(cat, dt, {
         prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,
         random, scale, moved: 0, isSwiping: false, target: null, heading: cat.yaw, isSleeping: false
       });
@@ -243,7 +255,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     if (cat.clip === 'roll' || cat.clip === 'rollForward') {
       const duration = animal.clips[cat.clip].duration;
       const direction = cat.clip === 'rollForward' ? 1 : -1;
-      const travelled = q => smoothstep(0.06, 0.96, clamp(q)) * 122 * scale * direction;
+      const travelled = q => smoothstep(0.06, 0.96, clamp(q)) * (dynamics?.dodgeDistance??122) * scale * direction;
       const distance = travelled((cat.clipTime + dt) / duration) - travelled(cat.clipTime / duration);
       const ground = bounds(cat.x + sin(cat.yaw) * distance, cat.y + cos(cat.yaw) * distance);
       cat.x = ground.x;
@@ -334,7 +346,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
 
     const isSleeping = cat.clip === 'sleep' || cat.clip === 'lieDown';
     const isWaking   = cat.clip === 'wake';
-    const isQuirk    = cat.clip === 'wash' || cat.clip === 'knead';
+    const isQuirk    = cat.clip === groom || cat.clip === quietAction;
     let isSwiping    = cat.clip === 'pawLeft' || cat.clip === 'pawRight' || cat.clip === 'pawBoth';
     let isPouncing   = cat.clip === 'pounce';
 
@@ -377,16 +389,18 @@ export function createCatBehavior(animal, world, random = Math.random) {
         const aDist = hypot(adx, ady);
         const aHead = aDist > 4 ? atan2(adx, ady) : cat.yaw;
 
-        if (qP < 0.46) {
+        const takeoff = animal.id === 'dino' ? 0.08 : 0.46;
+        if (qP < takeoff) {
           if (aDist > 12 * scale) {
             const pErr = wrapAngle(aHead - cat.yaw);
             cat.yaw = wrapAngle(cat.yaw + clamp(pErr * 9, -540 * DEG, 540 * DEG) * dt);
           }
-        } else if (qP >= 0.46 && qP <= 0.73) {
+        } else if (qP >= takeoff && qP <= 0.73) {
           const pErr = wrapAngle(aHead - cat.yaw);
           cat.yaw = wrapAngle(cat.yaw + clamp(pErr * 6, -360 * DEG, 360 * DEG) * dt);
-          const landX = aimX - sin(cat.yaw) * 30 * scale;
-          const landY = aimY - cos(cat.yaw) * 30 * SE * scale;
+          const reach = animal.id === 'dino' ? 48 : 30;
+          const landX = aimX - sin(cat.yaw) * reach * scale;
+          const landY = aimY - cos(cat.yaw) * reach * SE * scale;
           const ldx = landX - cat.x, ldy = landY - cat.y;
           const lDist = hypot(ldx, ldy);
           const remT = max(0.04, (0.73 - qP) * curDef.duration);
@@ -478,8 +492,9 @@ export function createCatBehavior(animal, world, random = Math.random) {
     // Steering & locomotion
     const canMove = chasing && !isSleeping && !isWaking && !isSwiping && !isPouncing;
     const ballAim = playingBall && (shot ? shot.ready : dist > 16 * scale && dist < stopDist + 48 * scale);
-    const movement = steer(cat, dt, motion, {
-      heading, canMove, aim: ballAim, dist, stopDist, scale, speedFactor: world.speedFactor, pursuit: world.pursuit,
+    const movement = steer(cat, dt, animal.pace ? {...motion,...animal.pace} : motion, {
+      heading, canMove, aim: ballAim, dist, stopDist, scale, speedFactor: world.speedFactor,
+      pursuit: world.pursuit ?? (shot && !shot.ready ? dynamics?.shotPursuit : undefined),
       bounds, externalMotion: isPouncing, runTired: cat.runTired
     });
     const moved = hypot(cat.x - prevX, cat.y - prevY);
@@ -487,7 +502,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
     cat.travelVx = ((cat.x - prevX) * invScale) / max(0.004, dt);
     cat.travelVz = ((cat.y - prevY) * invScale) / max(0.004, dt);
 
-    updateDynamics(cat, dt, {
+    advanceDynamics(cat, dt, {
       ...movement, random, scale, moved, isSwiping, target, heading, isSleeping
     });
 
@@ -511,7 +526,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
             transitionTo('sit', 0.24);
           } else if (cat.restTime > kneadAt && cat.clip === 'sit' && !cat.quirkTried) {
             cat.quirkTried = true;
-            transitionTo('knead', 0.22);
+            transitionTo(quietAction, 0.22);
           } else if (cat.restTime > sleepAt && cat.clip === 'sit') {
             transitionTo('lieDown', 0.25);
           } else if ((cat.clip === 'idle' || cat.clip === 'sit') && cat.restTime < kneadAt && cat.restTime >= cat.nextIdleAct && cat.quirkCooldown <= 0) {
@@ -546,7 +561,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
           } else if (cat.clip === 'sit' && cat.restTime > cat.nextSitQuirk && cat.quirkCooldown <= 0) {
             cat.quirkCooldown = 6 + random() * 4;
             cat.nextSitQuirk = cat.restTime + 4 + random() * 4;
-            transitionTo(random() < 0.55 ? 'loading' : 'wash', 0.24);
+            transitionTo(random() < 0.55 ? 'loading' : groom, 0.24);
           } else if (cat.restTime > 5 && cat.clip === 'idle') {
             // Mouse still for 5s -> sit down
             cat.nextSitQuirk = cat.restTime + 2.5 + random() * 2.5;
@@ -572,7 +587,7 @@ export function createCatBehavior(animal, world, random = Math.random) {
   }
 
   function evaluate(dt) {
-    return applyDynamics(cat, player.current(), footwork, world.scale, dt);
+    return finishPose(cat, player.current(), footwork, world.scale, dt);
   }
 
   return {

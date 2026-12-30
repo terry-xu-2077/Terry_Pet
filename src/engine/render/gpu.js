@@ -1,10 +1,12 @@
 // WebGL2 GPU-accelerated 3D plush renderer (default when supported; draw.js falls back to CPU automatically)
+import { PART_PATTERN } from '../../animals/cat/parts.js';
+import { PUPIL } from './matte-eye.js';
 import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, OUTLINE_R_MODEL } from './surface.js';
 import { TAIL_SEGS } from '../../animals/cat/skeleton.js';
 import { TAU, clamp, mix, smoothstep, ramp, sub3, nrm3, CAM_AXES, xfAxes } from '../math.js';
 const { abs, min, max, sqrt, floor, ceil, round } = Math;
 
-export const MAX_PRIMS = 384;
+export const MAX_PRIMS = 512;
 const FLOATS_PER_PRIM = 12; // cx,cy,cz,r, xx,yy,xy,zx, zy,zz,part,clip
 const SOFTEN_R_MODEL = 1.75;
 
@@ -189,7 +191,8 @@ uniform vec3 uEarBase[2], uEarSide[2], uEarUp[2], uEarNose[2];
 uniform vec3 uPawCenter[4], uLegUp[4], uPawSide[4], uPawUp[4], uPawNose[4];
 uniform float uLegSole[4];
 uniform float uSitS;
-uniform vec4 uHamsterEyes[4]; // U and V planes for each eye
+uniform float uEyeSheen;
+uniform vec4 uPupilPlanes[4]; // U and V planes for each eye
 uniform vec4 uEyeParam1;  // lookX, lookY, open, happy
 uniform vec4 uEyeParam2;  // dizzy, mOpen, blush, eyePhase
 uniform vec4 uEyeL;       // ex0, ez0, tanX, tanZ
@@ -305,6 +308,33 @@ float ribStripes(float u, float h, float x, float count) {
 }
 
 vec3 catCoatHead(int v, float x, float y, float z) {
+  // Companion variants share the same eye planes. Keep in sync with companionCoat.
+  if (v >= 9) {
+    float a = abs(x);
+    if (v == 30 && z>1.0) {
+      float m=length(vec2((a-11.0)/10.4,(y-1.7+0.28*(a-10.0))/6.5));
+      if(m<1.0) return uCoat[1];
+      if(m<1.33 || y < -3.0) return uCoat[2];
+    }
+    if (v == 20) return uCoat[1];
+    if (v == 16 && z>4.0 && length(vec2(a-10.0,1.7*(y-8.0)))<3.1) return uCoat[5];
+    if (v>=24 && v<=26 && z>4.0 && length(vec2(a-13.6,1.72*(y+(v==24?-3.0:3.6))))<3.9) return uCoat[4];
+    if (v == 28) {
+      if (y < -5.1+0.003*a*a) return uCoat[2];
+      if (z>4.0 && length(vec2(a-18.0,1.48*(y-2.0)))<2.6) return uCoat[1];
+      if (y>9.0 && length(vec2(a-6.0,z+3.0))<3.4) return uCoat[1];
+    }
+    if (v == 29 && y < -8.0+0.007*a*a) return uCoat[2];
+    if (v == 19 && y>5.0 && length(vec2(0.82*x,z+2.0))<9.0) return uCoat[1];
+    if (v == 14 && length(vec2(x+12.0,y-5.0)) < 8.0) return uCoat[1];
+    if (z > 1.0) {
+      if ((v == 10 || v == 12 || v == 16) && a < 3.0+max(0.0,4.0-y)*0.55) return uCoat[2];
+      if (v == 11 && y < 8.0-0.05*(a-10.0)*(a-10.0)) return uCoat[2];
+      if ((v == 9 || v == 17) && length(vec2(a-9.0,1.6*(y-7.0))) < 3.3) return uCoat[2];
+      if (v <= 17 && y < -5.0+0.15*a) return uCoat[2];
+    }
+    return uCoat[0];
+  }
   vec3 cWhite = uCoat[2];
   if (v == 1) { // british
     vec3 blue = uCoat[0];
@@ -397,6 +427,11 @@ vec3 catCoatHead(int v, float x, float y, float z) {
 }
 
 vec3 catCoatBody(int v, float u, float h, float x) {
+  if (v >= 9) {
+    if (v == 12 && h > 0.0 && u < 0.85) return uCoat[1];
+    if (v == 14 && sin(16.0*u+0.22*x)*cos(0.37*h+0.22*x) > 0.57) return uCoat[1];
+    return v < 19 && (h < -9.0 || (u > 1.02 && h < 0.0)) ? uCoat[2] : uCoat[0];
+  }
   vec3 cWhite = uCoat[2];
   if (v == 1) {
     vec3 blue = uCoat[0], slate = uCoat[1];
@@ -438,6 +473,7 @@ vec3 catCoatBody(int v, float u, float h, float x) {
 }
 
 vec3 catCoatLeg(int v, float h, float sitS, int legIdx) {
+  if (v >= 9) return h < 5.0 ? uCoat[2] : uCoat[0];
   vec3 cWhite = uCoat[2];
   if (v == 1) return mix(uCoat[1], uCoat[0], smoothstep(0.0, 10.0, h));
   if (v == 2) return uCoat[0];
@@ -465,19 +501,62 @@ vec3 catCoatLeg(int v, float h, float sitS, int legIdx) {
   return mix(mix(COL_FUR, COL_AIRBRUSH, fMid * 0.85), COL_POINT, fDeep);
 }
 
-vec3 matteEye(float nu, float nv, float rNorm2, float rNorm) {
+vec3 matteEye(float nu, float nv, float rNorm2, float rNorm, float brightness) {
   float nzEye = sqrt(max(0.0, 1.0 - min(1.0, rNorm2)));
   float ndotl = clamp(-0.38 * nu + 0.52 * nv + 0.76 * nzEye, 0.0, 1.0);
   float rimDark = smoothstep(0.72, 0.98, rNorm);
   vec3 eCol = mix(COL_EYE, COL_EYE_MID, smoothstep(0.18, 0.92, ndotl) * (1.0 - rimDark * 0.7));
   float nd2 = ndotl * ndotl;
   float sheen = nd2 * nd2 * (1.0 - smoothstep(0.48, 0.95, rNorm));
-  eCol = mix(eCol, COL_EYE_MATTE, sheen * 0.86);
+  eCol = mix(eCol, COL_EYE_MATTE, sheen * 0.86 * brightness);
   return mix(eCol, COL_EYE_RIM, rimDark * 0.65);
+}
+
+vec3 projectedEye(vec3 q) {
+  if (uEyeSheen < 0.0) return COL_EYE;
+  int i = dot(q - uHeadPos, uFaceSide) >= 0.0 ? 0 : 2;
+  float u = dot(uPupilPlanes[i], vec4(q,1.0));
+  float v = dot(uPupilPlanes[i+1], vec4(q,1.0));
+  float r2 = u*u + v*v;
+  return matteEye(u,v,r2,sqrt(r2),uEyeSheen);
+}
+
+// Local-space companion markings, mirroring companionCoat.pattern.
+vec3 companionPattern(int v, vec3 d) {
+  float x=dot(d,uBodyFrameSide), y=dot(d,uBodyFrameUp), z=dot(d,uBodyFrameNose);
+  if (v==27) {
+    if (y<1.6) return uCoat[2];
+    bool seam=abs(y-14.8)<1.12 || (y<15.0 && abs(sin(4.0*atan(x,z)))*length(vec2(x,z))<4.1);
+    return seam ? mix(uCoat[1],uCoat[3],0.52) : uCoat[1];
+  }
+  if (v==28) {
+    if(z < -16.0) return cos((z+20.0)*0.53)>0.45 ? uCoat[1] : uCoat[0];
+    if(abs(x)>9.0 && (length(vec2(y-6.0,z+7.0))<2.8 || length(vec2(y-3.0,z-1.0))<2.15 ||
+        length(vec2(y+3.0,z+5.0))<1.8)) return uCoat[1];
+    return uCoat[0];
+  }
+  if (v==29) {
+    if (y < -9.0) return uCoat[2];
+    float n=(z-0.23*y+28.0)/11.0;
+    return y>3.0 && abs(n-round(n))<0.016*(y-3.0) ? uCoat[1] : uCoat[0];
+  }
+  if (v==26) return abs(y-1.0)<3.6 || abs(y+10.0)<3.4 ? uCoat[1] : uCoat[0];
+  if (v==25) {
+    float r=length(vec2(y/24.0,z/23.0));
+    float a=atan(y/24.0,z/23.0)+1.2+(r-0.82)*12.9;
+    return r<0.92 && (r<0.09 || cos(a)>0.54) ? uCoat[2] : uCoat[1];
+  }
+  float t=clamp((8.0-z)/91.0,0.0,1.0), r=10.0-8.0*t*t*t;
+  float h=(y-10.0+8.0*t*t*t)/r;
+  if(h < -0.38) return uCoat[2];
+  return cos(52.36*t)>1.3-2.0*h ? uCoat[1] : uCoat[0];
 }
 
 vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
   int v = uVariant;
+  if (id == ${PUPIL}) return projectedEye(q);
+  if (id==${PART_PATTERN}) return velvet(companionPattern(v,q-uBodyFramePos),shade,rim);
+  if (v >= 9 && id >= 60) return velvet(uCoat[clamp(id-60,0,6)], shade, rim);
   if (id == 1) { // PART_TRUNK
     vec3 r = q - uHipsPos;
     float uAlong = dot(r, uBodyFwd) * uInvSpan;
@@ -546,7 +625,7 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
       vec3 irisCol = (v == 8) ? (eyeSide > 0.0 ? uCoat[1] : uCoat[2])
         : ((v == 2) ? vec3(124.0, 184.0, 228.0) / 255.0 : vec3(188.0, 168.0, 123.0) / 255.0);
       float irisR = (v == 8) ? 1.48 : 1.36;
-      if (abs(u) < 4.6 && abs(ev) < 4.6) {
+      if ((v < 9 || (uEyeParam2.x > 0.25 && v != 24 && v != 29)) && abs(u) < 4.6 && abs(ev) < 4.6) {
         float openV = uEyeParam1.z, happyV = uEyeParam1.w, dizzyV = uEyeParam2.x;
         float rEye = 2.58, invREye = 1.0 / rEye, aaN = aa * invREye;
         if (dizzyV > 0.25) {
@@ -575,12 +654,12 @@ vec3 shadeCatPixel(int id, vec3 q, float shade, float rim, float aa) {
           if (hasIris) col = mix(col, irisCol, smoothstep(irisR + aaN, irisR - aaN, rNorm));
           if (rNorm < 1.0 + aaN * 1.3) {
             float fE = smoothstep(1.0 + aaN, 1.0 - aaN, rNorm);
-            col = mix(col, matteEye(nu, nv, rNorm2, rNorm), fE);
+            col = mix(col, matteEye(nu, nv, rNorm2, rNorm, 1.0), fE);
           }
         }
       }
       // Nose & :3 mouth
-      if (ax < uFaceGeom1.w && ty < 0.2 && ty > -8.0 && tz > 12.0) {
+      if (v < 9 && ax < uFaceGeom1.w && ty < 0.2 && ty > -8.0 && tz > 12.0) {
         float mOpen = uEyeParam2.y;
         if (mOpen > 0.12) {
           float dM = length(vec2(tx / 2.1, (ty + 4.1) / (1.8 * mOpen + 0.3)));
@@ -636,7 +715,7 @@ vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
   vec3 amberIris = vec3(236.0, 192.0, 92.0) / 255.0;
   bool naiwa = (uVariant == 1);
   bool orange = (uVariant == 2);
-  if (id == 4) return ink;
+  if (id == 4) return projectedEye(q);
   if (id == 9) return velvet(vec3(249.0,111.0,135.0)/255.0, shade, rim);
   vec3 col = uCoat[0];
   if (id == 6) col = uCoat[1];
@@ -684,14 +763,7 @@ vec3 shadeFrogPixel(int id, vec3 q, float shade, float rim) {
 
 vec3 shadeHamsterPixel(int id, vec3 q, float shade, float rim) {
   vec3 ink = vec3(28.0, 22.0, 18.0) / 255.0;
-  if (id == 5) {
-    if (uEyeParam2.z >= 0.9) return COL_EYE;
-    int i = dot(q - uHeadPos, uFaceSide) >= 0.0 ? 0 : 2;
-    float u = dot(uHamsterEyes[i], vec4(q,1.0));
-    float v = dot(uHamsterEyes[i+1], vec4(q,1.0));
-    float r2 = u*u + v*v;
-    return matteEye(u,v,r2,sqrt(r2));
-  }
+  if (id == 5) return projectedEye(q);
   bool silver = uVariant == 1;
   bool grey = uVariant == 2;
   vec3 c0 = uCoat[0], c1 = uCoat[1], c2 = uCoat[2], c3 = uCoat[3];
@@ -766,13 +838,29 @@ vec3 shadeHamsterPixel(int id, vec3 q, float shade, float rim) {
 }
 
 vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
+  if (id == 4) return projectedEye(q);
   int v = uVariant;
   vec3 col = uCoat[0];
-  if (v == 0) { // yellow duckling
+  if (v==3 || v==4) {
+    if (id==2) {
+      vec3 d=q-uHeadPos;
+      float x=abs(dot(d,uFaceSide)),y=dot(d,uFaceUp),z=dot(d,uFaceNose);
+      if (v==3) {
+        if (z>3.0 && length(vec2(x-13.0,1.6*(y+4.0)))<3.6) col=uCoat[4];
+      } else {
+        if(z>2.0 && length(vec2(1.32*(x-14.8),y+4.0))<5.3) col=uCoat[1];
+        else if(z>3.0-0.4*y) col=uCoat[2];
+      }
+    } else if (id==5 && v==4) {
+      vec3 d=q-uBodyFramePos;
+      if(dot(d,uBodyFrameUp)<-3.0 && dot(d,uBodyFrameNose)<-2.0) col=uCoat[5];
+    } else if (id==3) col=v==3?uCoat[2]:uCoat[3];
+    else if (id==6) col=uCoat[6];
+    else if (id==8) col=v==3?uCoat[1]:uCoat[2];
+  } else if (v == 0) { // yellow duckling
     if (id == 1) col = uCoat[0];
     else if (id == 2) col = uCoat[1];
     else if (id == 3) col = vec3(254.0, 145.0, 57.0) / 255.0;
-    else if (id == 4) col = vec3(43.0, 33.0, 26.0) / 255.0;
     else if (id == 5) col = uCoat[2];
     else if (id == 6) col = vec3(244.0, 139.0, 51.0) / 255.0;
     else col = vec3(121.0, 55.0, 40.0) / 255.0;
@@ -780,7 +868,6 @@ vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
     if (id == 1) col = uCoat[0];
     else if (id == 2) col = uCoat[1];
     else if (id == 3) col = vec3(255.0, 148.0, 56.0) / 255.0;
-    else if (id == 4) col = vec3(43.0, 33.0, 26.0) / 255.0;
     else if (id == 5) col = uCoat[2];
     else if (id == 6) col = vec3(244.0, 131.0, 42.0) / 255.0;
     else col = vec3(121.0, 55.0, 40.0) / 255.0;
@@ -799,8 +886,6 @@ vec3 shadeDuckPixel(int id, vec3 q, float shade, float rim) {
       col = mix(col, malWhite, smoothstep(-13.2, -15.0, hy));
     } else if (id == 3 || id == 6) {
       col = malYellow;
-    } else if (id == 4) {
-      col = vec3(43.0, 33.0, 26.0) / 255.0;
     } else if (id == 7) {
       col = vec3(121.0, 55.0, 40.0) / 255.0;
     } else if (id == 5) {
@@ -1064,14 +1149,13 @@ function createGpuContext(owner) {
     'uHipsPos', 'uBodyFwd', 'uBodyBack', 'uBodySide', 'uInvSpan',
     'uEarBase', 'uEarSide', 'uEarUp', 'uEarNose',
     'uPawCenter', 'uLegUp', 'uPawSide', 'uPawUp', 'uPawNose', 'uLegSole',
-    'uSitS', 'uHamsterEyes', 'uEyeParam1', 'uEyeParam2', 'uEyeL', 'uEyeR', 'uFaceGeom1', 'uFaceGeom2', 'uTailCols',
+    'uSitS', 'uPupilPlanes', 'uEyeSheen', 'uEyeParam1', 'uEyeParam2', 'uEyeL', 'uEyeR', 'uFaceGeom1', 'uFaceGeom2', 'uTailCols',
     'uBodyFramePos', 'uBodyFrameSide', 'uBodyFrameUp', 'uBodyFrameNose'
   ];
   const uShade = {};
   for (const name of uNames) uShade[name] = gl.getUniformLocation(pShade, name);
 
   // Scratch arrays to avoid GC churn per frame
-  const eyePlanes = new Float32Array(16);
   const paletteBuffer = new Float32Array((TAIL_SEGS + 1) * 3);
   function uploadPalette(location, palette) {
     const count = palette.length;
@@ -1219,6 +1303,8 @@ function createGpuContext(owner) {
       gl.uniform1i(uShade.uKind, gpuSpec.kind === 'hamster' ? 3 : gpuSpec.kind === 'frog' ? 2 : gpuSpec.kind === 'duck' ? 1 : 0);
       gl.uniform1i(uShade.uVariant, gpuSpec.variant || 0);
 
+      gl.uniform1f(uShade.uEyeSheen, rig.pupilPlanes ? rig.eyeSheen : -1);
+      if (rig.pupilPlanes) gl.uniform4fv(uShade.uPupilPlanes, rig.pupilPlanes);
       uploadPalette(uShade.uCoat, gpuSpec.palette);
       if (accPalette?.length) uploadPalette(uShade.uAccPal, accPalette);
 
@@ -1229,7 +1315,6 @@ function createGpuContext(owner) {
         } else if (gpuSpec.kind === 'hamster') {
           const {open, blush, blink} = rig.pose.face;
           gl.uniform4f(uShade.uEyeParam2, open || 0, blush ?? 0.45, blink, 0);
-          if (blink < 0.9) gl.uniform4fv(uShade.uHamsterEyes, gpuSpec.eyePlanes(rig, eyePlanes));
         }
         const h0 = rig.joints.head, ha = rig.axes.head;
         const b0 = rig.joints.body, ba = rig.axes.body;
@@ -1242,6 +1327,12 @@ function createGpuContext(owner) {
         gl.uniform3f(uShade.uBodyFrameUp, ba.up.x, ba.up.y, ba.up.z);
         gl.uniform3f(uShade.uBodyFrameNose, ba.nose.x, ba.nose.y, ba.nose.z);
       } else {
+        if (rig.patternFrame) {
+          const {origin,axes}=rig.patternFrame;
+          for (const [name,a] of [['Pos',origin],['Side',axes.side],['Up',axes.up],['Nose',axes.nose]]) {
+            gl.uniform3f(uShade['uBodyFrame'+name],a.x,a.y,a.z);
+          }
+        }
         // Cat uniforms
         const p = rig.pose;
         const face = rig.faceAxes;
@@ -1292,7 +1383,7 @@ function createGpuContext(owner) {
         gl.uniform1f(uShade.uSitS, sitS);
 
         const lookX = clamp(p.eyes.lookX || 0, -1, 1) * 1.1;
-        const lookY = clamp(p.eyes.lookY || 0, -1, 1) * 0.9;
+        const lookY = clamp(p.eyes.lookY || 0, -1, 1) * 0.9 + (gpuSpec.variant === 18 ? 5.6 : 0);
         const open = clamp(p.eyes.open == null ? 1 : p.eyes.open, 0, 1.15);
         const happy = clamp(p.eyes.happy || 0, 0, 1);
         const dizzy = clamp(p.eyes.dizzy || 0, 0, 1);

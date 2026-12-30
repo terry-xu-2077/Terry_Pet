@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod media;
+mod screen_capture;
 mod screen_circle;
+mod screen_density;
 mod typing;
 
 use serde::{Deserialize, Serialize};
@@ -52,7 +54,39 @@ struct EventBall {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+struct RoutePoint {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Ride {
+    kind: String,
+    path: Vec<RoutePoint>,
+    laps: u32,
+    seconds: f64,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VisitStation {
+    id: String,
+    x: f64,
+    y: f64,
+    scale: f64,
+    arrive: f64,
+    side: f64,
+    target_x: f64,
+    target_y: f64,
+    approach: Option<Vec<RoutePoint>>,
+    exit: Option<RoutePoint>,
+    ride: Option<Ride>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 struct PetEvent {
+    station: Option<VisitStation>,
+    spit_at: Option<f64>,
     id: String,
     t: f64,
     cast: Vec<EventRole>,
@@ -68,6 +102,7 @@ struct PawContact {
 
 #[derive(Clone, Deserialize, Serialize)]
 struct PetPoint {
+    request_spit: Option<bool>,
     hidden: Option<bool>,
     rolling: Option<bool>,
     fleeing_from: Option<String>,
@@ -298,6 +333,36 @@ struct CircleRequest {
     max_radius: f64,
     preferred: bool,
     ignored: Option<(f64, f64, f64)>,
+}
+
+#[tauri::command]
+async fn desktop_density(
+    window: WebviewWindow,
+    chameleons: Option<Vec<[f64; 3]>>,
+) -> Result<Vec<screen_density::Density>, String> {
+    let state = window.state::<DesktopState>();
+    if !state.single_webview
+        || window.label() != "pet"
+        || state.paused.load(Ordering::Relaxed)
+        || !window.is_visible().unwrap_or(false)
+        || window
+            .app_handle()
+            .get_webview_window("settings")
+            .is_some_and(|w| w.is_visible().unwrap_or(false))
+    {
+        return Ok(Vec::new());
+    }
+    let displays = desktop_displays(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        displays
+            .into_iter()
+            .filter_map(|display| {
+                screen_density::scan(display, chameleons.as_deref().unwrap_or_default())
+            })
+            .collect()
+    })
+    .await
+    .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -934,13 +999,11 @@ fn overlay_frame(
     {
         let mut known = state.peers.lock().map_err(|err| err.to_string())?;
         known.clear();
-        known.extend(
-            pets.iter().filter_map(|pet| {
-                pet.point
-                    .clone()
-                    .map(|point| (format!("slot-{}", pet.slot), point))
-            }),
-        );
+        known.extend(pets.iter().filter_map(|pet| {
+            pet.point
+                .clone()
+                .map(|point| (format!("slot-{}", pet.slot), point))
+        }));
     }
     if let Some(yarn) = yarn {
         *state.yarn_motion.lock().map_err(|err| err.to_string())? = Some(yarn);
@@ -1092,11 +1155,10 @@ async fn sync_pets(window: WebviewWindow, count: usize) -> Result<(), String> {
     }
     let app = window.app_handle();
     let sync = || -> tauri::Result<()> {
-        const MAX_PETS: usize = 10;
-        for i in 1..MAX_PETS {
+        let windows = app.webview_windows();
+        for i in 1..count {
             let label = format!("pet-slot-{i}");
-            let current = app.get_webview_window(&label);
-            if i < count && current.is_none() {
+            if !windows.contains_key(&label) {
                 WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
                     .title("TerryPet 桌面伙伴")
                     .inner_size(360.0, 300.0)
@@ -1111,18 +1173,20 @@ async fn sync_pets(window: WebviewWindow, count: usize) -> Result<(), String> {
                     .shadow(false)
                     .build()?
                     .set_ignore_cursor_events(true)?;
-            } else if i >= count {
-                if let Some(current) = current {
-                    let _ = paint_screen_prop(current.clone(), None);
-                    current.destroy()?;
-                    let state = app.state::<DesktopState>();
-                    if let Ok(mut peers) = state.peers.lock() {
-                        peers.remove(&label);
-                    }
-                    if let Ok(mut mouse) = state.mouse_windows.lock() {
-                        mouse.remove(&label);
-                    }
-                }
+            }
+        }
+        for (label, current) in windows {
+            if !label.starts_with("pet-slot-") || slot(&label) < count {
+                continue;
+            }
+            let _ = paint_screen_prop(current.clone(), None);
+            current.destroy()?;
+            let state = app.state::<DesktopState>();
+            if let Ok(mut peers) = state.peers.lock() {
+                peers.remove(&label);
+            }
+            if let Ok(mut mouse) = state.mouse_windows.lock() {
+                mouse.remove(&label);
             }
         }
         Ok(())
@@ -1312,6 +1376,7 @@ fn main() {
             desktop_frame,
             overlay_frame,
             render_mode,
+            desktop_density,
             find_screen_circle,
             paint_screen_prop,
             yarn_pointer,

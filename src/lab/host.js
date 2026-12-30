@@ -211,6 +211,21 @@ async function invoke(command,args) {
       // srcdoc file URLs do not consistently dispatch storage events in all browsers.
       window.dispatchEvent(new StorageEvent('storage',{key:rosterKey}));
       return;
+    case 'desktop_density': {
+      // The browser lab only knows its own controls. Never ask for a screen stream.
+      if (demo || dialog.open) return [];
+      const {right:width,bottom:height,scale}=display();
+      const cols=Math.ceil(innerWidth/32),rows=Math.ceil(innerHeight/32);
+      const controls=[...document.querySelectorAll('#toolbar strong,#toolbar nav,#inspector,#showLab')]
+        .map(node=>node.getBoundingClientRect()).filter(r=>r.width && r.height);
+      const cells=Array.from({length:rows*cols},(_,i)=>{
+        const x=(i%cols)*width/cols/scale,y=Math.floor(i/cols)*height/rows/scale;
+        return controls.some(r=>x<r.right && x+32>r.left && y<r.bottom && y+32>r.top)?100:0;
+      });
+      const rgb=getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).map(Number);
+      const tones=(args?.chameleons??[]).map(([x,y])=>[x,y,rgb]);
+      return [{left:0,top:0,width,height,cols,rows,cells,tones}];
+    }
     case 'find_screen_circle': {
       const r = args.request;
       return {x:r.x + (r.x > innerWidth*devicePixelRatio/2 ? -85 : 85)*r.scale, y:r.y,

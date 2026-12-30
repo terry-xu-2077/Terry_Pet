@@ -4,7 +4,7 @@ import {animals} from '../animals/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {DEG} from '../engine/math.js';
 import {desktopTraits} from './traits.js';
-import {maxDesktopPets, profileKey, readDesktopProfile, readRoster, writeRoster} from './profile.js';
+import {profileKey, readDesktopProfile, readRoster, writeRoster} from './profile.js';
 
 const {invoke} = window.__TAURI__.core;
 const {listen} = window.__TAURI__.event;
@@ -121,11 +121,25 @@ function updatePortraitName({name, button, enabled}, label) {
   enabled.setAttribute('aria-label', '启用' + label);
 }
 
+const scroll = document.getElementById('desktopPetScroll');
+function syncScroll() {
+  const end = Math.max(0, shelf.scrollWidth - shelf.clientWidth);
+  scroll.hidden = !end;
+  scroll.max = end;
+  scroll.value = shelf.scrollLeft;
+}
+scroll.oninput = () => { shelf.scrollLeft = Number(scroll.value); };
+shelf.onscroll = () => { scroll.value = shelf.scrollLeft; };
+shelf.addEventListener('wheel', event => {
+  if (scroll.hidden || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+  event.preventDefault();
+  shelf.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+}, {passive:false});
+new ResizeObserver(syncScroll).observe(shelf);
+
 function renderShelf() {
-  for (const portrait of portraits.values()) portrait.item.remove();
-  portraits.clear();
-  for (const vacancy of shelf.querySelectorAll('.desktop-pet-empty')) vacancy.remove();
   for (const {id} of roster.pets) {
+    if (portraits.has(id)) continue;
     const item = document.createElement('div');
     item.className = 'desktop-pet-tile';
     const ring = document.createElement('div');
@@ -161,23 +175,18 @@ function renderShelf() {
     const animal = animalFor(profile);
     updatePortraitName(portrait, profile.petName || animal.label);
     drawPortrait(portrait, animal, createDecoration(animal, profile.outfit));
-    shelf.insertBefore(item, add);
+    shelf.append(item);
   }
-  add.hidden = roster.pets.length >= maxDesktopPets;
-  for (let slot = roster.pets.length + 1; slot < maxDesktopPets; slot++) {
-    const vacancy = document.createElement('span');
-    vacancy.className = 'desktop-pet-empty';
-    vacancy.setAttribute('aria-hidden', 'true');
-    shelf.append(vacancy);
-  }
+  syncScroll();
   remove.disabled = roster.pets.length <= 1;
   remove.title = remove.disabled ? '至少保留一只宠物' : '移除当前宠物';
 }
 
 function syncShelf() {
+  const activeIds = new Set(roster.enabled);
   for (const [id, {button, enabled}] of portraits) {
     button.setAttribute('aria-pressed', String(id === selected));
-    enabled.checked = roster.enabled.includes(id);
+    enabled.checked = activeIds.has(id);
     enabled.disabled = enabled.checked && roster.enabled.length === 1;
     enabled.title = enabled.disabled ? '至少保留一只启用的桌宠' : '启用桌宠';
   }
@@ -187,6 +196,8 @@ function showSelection(id) {
   selected = id;
   syncShelf();
   studio.open(profileFor(id), {saveTo: profileKey(id)});
+  portraits.get(id).item.scrollIntoView({block:'nearest',inline:'nearest'});
+  syncScroll();
 }
 
 async function open() {
@@ -200,6 +211,8 @@ async function open() {
     return;
   }
   roster = readRoster();
+  shelf.replaceChildren();
+  portraits.clear();
   for (const {key, input, output} of globalSliders) {
     input.value = roster[key];
     output.value = roster[key] + '%';
@@ -213,17 +226,19 @@ petName.addEventListener('input', () => {
   updatePortraitName(portrait, studio.currentProfile().petName);
 });
 add.onclick = () => {
-  if (roster.pets.length >= maxDesktopPets) return;
   if (!breedGrid.childElementCount) buildBreedButtons(breedGrid, createDesktopPet);
   createDialog.showModal();
 };
 
 function createDesktopPet(animal) {
-  if (!createDialog.open || roster.pets.length >= maxDesktopPets) return;
+  if (!createDialog.open) return;
   createDialog.close();
   drafts.set(selected, studio.currentProfile());
   const id = createUuid();
-  drafts.set(id, {...randomPet(desktopTraits, desktopTraits.budget, animal), username: '铲屎官', petName: ''});
+  const profile=randomPet(desktopTraits,desktopTraits.budget,animal);
+  // Start a chosen breed in its recognizable colours. The roll is still recoverable.
+  delete profile.outfit.coat;
+  drafts.set(id, {...profile, username: '铲屎官', petName: ''});
   roster.pets.push({id});
   roster.enabled.push(id);
   renderShelf();
@@ -264,6 +279,8 @@ removeDialog.addEventListener('close', () => {
   const index = roster.pets.findIndex(pet => pet.id === selected);
   roster.pets.splice(index, 1);
   roster.enabled = roster.enabled.filter(id => id !== selected);
+  portraits.get(selected).item.remove();
+  portraits.delete(selected);
   removed.add(selected);
   drafts.delete(selected);
   const next = roster.pets[Math.min(index, roster.pets.length - 1)].id;

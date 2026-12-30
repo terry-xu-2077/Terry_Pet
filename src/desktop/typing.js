@@ -17,6 +17,27 @@ export const typingTailSide = yaw => Math.sin(2 * yaw) > 0.12 ? 1 : -1;
 
 export function desktopTypingPose(animal, yaw, beat, time = 0, tailSide = typingTailSide(yaw)) {
   const phase = beat % 1;
+  if (animal.id==='dino') {
+    const pose=animal.sample('sit',(time%3.8)/3.8,yaw);
+    const left=Math.floor(beat)%2===0;
+    const press=smoothstep(0.1,0.4,phase)*(1-smoothstep(0.52,0.88,phase));
+    pose.fx.lap=1;
+    pose.legFL.x=keyX(leftKey);
+    pose.legFR.x=keyX(rightKey);
+    pose.legFL.z=pose.legFR.z=keyboardDepth;
+    pose.legFL.y=left?press:0;
+    pose.legFR.y=left?0:press;
+    pose.head.pitch=0.21+0.045*press;
+    pose.eyes.lookY=-0.65;
+    return pose;
+  }
+  if (animal.gaitPose) {
+    const left=Math.floor(beat)%2===0;
+    const pose=animal.sample(left?'pawLeft':'pawRight',phase,yaw);
+    pose.head.pitch+=0.18;
+    pose.eyes.lookY=-0.55;
+    return pose;
+  }
   if (animal.species === '青蛙') {
     const pose = animal.sample('idle', (time % 3.1) / 3.1, yaw);
     const press = smoothstep(0.12, 0.42, phase) * (1 - smoothstep(0.52, 0.85, phase));
@@ -92,6 +113,7 @@ export function wagDesktopTail(animal, pose, time, amount, rate, side = typingTa
     pose.tail.yaw = mix(pose.tail.yaw, 0.43 * Math.sin(phase), amount);
     return;
   }
+  if(animal.gaitPose) return;
   const tail = pose.tail;
   const chain = tailChain(animal, time, side * 24 * DEG * Math.sin(phase), -side * 24 * DEG * Math.sin(phase) * (TAU * rate) ** 2);
   const shape = {
@@ -147,7 +169,7 @@ export function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species, opacit
   ctx.globalAlpha *= opacity;
   ctx.translate(x, y);
   ctx.scale(scale, scale);
-  const cat = species === '猫';
+  const cat = !['青蛙','鸭','仓鼠'].includes(species);
   const depth = (cat ? keyboardDepth : 34) + slide;
   const {side, nose, up} = turnAxes(CAM_AXES, yaw, 0, 0);
   const screen = (u, v, height) => [side.x * u + nose.x * (v + depth) + up.x * height,

@@ -178,6 +178,7 @@ header:has(#petSwitch[aria-expanded=true]){z-index:6}
 .swatches input::-webkit-color-swatch{border:0;border-radius:50%}
 .swatches input::-moz-color-swatch{border:0;border-radius:50%}
 .swatches button{margin-left:auto}
+.coat-controls select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:4px 6px;background:var(--paper)}
 .coat-controls .swatches button+button{margin-left:0}
 .fit-tuner{margin-top:10px;border:1px solid var(--mist);border-radius:12px;background:var(--tint);padding:8px 10px}
 .fit-tuner summary{cursor:pointer;font-size:13px;font-weight:700;color:#4a3d34;list-style:none;display:flex;align-items:center;justify-content:space-between}

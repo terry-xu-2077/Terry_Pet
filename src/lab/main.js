@@ -1,4 +1,5 @@
 import '../desktop/overlay.js';
+import {installSurprises} from './surprises.js';
 import {el} from '../app/dom.js';
 import {createPicker} from '../app/picker.js';
 import {createStudio, DIRS} from '../app/studio.js';
@@ -8,6 +9,7 @@ import {animals} from '../animals/catalog.js';
 const siamese = animals.find(pet => pet.id === 'siamese');
 
 const lab = window.terryLab;
+installSurprises(lab);
 const dialog = el('debugger');
 let session, wasPaused;
 

@@ -1,3 +1,6 @@
+import {socketEye} from '../reptile-eye.js';
+import {frame} from '../../accessories/geometry.js';
+import {projectedEye} from '../../engine/render/matte-eye.js';
 import {addOval, addBall} from '../../engine/render/surface.js';
 import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
@@ -15,13 +18,6 @@ const amberIris = packRGBA(236, 192, 92);
 const TONGUE = 9, PAW = 10, rose = packRGBA(249, 111, 135);
 const at = (origin, axes, x, y, z) => add3(origin, xfAxesXYZ(axes, x, y, z));
 const browX = 13, browY = 13.2;
-// All three frog types share one eye proportion (compact sclera with a clear outer ring).
-// Orange frog uses a horizontal slit pupil inside the same eye socket.
-const PUPIL_STYLES = [
-  {rx: 3.30, ry: 3.45, rz: 2.05, tilt: 0},
-  {rx: 3.30, ry: 3.45, rz: 2.05, tilt: 0},
-  {rx: 3.55, ry: 1.40, rz: 2.00, tilt: 0.14}
-];
 export const skeleton = {
   bones: [
     {id:'body', parent:'root', channel:'body'},
@@ -52,14 +48,17 @@ function limb(surface, start, end, r1, r2, part, tipPart = part) {
   }
 }
 
-function buildFor(variant) {
-  const pupil = PUPIL_STYLES[variant] ?? PUPIL_STYLES[0];
+function buildFor(id) {
   return function build(surface, rig) {
   const {pose:p, joints:j, axes:a} = rig;
   const {extend} = p.legs;
   const flat = smoothstep(17, 12, p.body.y);
   const puff = p.face.puff;
   const solids = [];
+  if (p.fx.cheeks) for (const d of [-1,1]) {
+    const k = p.fx.cheeks;
+    torso(HEAD, at(j.head,a.head,d*19,-4,8), a.head, 17*k, 14*k, 13*k);
+  }
   function torso(part, c, axes, rx, ry, rz) {
     addOval(surface, c, axes, rx, ry, rz, part);
     solids.push({c, axes, rx, ry, rz});
@@ -91,10 +90,7 @@ function buildFor(variant) {
     const gaze = turnAxes(a.head, d * 0.44, 0.02, 0);
     const blink = p.face.blink;
     if (blink < 0.9) {
-      addOval(surface, at(eye, gaze, d * 0.10, 0.20, 0.3), gaze, 4.45, 4.60 - 4.25 * blink, 1.75, RIM);
-      const pupilAxes = pupil.tilt ? turnAxes(gaze, 0, 0, d * pupil.tilt) : gaze;
-      addOval(surface, at(eye, gaze, 0, 0, 1.30), pupilAxes, pupil.rx,
-        pupil.ry * (1 - 0.9 * blink), pupil.rz - 0.9 * blink, EYE);
+      socketEye(surface,rig,id,d,frame(eye,gaze),1-blink,RIM,EYE);
     } else {
       for (let i = -3; i <= 3; i++) {
         addBall(surface, at(eye, gaze, i, i * i * 0.105 - 0.4, 1.5 - i*i*0.055), 0.93, EYE);
@@ -143,7 +139,7 @@ function material([green, cream, blush, stripe], variant = 0) {
       const {lip, smile, curve} = mouth(rig);
       const b = rig.joints.body, axis = rig.axes.body;
       return (id, x, y, z, light, rim) => {
-        if (id === EYE) return dark;
+        if (id === EYE) return projectedEye(rig,x,y,z);
         if (id === TONGUE) return velvet32(rose, light, rim);
         let color = id === BELLY ? cream : id === RIM ? rimColor : id === PAW ? (naiwa ? blush : green) : green;
         if (id === HEAD || id === BODY) {
@@ -324,7 +320,7 @@ function shadow(ctx, rig, p) {
 export function createSkin(colors, id = 'frog') {
   const palette = coatPalette(id, colors);
   const variant = FROG_COAT_IDS[id] ?? 0;
-  return {build:buildFor(variant), material:material(palette, variant), shadow, gpuSpec:{kind:'frog', variant, palette, mouth},
+  return {build:buildFor(id), material:material(palette, variant), shadow, gpuSpec:{kind:'frog', variant, palette, mouth},
     effects(ctx, rig, p) {
       drawSleepEffect(ctx, rig.joints.head, p.fx.zzz, p.fx.phase, '#64504c');
       drawPetCall(ctx, rig.joints.head, p.fx.croak, '呱～');

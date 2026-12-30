@@ -1,3 +1,4 @@
+import {companions} from './companions/index.js';
 import {frogs} from './frog/index.js';
 import {hamsters} from './hamster/index.js';
 import {cats} from './cat/index.js';
@@ -41,5 +42,6 @@ export const animals = [
   ...cats.map(cat => ({...cat, ...feline})),
   ...ducks.map(entry => ({...entry, ...duck})),
   ...frogs.map(entry => ({...entry, slots:duck.slots})),
-  ...hamsters.map(entry => ({...entry, slots:duck.slots}))
+  ...hamsters.map(entry => ({...entry, slots:duck.slots})),
+  ...companions.map(entry => ({...entry, slots:duck.slots}))
 ];

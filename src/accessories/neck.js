@@ -1,3 +1,5 @@
+import {pendants} from './collection.js';
+import {pendant} from './novelty.js';
 import {frame, applyFit, oval, ball} from './geometry.js';
 import {addBall} from '../engine/render/surface.js';
 import {TAU, V3, dot3, add3, sub3, mul3, nrm3, lerp3, cross3, invAxes} from '../engine/math.js';
@@ -191,6 +193,7 @@ export function buildNeck(s, rig, choice, colors, _pet, fit) {
   }
   const front = seam[0];
   const charm = head.offset(front.x, front.y - 0.5, front.z + 1.8, 0, -0.22);
+  if (Object.hasOwn(pendants,choice)) return pendant(s,rig,charm,choice,colors,_pet,fit);
   if (choice === 'bow') bow(s, charm, colors);
   if (choice === 'bell') bell(s, charm, colors);
   if (choice === 'clover') clover(s, charm, colors);

@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {animals} from '../src/animals/catalog.js';
+import {fireExposure,swallowAt,sceneDuration} from '../src/behavior/antics/surprises.js';
+import {roleMotion,rolePose} from '../src/behavior/antics/choreography.js';
 import {createEnsemble} from '../src/behavior/antics/ensemble.js';
 import {createTypingLoad} from '../src/behavior/antics/overload.js';
 import {createPreview} from '../src/app/antics-preview.js';
@@ -207,11 +210,85 @@ test('Ball events require the same ball and striker, a real reversal or actual y
   assert.deepEqual(j.snapshot().recent,[]);
 });
 
+test('Canines match the feline roster and every new pet has working actions', () => {
+  const count = species => animals.filter(a=>a.species===species).length;
+  assert.equal(count('犬'),count('猫'));
+  for (const id of ['shiba','corgi','dino','cornSnake','rabbit','lamb','cockatiel']) {
+    const pet=animals.find(a=>a.id===id);
+    assert.ok(pet.clips[pet.call] && pet.clips[pet.tap]);
+  }
+});
+
+const participant = (species,x,y=0) => ({species,pet_id:species,x,y,yaw:Math.PI/2,
+  scale:1,clip:'idle',speed:0,available:true});
+
+test('All eight pouch pairs hide and release at both timer boundaries or immediately on request', () => {
+  for (const host of ['猫','青蛙']) for (const guest of ['仓鼠','兔子','小羊','玄凤鹦鹉']) {
+    for (const delay of [0,1,'click']) {
+      const pets=[participant(host,0),participant(guest,96)];
+      const journal=createJournal({random:()=>0});
+      const director=createEnsemble(journal,()=>delay==='click'?0.5:delay);
+      const scene=director.advance(0,{pets});
+      assert.equal(scene.id,'cheekPouch');
+      director.advance(swallowAt+0.2,{pets});
+      assert.ok(roleMotion(scene,0).holding && roleMotion(scene,1).hidden);
+      const pet=animals.find(a=>a.species===host);
+      const puff=rolePose(pet,roleMotion(scene,0),scene.t);
+      assert.ok(puff.fx.cheeks>0.8);
+      if (delay==='click') {
+        pets[0].request_spit=true;
+        director.advance(0.05,{pets});
+        assert.ok(scene.spit_at<1);
+      } else {
+        assert.equal(scene.spit_at,swallowAt+5+delay*5);
+        director.advance(scene.spit_at-scene.t+0.05,{pets});
+      }
+      assert.ok(!roleMotion(scene,1).hidden && !roleMotion(scene,0).holding);
+      director.advance(0.81,{pets});
+      if (guest==='仓鼠') {
+        assert.ok(roleMotion(scene,1).turns>1);
+        director.advance(1,{pets});
+        assert.equal(roleMotion(scene,1).clip,'run');
+      }
+      assert.equal(director.advance(sceneDuration(scene)-scene.t+0.01,{pets}),null);
+      assert.equal(journal.snapshot().events.cheekPouch.count,1);
+    }
+  }
+});
+
+test('Fire fans out in front, hits multiple pets and fades from 2 to 5 seconds after each impact', () => {
+  const pets=[participant('小恐龙',0),participant('犬',84),participant('兔子',161,23),
+    participant('青蛙',-80),participant('猫',110,95)];
+  const director=createEnsemble(createJournal({random:()=>0}));
+  const scene=director.advance(0,{pets});
+  assert.equal(scene.id,'fireYawn');
+  assert.equal(scene.cast.length,3);
+  const near=fireExposure(pets[0],pets[1]), far=fireExposure(pets[0],pets[2]);
+  assert.ok(near.heat>far.heat && near.hit<far.hit);
+  const soot = age => roleMotion({...scene,t:near.hit+age},1).soot;
+  assert.equal(soot(-0.01),0);
+  assert.equal(soot(2),1);
+  assert.ok(Math.abs(soot(3.5)-0.5)<1e-6);
+  assert.equal(soot(5),0);
+});
+
+test('A long pouch reservation excludes other windows until it is settled', () => {
+  let now=0;
+  const storage=new Map();
+  const shared={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+  const open=()=>createJournal({storage:shared,random:()=>0,now:()=>now});
+  const ticket=open().begin('cheekPouch',[cat,participant('仓鼠',96)]);
+  now=12200;
+  assert.equal(open().begin('skid',[frog]),null);
+  ticket.cancel();
+  assert.ok(open().begin('skid',[frog]));
+});
+
 for (const id of Object.keys(antics)) {
   test('Preview plays through ' + id + ' once with finite motion and an isolated journal', () => {
     const preview = createPreview(id);
     let touches = 0, mounts = 0;
-    for (let i=0;i<240;i++) {
+    for (let i=0;i<Math.max(240,60*(antics[id].duration+1));i++) {
       const {actor,pose,world,play,animal,actors} = preview.advance(1/60);
       if (actors && i%6 === 0) for (const member of actors) {
         assert.ok(Number.isFinite(member.actor.x + member.actor.y));

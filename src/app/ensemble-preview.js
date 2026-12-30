@@ -1,7 +1,10 @@
+import {furniture} from '../behavior/antics/furniture.js';
+import {drawFurniture} from '../desktop/furniture-draw.js';
 import {animals} from '../animals/catalog.js';
 import {createEnsemble} from '../behavior/antics/ensemble.js';
 import {roleMotion, rolePose, propPosition, drawEventFx} from '../behavior/antics/choreography.js';
 import {createTypingLoad,tiredTyping} from '../behavior/antics/overload.js';
+import {stationTime} from '../behavior/antics/bicycle.js';
 import {desktopTypingPose,drawDesktopKeyboard} from '../desktop/typing.js';
 import {createBall,updateBall} from '../toys/ball.js';
 import {drawTennisBall} from '../toys/tennis-draw.js';
@@ -12,6 +15,9 @@ const running = {speed:135,clip:'run',running:true};
 const goal = {goal_ball:'primary',want_yarn:true};
 const spring = {...goal,windup:'pounce'};
 const fixtures = {
+  ...Object.fromEntries(Object.keys(furniture).map(id=>[id,[[id==='bubbleTub'?'小鸡':id==='bicycle'?'浣熊':'猫',113,146]]])),
+  cheekPouch:[['猫',108,136],['仓鼠',217,136]],
+  fireYawn:[['小恐龙',135,133],['犬',234,135],['兔子',304,150]],
   rebound:[['猫',261,132]],
   yarnSnag:[['猫',204,132]],
   airBump:[['猫',111,134,spring],['鸭',349,134,{...goal,...running,yaw:-facing}]],
@@ -25,13 +31,18 @@ const fixtures = {
   typingOverload:[['猫',224,132,{yaw:0.91}]]
 };
 
-export function ensemblePreview(id,world,journal) {
+export function ensemblePreview(id,world,journal,pair) {
   if (!Object.hasOwn(fixtures,id)) return null;
   const cast = fixtures[id].map(([species,x,y,extra],i) => ({
-    pet_id:String(i),species,x,y,scale:1,yaw:facing,clip:'idle',speed:0,available:true,...extra
+    pet_id:String(i),species:id==='cheekPouch' && pair ? pair[i] : species,x,y,scale:1,yaw:facing,clip:'idle',speed:0,available:true,...extra
   }));
   const entries = cast.map(p => animals.find(animal => animal.species === p.species));
-  const director = createEnsemble(journal);
+  const furnishings=Object.hasOwn(furniture,id)?[{id,x:250,y:id==='bounceMat'?166:id==='bicycle'?123:143,scale:1}]:[];
+  if(id==='bicycle' && world.rideArea) {
+    Object.assign(cast[0],{x:45,y:131,scale:.62});
+    Object.assign(furnishings[0],{x:82,y:123,scale:.62});
+  }
+  const director = createEnsemble(journal,() => 0);
   const load = createTypingLoad(journal);
   const typing = id === 'typingOverload';
   if (typing) load.advance(4.45,true,7,0,cast[0]);
@@ -51,7 +62,7 @@ export function ensemblePreview(id,world,journal) {
     }
     if (hasBall) updateBall(toy,world,dt);
     if (!finished && !typing && (t>0.26 || id === 'duckDomino')) {
-      const next = director.advance(dt,{pets:cast,balls:hasBall ? [toy] : []});
+      const next = director.advance(dt,{pets:cast,furnishings,rideArea:world.rideArea,balls:hasBall ? [toy] : []});
       if (scene && !next) {
         finished = true;
         cast.forEach((p,i) => {
@@ -77,21 +88,35 @@ export function ensemblePreview(id,world,journal) {
       else pose = animal.sample(actor.clip,t*2%1,actor.yaw);
       return {actor,pose,animal};
     });
-    return {...actors[0],world,actors,scene,beat,typing,hasBall};
+    return {...actors[0],world,actors,scene,beat,typing,hasBall,furnishings};
   }
-  return {advance,journal};
+  return {advance,journal,spit() { if (scene?.id === 'cheekPouch' && scene.t >= 0.6) cast[0].request_spit = true; }};
 }
 
-export function drawEnsemble(ctx,{actors,scene,world,hasBall,typing,beat}) {
+export function drawEnsemble(ctx,{actors,scene,world,hasBall,typing,beat,furnishings=[]}) {
   const {toy} = world;
   if (hasBall) {
     if (toy.ballType === 'yarn') drawYarnBall(ctx,toy.x,toy.y,0.77,toy.spin,false);
     else drawTennisBall(ctx,toy.x,toy.y,0.77,toy.spin);
   }
+  const props=front=>furnishings.forEach(f=>drawFurniture(ctx,f.id,f.x,f.y,f.scale,scene?.t-scene?.station?.arrive,front,stationTime(scene?.station)));
+  if(scene?.station?.ride && world.rideArea) {
+    ctx.save();
+    ctx.strokeStyle='#43857b99';
+    ctx.lineWidth=1.6;
+    ctx.setLineDash([4,4]);
+    ctx.beginPath();
+    for(const p of scene.station.ride.path) ctx.lineTo(p.x,p.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+  props(false);
   const z = p => p.actor.y+(p.actor.depth ?? 0)*120;
   for (const {animal,pose,actor} of [...actors].sort((a,b) => z(a)-z(b))) {
+    if (actor.hidden) continue;
     if (typing) drawDesktopKeyboard(ctx,actor.x,actor.y,actor.yaw,1,beat,animal.species,1,pose.fx.keyboardSlide);
-    animal.draw(ctx,actor.x,actor.y,1,pose);
-    if (scene) drawEventFx(ctx,scene,actor,actor.x,actor.y,1);
+    animal.draw(ctx,actor.x,actor.y,actor.scale??1,pose);
+    if (scene) drawEventFx(ctx,scene,actor,actor.x,actor.y,actor.scale??1);
   }
+  props(true);
 }

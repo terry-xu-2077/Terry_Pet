@@ -41,7 +41,7 @@ export function tiredTyping(animal, pose, t) {
   const slump = smoothstep(0.60,0.96,t) * (1-smoothstep(1.77,2.41,t));
   const pant = Math.sin(t*12);
   const stress = smoothstep(0,0.17,t) * (1-smoothstep(1.7,2.3,t));
-  const cat = animal.species === '猫';
+  const cat = Boolean(pose.eyes);
   const frog = animal.species === '青蛙';
   const duck = animal.species === '鸭';
   const rest = animal.sample(cat ? 'sit' : 'idle',t/3,pose.root.yaw);
@@ -57,7 +57,7 @@ export function tiredTyping(animal, pose, t) {
   const torso = pose.chest ?? pose.body;
   torso.y -= (cat ? 18 : frog ? 5 : 9)*slump;
   torso.z += 6*slump;
-  torso.pitch += 0.25*slump;
+  if ('pitch' in torso) torso.pitch += 0.25*slump;
   if (cat) {
     pose.eyes.open *= 1 - slump;
     pose.earL.pitch -= slump*0.45;

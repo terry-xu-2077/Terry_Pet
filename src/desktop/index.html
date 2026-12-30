@@ -8,6 +8,7 @@
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     .overlay #pet { position: absolute; inset: 0; z-index: 0; }
+    .overlay .desktop-sprites { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
     .overlay .desktop-sprite { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
     .overlay .desktop-sprite[hidden] { display: none; }
     .overlay #petMenu, .overlay #boxMenu, .overlay #petStatus { z-index: 10; }
@@ -15,7 +16,7 @@
     .lasso-canvas.drawing { cursor: crosshair; }
     .lasso-canvas[hidden], .zone-bar[hidden] { display: none; }
     .zone-bar { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 11;
-      display: flex; align-items: center; gap: 6px; padding: 7px 10px;
+      display: flex; align-items: center; justify-content:center; flex-wrap:wrap; width:max-content; max-width:calc(100vw - 48px); gap: 6px; padding: 7px 10px;
       border: 1px solid #e6d8c8; border-radius: 14px; background: #fffaf3f5; color: #372822;
       box-shadow: 0 5px 18px #3f271c38; font: 13px 'Microsoft YaHei UI', sans-serif; }
     .zone-bar-hint { padding: 0 6px; color: #755b4e; white-space: nowrap; }
@@ -39,7 +40,7 @@
     .pet-menu { position: absolute; box-sizing: border-box; width: 214px; padding: 7px;
       border: 1px solid #e6d8c8; border-radius: 16px; background: #fffaf3; color: #372822;
       box-shadow: 0 5px 16px #3f271c35; font: 13px 'Microsoft YaHei UI', sans-serif; }
-    .pet-menu[hidden] { display: none; }
+    .pet-menu button[hidden], .zone-bar button[hidden], .pet-menu[hidden] { display: none; }
     .pet-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 34px;
       padding: 5px 9px; border: 0; border-radius: 9px; color: inherit; background: transparent;
       font: inherit; text-align: left; cursor: pointer; }
@@ -73,6 +74,11 @@
     .prop-ball-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px 4px 4px; }
     .prop-ball-grid .prop-ball-chip { min-height: 30px; padding: 4px 8px; gap: 6px; font-size: 12px; border: 1px solid #ece0d2; background: #fffdf9; }
     .prop-ball-grid .prop-ball-chip:hover { background: #f5e8d8; }
+    .prop-drawer {overflow-y:auto;scrollbar-width:thin}
+    .furniture-shelf {display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px}
+    .furniture-shelf button {display:grid;justify-items:center;gap:0;padding:3px 1px;font-size:12px;border:1px solid #ebdfd0;background:#fffdf9}
+    .furniture-shelf canvas {width:42px;height:30px;pointer-events:none}
+    .furniture-shelf button[aria-pressed=true] {background:#e1f4ec;border-color:#47968e;color:#19615f}
     .prop-hide-btn { color: #7a604e; font-size: 12px; }
   </style>
 </head>
@@ -88,6 +94,10 @@
     <button id="menuFollow" type="button" role="switch" aria-checked="true">
       <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3.5 15 9.5l-4.5 1.3-1.8 4.4z"/></svg>
       跟随鼠标<span class="menu-switch" aria-hidden="true"></span>
+    </button>
+    <button id="menuQuiet" type="button" role="switch" aria-checked="true" title="本机分析画面疏密，空白处停留，穿过文字和控件时加速并让出鼠标。打开活动区域可查看分布。">
+      <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7V3h4m6 0h4v4M3 13v4h4m6 0h4v-4M6 8h8m-8 4h5"/></svg>
+      智能避让<span class="menu-switch" aria-hidden="true"></span>
     </button>
     <button id="menuZone" type="button">
       <svg class="menu-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.6 2.2" aria-hidden="true"><ellipse cx="10" cy="10" rx="6.8" ry="5.4"/></svg>

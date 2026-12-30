@@ -1,3 +1,4 @@
+import {drawBicycle} from '../../engine/render/bicycle.js';
 import { PAL } from './palette.js';
 import { drawSleepEffect } from '../../engine/render/sleep.js';
 import { drawPetCall } from '../../engine/render/pet-call.js';
@@ -6,6 +7,10 @@ import { TAU, clamp, smoothstep, frac, dot3, SE, CAM_AXES } from '../../engine/m
 const {sin, cos, abs, min, max, PI, round} = Math;
 
 export function drawGroundShadow(c, rig, pose) {
+  if (pose.fx.bicycle) {
+    drawBicycle(c,pose.root.yaw,pose.fx.bicycle);
+    return;
+  }
   const sh = pose.shadow || {alpha: 1, scale: 1};
   if (sh.alpha <= 0.02) return;
   const a = rig.hips, b = rig.chest;
@@ -19,8 +24,9 @@ export function drawGroundShadow(c, rig, pose) {
   const ry = (abs(y1 - y2) * 0.5 + 10.5 * shrink);
   const baseA = 0.42 * (sh.alpha || 1) * shrink;
   drawSoftGroundShadow(c, cx, cy, max(6, rx), max(3, ry), baseA);
+  if (rig.noFeet) return;
   // Soft per-paw ground contact shadows for planted paws
-  for (let k = 0; k < 4; k++) {
+  for (let k = rig.hindContactsOnly ? 2 : 0; k < 4; k++) {
     const ft = rig.pawCenters[k];
     const fh = dot3(ft, CAM_AXES.up) - pose.root.y;
     if (fh > 12) continue;
@@ -30,11 +36,11 @@ export function drawGroundShadow(c, rig, pose) {
   }
 }
 
-export function drawFX(c, rig, pose) {
+export function drawFX(c, rig, pose, call = '喵～') {
   const fx = pose.fx;
   const hx = rig.head.x, hy = rig.head.y;
   drawSleepEffect(c, rig.head, fx.zzz, fx.phase || 0, PAL.maskHex);
-  drawPetCall(c, rig.head, fx.meow, '喵～');
+  drawPetCall(c, rig.head, fx.meow, call);
   if (fx.hearts > 0.04) {
     c.save();
     c.fillStyle = '#F28B94';

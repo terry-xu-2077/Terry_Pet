@@ -83,6 +83,7 @@ export function installAnticsPreview() {
   function replay() {
     cancelAnimationFrame(frame);
     const preview = createPreview(picker.value);
+    canvas.onclick = () => preview.spit?.();
     document.getElementById('anticTitle').textContent = antics[picker.value].name;
     if (!dialog.open) dialog.showModal();
     let last = performance.now(), remaining = 1/60;

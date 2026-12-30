@@ -7,7 +7,6 @@ import {desktopTraits} from './traits.js';
 
 import {profileKey, rosterKey} from './profile-keys.js';
 export {profileKey, rosterKey, desktopProfileKey} from './profile-keys.js';
-export const maxDesktopPets = 10;
 export const defaultDesktopAnimal = 'siamese';
 export const behaviorKey = 'TerryPet.desktop.behavior.v1';
 export const ballTypeKey = 'TerryPet.desktop.ball.v1';

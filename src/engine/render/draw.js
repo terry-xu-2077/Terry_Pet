@@ -1,3 +1,4 @@
+import {sootFilter,drawFire} from './fire.js';
 import {drawChaseSweat} from './chase-sweat.js';
 import { shadeSurfaceAndOutline } from './lighting.js';
 import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, OUTLINE_R_MODEL, getSurface, clearSurface, softenSurface } from './surface.js';
@@ -28,6 +29,13 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   const outlineRadius = OUTLINE_R_MODEL * outlineScale / bodyScale;
   scale *= bodyScale;
   const {pose} = rig;
+  if (pose.fx?.size != null) {
+    if (pose.fx.size < 0.02) return rig;
+    y -= pose.root.y * scale * (1-pose.fx.size)*0.927;
+    scale *= pose.fx.size;
+  }
+  const groundY=y;
+  if (pose.fx?.rise) y-=pose.fx.rise*scale*0.927;
   rig.glasses = Boolean(decorate?.glasses);
   const owner = c.canvas.ownerDocument;
   const win = owner.defaultView;
@@ -50,7 +58,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
     if (decorate) decorate(rec, rig, skin.material);
 
     c.save();
-    c.translate(x, y);
+    c.translate(x, groundY);
     c.scale(scale, scale);
     skin.shadow?.(c, rig, pose);
     c.restore();
@@ -60,6 +68,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
       c.save();
       c.imageSmoothingEnabled = true;
       c.imageSmoothingQuality = 'high';
+      if (pose.fx?.soot) sootFilter(c,pose.fx);
       c.drawImage(
         gpu.canvas, rect.sx, rect.sy, rect.sw, rect.sh,
         x + (rect.left - MODEL_X0) * scale,
@@ -86,7 +95,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   const material = decorate ? decorate(s, rig, skin.material) : skin.material;
 
   c.save();
-  c.translate(x, y);
+  c.translate(x, groundY);
   c.scale(scale, scale);
   skin.shadow?.(c, rig, pose);
   c.restore();
@@ -112,6 +121,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
       c.save();
       c.imageSmoothingEnabled = true;
       c.imageSmoothingQuality = 'high';
+      if (pose.fx?.soot) sootFilter(c,pose.fx);
       c.drawImage(
         s.canvas, sx, sy, sw, sh,
         x + (left - MODEL_X0) * scale,
@@ -132,6 +142,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
 }
 
 function drawEffects(c, skin, rig, pose, debug) {
+  if (pose.fx?.soot || pose.fx?.jet) drawFire(c,rig,pose.fx);
   skin.effects?.(c, rig, pose);
   drawChaseSweat(c, rig.joints.head, pose.fx);
   if (debug) drawSkeletonOverlay(c, rig);

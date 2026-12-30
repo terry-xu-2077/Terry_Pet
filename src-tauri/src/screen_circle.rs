@@ -292,73 +292,8 @@ fn refine_circle(scan: &Scan, cx: f64, cy: f64, r: f64, step: f64) -> Option<Scr
     })
 }
 
-#[cfg(windows)]
 fn capture(left: i32, top: i32, size: i32, side: usize) -> Option<Vec<u8>> {
-    use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, COLORONCOLOR, CreateCompatibleDC, CreateDIBSection,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HGDIOBJ, ReleaseDC, SRCCOPY,
-        SelectObject, SetStretchBltMode, StretchBlt,
-    };
-    unsafe {
-        let screen = GetDC(None);
-        if screen.is_invalid() {
-            return None;
-        }
-        let target = CreateCompatibleDC(Some(screen));
-        let result = (|| {
-            if target.is_invalid() {
-                return None;
-            }
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: side as i32,
-                    biHeight: -(side as i32),
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut data = std::ptr::null_mut();
-            let bitmap =
-                CreateDIBSection(Some(target), &info, DIB_RGB_COLORS, &mut data, None, 0).ok()?;
-            let bitmap = HGDIOBJ(bitmap.0);
-            let original = SelectObject(target, bitmap);
-            let _ = SetStretchBltMode(target, COLORONCOLOR);
-            let captured = StretchBlt(
-                target,
-                0,
-                0,
-                side as i32,
-                side as i32,
-                Some(screen),
-                left,
-                top,
-                size,
-                size,
-                SRCCOPY,
-            )
-            .as_bool();
-            let _ = GdiFlush();
-            let result = (captured && !data.is_null())
-                .then(|| std::slice::from_raw_parts(data.cast::<u8>(), side * side * 4).to_vec());
-            let _ = SelectObject(target, original);
-            let _ = DeleteObject(bitmap);
-            result
-        })();
-        if !target.is_invalid() {
-            let _ = DeleteDC(target);
-        }
-        ReleaseDC(None, screen);
-        result
-    }
-}
-
-#[cfg(not(windows))]
-fn capture(_: i32, _: i32, _: i32, _: usize) -> Option<Vec<u8>> {
-    None
+    crate::screen_capture::capture(left, top, size, size, side, side)
 }
 
 #[cfg(test)]

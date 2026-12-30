@@ -1,4 +1,13 @@
 export const desktopActionSequences = {
+  ...Object.fromEntries(['螃蟹','蜗牛','蜜蜂','乌龟','守宫','变色龙'].map(s=>[s,[['trick'],['loading'],['sit'],['sleep']]])),
+  浣熊: [['trick'], ['groom'], ['loading'], ['sit'], ['sleep']],
+  小鸡: [['peck'], ['loading'], ['sit'], ['sleep']],
+  犬: [['loading'], ['wag'], ['roll'], ['sit'], ['stretch'], ['sleep']],
+  小恐龙: [['loading'], ['sit'], ['stretch'], ['sleep']],
+  玉米蛇: [['trick'], ['loading'], ['sit'], ['sleep']],
+  小羊: [['trick'], ['loading'], ['sit'], ['stretch'], ['sleep']],
+  兔子: [['trick'], ['groom'], ['loading'], ['sit'], ['sleep']],
+  玄凤鹦鹉: [['trick'], ['loading'], ['sit'], ['sleep']],
   猫: [
     ['loading'], ['wash'], ['knead'], ['lieDown', 'sleep', 'wake'], ['stretch']
   ],
