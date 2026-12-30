@@ -312,6 +312,30 @@ test('A summoned bed nap lasts 10–30 minutes without tying up other visits', (
   }
 });
 
+test('Summoning another pet lets the hamster finish its timed hold', () => {
+  const journal=createJournal({random:()=>0});
+  const director=createEnsemble(journal,()=>0.5);
+  const pets=[participant('猫',100,250),participant('仓鼠',196,250),participant('犬',440,250)];
+  const fountain={id:'fountain',x:450,y:250,scale:1,requested:5};
+  const furnishings=[];
+  const advance=dt=>director.advance(dt,{pets,furnishings});
+  const pouch=advance(0);
+  advance(1);
+  furnishings.push(fountain);
+  const visit=advance(0);
+  assert.equal(visit?.cast[0].species,'犬');
+  assert.equal(director.pouchVisit,pouch);
+  assert.equal(pouch.spit_at,swallowAt+75);
+  assert.ok(roleMotion(pouch,1).hidden);
+  fountain.requested=0;
+  advance(sceneDuration(visit));
+  assert.ok(roleMotion(pouch,1).hidden);
+  advance(sceneDuration(pouch)-pouch.t+0.01);
+  assert.equal(director.pouchVisit,null);
+  assert.equal(journal.snapshot().events.cheekPouch.count,1);
+  assert.equal(journal.snapshot().events.fountain.count,1);
+});
+
 test('Fire fans out in front, hits multiple pets and fades from 2 to 5 seconds after each impact', () => {
   const pets=[participant('小恐龙',0),participant('犬',84),participant('兔子',161,23),
     participant('青蛙',-80),participant('猫',110,95)];

@@ -237,6 +237,29 @@ test('Desktop settings update the event multiplier without recreating a pet', t 
   }
 });
 
+test('A clicked bed interrupts pinned typing and keeps the summoned pet asleep', t => {
+  const {pet,actor,frame,step}=desktop(t,'siamese',{saved:{x:270,y:320}});
+  pet.setBehaviorMode({stayInPlace:true});
+  frame.typing_active=true;
+  frame.typing_rate=8;
+  for(let i=0;i<60;i++) step();
+  assert.equal(pet.typing,true);
+  const cushion={id:'cushion',x:375,y:320,scale:1,requested:5};
+  frame.furnishings=[cushion];
+  step();
+  assert.equal(pet.groupEvent?.id,'cushion');
+  assert.equal(pet.typing,false);
+  cushion.requested=0;
+  for(let i=0;i<320;i++) step();
+  assert.equal(pet.groupEvent,null);
+  assert.equal(pet.bedEvent?.id,'cushion');
+  assert.equal(pet.petPoint().performing,'cushion');
+  assert.equal(actor.x,cushion.x);
+  assert.equal(actor.y,cushion.y);
+  assert.equal(pet.typing,false);
+  assert.equal(pet.getBehaviorMode().stayInPlace,true);
+});
+
 for (const species of ['siamese','duckling','frog','goldenHamster']) {
   test(species + ' types in place across the desktop, pauses and resumes without walking', t => {
     const {pet,frame,step,actor} = desktop(t,species,{saved:{x:1080,y:490}});

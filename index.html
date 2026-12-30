@@ -4186,14 +4186,18 @@ window.terryLab.icons={"dice-5":"data:image/svg+xml;base64,PCEtLQ0KdGFnczogW2dhb
     now = () => Date.now()
   } = {}) {
     const key = careKey(petId);
+    const bodyOf = (target2) => JSON.stringify([target2.hunger, target2.energy, target2.affinity, target2.preferences ?? {}]);
+    let lastSavedBody = null;
     let state = load();
     let saveTimer = 0;
+    let lastRecordSaveAt = -Infinity;
     function load() {
       const t = now();
       if (!storage) return defaultState(t);
       try {
         const raw = storage.getItem(key);
         if (!raw) return defaultState(t);
+        lastSavedBody = bodyOf(JSON.parse(raw));
         const parsed = sanitize(JSON.parse(raw), t);
         applyElapsed(parsed, t);
         return parsed;
@@ -4224,11 +4228,14 @@ window.terryLab.icons={"dice-5":"data:image/svg+xml;base64,PCEtLQ0KdGFnczogW2dhb
       target2.updatedAt = nowMs;
     }
     function save() {
-      state.updatedAt = now();
       saveTimer = 0;
       if (!storage) return;
+      const body = bodyOf(state);
+      if (body === lastSavedBody) return;
+      state.updatedAt = now();
       try {
         storage.setItem(key, JSON.stringify(state));
+        lastSavedBody = body;
       } catch {
       }
     }
@@ -4291,7 +4298,10 @@ window.terryLab.icons={"dice-5":"data:image/svg+xml;base64,PCEtLQ0KdGFnczogW2dhb
       if (!delta) return;
       reinforce(intent, delta, false);
       if (result === "contact") state.affinity = clamp(state.affinity + 4e-3, 0, 1);
-      save();
+      if (now() - lastRecordSaveAt >= 1e3) {
+        lastRecordSaveAt = now();
+        save();
+      }
     }
     function snapshot() {
       return {
@@ -17371,7 +17381,7 @@ void main() {
   var mark = ({ pet_id, species: species2, x, y, yaw, scale }) => ({ pet_id, species: species2, x, y, yaw, scale });
   function createEnsemble(journal, random = Math.random) {
     const yawnAt = /* @__PURE__ */ new Map();
-    let time = 0, scene, ticket, bedVisit, bedTicket, rideIndex;
+    let time = 0, scene, ticket, bedVisit, bedTicket, pouchVisit, pouchTicket, rideIndex;
     const seen = /* @__PURE__ */ new Map(), shots = /* @__PURE__ */ new Map(), moving = /* @__PURE__ */ new Map();
     function struck(id, petId, ball2) {
       if (petId) shots.set(String(id), { petId, at: time, vx: ball2.vx, vy: ball2.vy, fresh: true });
@@ -17392,6 +17402,11 @@ void main() {
       else bedTicket?.cancel();
       bedVisit = bedTicket = null;
     }
+    function endPouch(complete = false) {
+      if (complete) pouchTicket.complete();
+      else pouchTicket?.cancel();
+      pouchVisit = pouchTicket = null;
+    }
     function advance(dt, { pets: pets2, balls = [], furnishings: furnishings2 = [], rideArea, blocked = false, fits: fits3 = () => true, requireAck = false }) {
       time += dt;
       const ballFor = (id) => balls.find((b) => String(b.id) === id && !b.held && !b.hidden);
@@ -17404,19 +17419,33 @@ void main() {
         }
         return true;
       }
+      function releaseIfRequested(pouch2) {
+        if (pouch2.t >= swallowAt && pets2.some((p) => p.pet_id === pouch2.cast[0].pet_id && p.request_spit)) {
+          pouch2.spit_at = Math.min(pouch2.spit_at, pouch2.t);
+        }
+      }
       if (bedVisit) {
         if (!valid2(bedVisit)) endBed();
         else if ((bedVisit.t += dt) >= sceneDuration(bedVisit)) endBed(true);
       }
+      if (pouchVisit) {
+        if (blocked || !valid2(pouchVisit)) endPouch();
+        else {
+          releaseIfRequested(pouchVisit);
+          if ((pouchVisit.t += dt) >= sceneDuration(pouchVisit)) endPouch(true);
+        }
+      }
+      if (scene && (!scene.invited && blocked || !valid2(scene))) end();
       for (const [key, at3] of yawnAt) if (time >= at3) yawnAt.delete(key);
       for (const [key, last] of seen) if (time - last > 2) seen.delete(key);
       for (const [key, last] of moving) if (time - last > 0.65) moving.delete(key);
-      const ready = pets2.filter((p) => usable(p) && !p.performing && p.pet_id !== bedVisit?.cast[0].pet_id && ["idle", "sit", "walk", "run", "jog", "jump", "roll", "rollForward"].includes(p.clip));
+      const pouch = scene?.id === "cheekPouch" ? scene : pouchVisit;
+      const ready = pets2.filter((p) => usable(p) && !p.performing && p.pet_id !== bedVisit?.cast[0].pet_id && !pouchVisit?.cast.some((role) => role.pet_id === p.pet_id) && ["idle", "sit", "walk", "run", "jog", "jump", "roll", "rollForward"].includes(p.clip));
       const free = ready.filter((p) => !p.windup && !p.want_yarn && p.available);
       function tryFurniture(invited) {
         for (const item of furnishings2) {
           if (item.moving || Boolean(item.requested) !== invited || bedVisit?.id === item.id || scene?.id === item.id) continue;
-          const candidates = (invited ? pets2.filter(canVisit) : free).filter((p) => (item.id !== "bicycle" || riders.has(p.species)) && (invited || gap(p, item) < 156));
+          const candidates = (invited ? pets2.filter(canVisit) : free).filter((p) => p.pet_id !== pouch?.cast[1].pet_id && (item.id !== "bicycle" || riders.has(p.species)) && (invited || gap(p, item) < 156));
           const distance5 = (p) => invited ? hypot13(p.x - item.x, p.y - item.y) : gap(p, item);
           candidates.sort((a, b) => distance5(a) - distance5(b));
           for (const p of candidates) {
@@ -17438,11 +17467,18 @@ void main() {
               proposal.station = planVisit(p, item, -proposal.station.side, options);
               if (!proposal.station || !fits3(proposal)) continue;
             }
+            if (invited && p.pet_id === pouch?.cast[0].pet_id) {
+              pouch.spit_at = Math.min(pouch.spit_at, Math.max(swallowAt, pouch.t));
+              return false;
+            }
             if (invited && item.id === "cushion") proposal.station.sleepSeconds = mix(600, 1800, random());
             seen.set(key, time);
             const nextTicket = journal.begin(item.id, [p], { invited });
             if (!nextTicket) break;
-            if (scene) end();
+            if (scene?.id === "cheekPouch") {
+              pouchVisit = scene;
+              pouchTicket = ticket;
+            } else if (scene) end();
             if (bedVisit?.cast[0].pet_id === p.pet_id) endBed();
             ticket = nextTicket;
             if (bike) rideIndex = (rideIndex + 1) % rideKinds.length;
@@ -17452,14 +17488,9 @@ void main() {
         }
         return false;
       }
-      if (scene && (!scene.invited && blocked || !valid2(scene))) end();
-      if (scene?.id === "cheekPouch" && furnishings2.some((item) => item.requested && !item.moving && item.id !== bedVisit?.id)) {
-        scene.spit_at = Math.min(scene.spit_at, Math.max(swallowAt, scene.t));
-      } else if (tryFurniture(true)) return scene;
+      if (tryFurniture(true)) return scene;
       if (scene) {
-        if (scene.id === "cheekPouch" && scene.t >= swallowAt && pets2.some((p) => p.pet_id === scene.cast[0].pet_id && p.request_spit)) {
-          scene.spit_at = Math.min(scene.spit_at, scene.t);
-        }
+        if (scene.id === "cheekPouch") releaseIfRequested(scene);
         scene.t += dt;
         if (scene.t >= sceneDuration(scene)) return end(true);
         if (scene.station?.sleepSeconds != null && scene.t >= scene.station.arrive + bedSettleTime) {
@@ -17575,6 +17606,7 @@ void main() {
       releaseBall,
       cancel() {
         endBed();
+        endPouch();
         return end();
       },
       get current() {
@@ -17582,6 +17614,9 @@ void main() {
       },
       get bedVisit() {
         return bedVisit;
+      },
+      get pouchVisit() {
+        return pouchVisit;
       }
     };
   }
@@ -19963,7 +19998,7 @@ void main() {
     }
     const journal = createJournal({ storage, random: host2.anticRandom, percent: () => roster.anticPercent });
     const ensemble = primary ? createEnsemble(journal) : null;
-    let performanceRole, performanceEvent, groupEvent, bedEvent, menuOpen = false, requestSpit = false;
+    let performanceRole, performanceEvent, groupEvent, bedEvent, pouchEvent, menuOpen = false, requestSpit = false;
     const typingLoad = createTypingLoad(journal);
     const yarnPlay = createBallPlay(Math.random, journal);
     let hunt, anticsBlocked = false;
@@ -20008,7 +20043,7 @@ void main() {
     let companionsAI;
     function resetSocial(id) {
       ensemble?.cancel();
-      groupEvent = bedEvent = performanceEvent = performanceRole = null;
+      groupEvent = bedEvent = pouchEvent = performanceEvent = performanceRole = null;
       requestSpit = false;
       typingLoad.reset();
       hunt?.cancel();
@@ -20493,6 +20528,7 @@ void main() {
           blocked: frame3.typing_active || Boolean(frame3.treat) || carrying
         });
         bedEvent = ensemble.bedVisit;
+        pouchEvent = ensemble.pouchVisit;
         if (groupEvent?.invited && playJob && (playJob.slot === slot ? profileId : frame3.peers.find((p) => p.slot === playJob.slot)?.pet_id) === groupEvent.cast[0].pet_id) {
           yarnPlay.finish(0.3);
           playJob = null;
@@ -20509,9 +20545,10 @@ void main() {
         const leader = frame3.peers.find((p) => p.slot === 0);
         groupEvent = leader?.group_event;
         bedEvent = leader?.bed_event;
+        pouchEvent = leader?.pouch_event;
       }
       const match = (p) => p.pet_id === profileId && p.species === animal.species;
-      const event = groupEvent?.cast.some(match) ? groupEvent : bedEvent;
+      const event = [groupEvent, bedEvent, pouchEvent].find((event2) => event2?.cast.some(match));
       const index = event?.cast.findIndex(match) ?? -1;
       const starting = previous?.id !== event?.id;
       const interrupted = event?.invited ? grabId !== null || actor.lift > 0 || encounter.hidden : blocked;
@@ -21418,6 +21455,7 @@ void main() {
         furniture_blocked: menuOpen,
         group_event: primary ? groupEvent : null,
         bed_event: primary ? bedEvent : null,
+        pouch_event: primary ? pouchEvent : null,
         performing: performanceEvent?.id ?? null,
         goal_ball: extraAction ? String(extraAction.ballId) : wantsYarn || playJob?.slot === slot ? "primary" : lockedBallId != null && ["chase", "intercept"].includes(brain.state.intent) ? String(lockedBallId) : null,
         windup: encounter.phase === "stalk" ? "stalk" : extraAction?.phase ?? (playJob?.slot === slot ? playJob.phase : null),

@@ -22,7 +22,7 @@ const mark = ({pet_id,species,x,y,yaw,scale}) => ({pet_id,species,x,y,yaw,scale}
 // arbitrates simultaneous opportunities and owns the journal reservation.
 export function createEnsemble(journal, random = Math.random) {
   const yawnAt = new Map();
-  let time = 0, scene, ticket, bedVisit, bedTicket, rideIndex;
+  let time = 0, scene, ticket, bedVisit, bedTicket, pouchVisit, pouchTicket, rideIndex;
   const seen = new Map(), shots = new Map(), moving = new Map();
   function struck(id, petId, ball) {
     if (petId) shots.set(String(id),{petId, at:time, vx:ball.vx, vy:ball.vy, fresh:true});
@@ -43,6 +43,11 @@ export function createEnsemble(journal, random = Math.random) {
     else bedTicket?.cancel();
     bedVisit = bedTicket = null;
   }
+  function endPouch(complete = false) {
+    if (complete) pouchTicket.complete();
+    else pouchTicket?.cancel();
+    pouchVisit = pouchTicket = null;
+  }
   function advance(dt,{pets, balls = [], furnishings = [], rideArea, blocked = false, fits = () => true, requireAck = false}) {
     time += dt;
     const ballFor = id => balls.find(b => String(b.id) === id && !b.held && !b.hidden);
@@ -57,20 +62,36 @@ export function createEnsemble(journal, random = Math.random) {
       }
       return true;
     }
+    function releaseIfRequested(pouch) {
+      if (pouch.t >= swallowAt && pets.some(p=>p.pet_id===pouch.cast[0].pet_id && p.request_spit)) {
+        pouch.spit_at=Math.min(pouch.spit_at,pouch.t);
+      }
+    }
     if (bedVisit) {
       if (!valid(bedVisit)) endBed();
       else if ((bedVisit.t+=dt)>=sceneDuration(bedVisit)) endBed(true);
     }
+    if (pouchVisit) {
+      if (blocked || !valid(pouchVisit)) endPouch();
+      else {
+        releaseIfRequested(pouchVisit);
+        if ((pouchVisit.t+=dt)>=sceneDuration(pouchVisit)) endPouch(true);
+      }
+    }
+    if (scene && ((!scene.invited && blocked) || !valid(scene))) end();
     for (const [key,at] of yawnAt) if (time>=at) yawnAt.delete(key);
     for (const [key,last] of seen) if (time - last > 2) seen.delete(key);
     for (const [key,last] of moving) if (time - last > 0.65) moving.delete(key);
+    const pouch=scene?.id==='cheekPouch'?scene:pouchVisit;
     const ready = pets.filter(p => usable(p) && !p.performing && p.pet_id!==bedVisit?.cast[0].pet_id &&
+      !pouchVisit?.cast.some(role=>role.pet_id===p.pet_id) &&
       ['idle','sit','walk','run','jog','jump','roll','rollForward'].includes(p.clip));
     const free = ready.filter(p => !p.windup && !p.want_yarn && p.available);
     function tryFurniture(invited) {
       for (const item of furnishings) {
         if (item.moving || Boolean(item.requested)!==invited || bedVisit?.id===item.id || scene?.id===item.id) continue;
         const candidates=(invited?pets.filter(canVisit):free).filter(p =>
+          p.pet_id!==pouch?.cast[1].pet_id &&
           (item.id!=='bicycle'||riders.has(p.species)) && (invited || gap(p,item)<156));
         const distance=p=>invited?hypot(p.x-item.x,p.y-item.y):gap(p,item);
         candidates.sort((a,b)=>distance(a)-distance(b));
@@ -88,11 +109,18 @@ export function createEnsemble(journal, random = Math.random) {
             proposal.station=planVisit(p,item,-proposal.station.side,options);
             if (!proposal.station || !fits(proposal)) continue;
           }
+          if (invited && p.pet_id===pouch?.cast[0].pet_id) {
+            pouch.spit_at=Math.min(pouch.spit_at,Math.max(swallowAt,pouch.t));
+            return false;
+          }
           if (invited && item.id==='cushion') proposal.station.sleepSeconds=mix(600,1800,random());
           seen.set(key,time);
           const nextTicket=journal.begin(item.id,[p],{invited});
           if (!nextTicket) break;
-          if (scene) end();
+          if (scene?.id==='cheekPouch') {
+            pouchVisit=scene;
+            pouchTicket=ticket;
+          } else if (scene) end();
           if (bedVisit?.cast[0].pet_id===p.pet_id) endBed();
           ticket=nextTicket;
           if(bike) rideIndex=(rideIndex+1)%rideKinds.length;
@@ -102,15 +130,9 @@ export function createEnsemble(journal, random = Math.random) {
       }
       return false;
     }
-    if (scene && ((!scene.invited && blocked) || !valid(scene))) end();
-    if (scene?.id==='cheekPouch' && furnishings.some(item=>item.requested && !item.moving && item.id!==bedVisit?.id)) {
-      scene.spit_at=Math.min(scene.spit_at,Math.max(swallowAt,scene.t));
-    } else if (tryFurniture(true)) return scene;
+    if (tryFurniture(true)) return scene;
     if (scene) {
-      if (scene.id === 'cheekPouch' && scene.t >= swallowAt &&
-          pets.some(p => p.pet_id === scene.cast[0].pet_id && p.request_spit)) {
-        scene.spit_at = Math.min(scene.spit_at,scene.t);
-      }
+      if (scene.id === 'cheekPouch') releaseIfRequested(scene);
       scene.t += dt;
       if (scene.t >= sceneDuration(scene)) return end(true);
       if (scene.station?.sleepSeconds!=null && scene.t>=scene.station.arrive+bedSettleTime) {
@@ -225,6 +247,6 @@ export function createEnsemble(journal, random = Math.random) {
     }
     return null;
   }
-  return {advance,struck,releaseBall,cancel() { endBed(); return end(); },
-    get current() { return scene; },get bedVisit() { return bedVisit; }};
+  return {advance,struck,releaseBall,cancel() { endBed(); endPouch(); return end(); },
+    get current() { return scene; },get bedVisit() { return bedVisit; },get pouchVisit() { return pouchVisit; }};
 }

@@ -114,7 +114,7 @@ export function createPet(host, slot) {
   try { storage = globalThis.localStorage; } catch { /* session only */ }
   const journal = createJournal({storage, random:host.anticRandom, percent:() => roster.anticPercent});
   const ensemble = primary ? createEnsemble(journal) : null;
-  let performanceRole, performanceEvent, groupEvent, bedEvent, menuOpen = false, requestSpit = false;
+  let performanceRole, performanceEvent, groupEvent, bedEvent, pouchEvent, menuOpen = false, requestSpit = false;
   const typingLoad = createTypingLoad(journal);
   const yarnPlay = createDesktopYarnPlay(Math.random, journal);
   let hunt, anticsBlocked = false;
@@ -159,7 +159,7 @@ export function createPet(host, slot) {
   let companionsAI;
   function resetSocial(id) {
     ensemble?.cancel();
-    groupEvent = bedEvent = performanceEvent = performanceRole = null;
+    groupEvent = bedEvent = pouchEvent = performanceEvent = performanceRole = null;
     requestSpit = false;
     typingLoad.reset();
     hunt?.cancel();
@@ -650,6 +650,7 @@ export function createPet(host, slot) {
       groupEvent = ensemble.advance(dt,{pets:[self,...frame.peers],balls,furnishings:frame.furnishings,rideArea,requireAck:true,fits:fitsEvent,
         blocked:frame.typing_active || Boolean(frame.treat) || carrying});
       bedEvent = ensemble.bedVisit;
+      pouchEvent = ensemble.pouchVisit;
       if (groupEvent?.invited && playJob &&
           (playJob.slot===slot ? profileId : frame.peers.find(p=>p.slot===playJob.slot)?.pet_id)===groupEvent.cast[0].pet_id) {
         yarnPlay.finish(0.3);
@@ -667,9 +668,10 @@ export function createPet(host, slot) {
       const leader=frame.peers.find(p => p.slot === 0);
       groupEvent=leader?.group_event;
       bedEvent=leader?.bed_event;
+      pouchEvent=leader?.pouch_event;
     }
     const match=p=>p.pet_id===profileId && p.species===animal.species;
-    const event=groupEvent?.cast.some(match)?groupEvent:bedEvent;
+    const event=[groupEvent,bedEvent,pouchEvent].find(event=>event?.cast.some(match));
     const index=event?.cast.findIndex(match)??-1;
     const starting=previous?.id!==event?.id;
     const interrupted=event?.invited ? grabId!==null || actor.lift>0 || encounter.hidden : blocked;
@@ -1557,7 +1559,8 @@ export function createPet(host, slot) {
       antics_blocked:encounter.catMouse || anticsBlocked || menuOpen || screenToyBusy || actions.playing || Boolean(feedingUntil) || typing,
       request_spit:requestSpit,
       furniture_blocked:menuOpen,
-      group_event:primary ? groupEvent : null, bed_event:primary ? bedEvent : null, performing:performanceEvent?.id ?? null,
+      group_event:primary ? groupEvent : null, bed_event:primary ? bedEvent : null,
+      pouch_event:primary ? pouchEvent : null, performing:performanceEvent?.id ?? null,
       goal_ball:extraAction ? String(extraAction.ballId) : wantsYarn || playJob?.slot === slot ? 'primary' :
         lockedBallId != null && ['chase','intercept'].includes(brain.state.intent) ? String(lockedBallId) : null,
       windup:encounter.phase === 'stalk' ? 'stalk' : extraAction?.phase ?? (playJob?.slot === slot ? playJob.phase : null),

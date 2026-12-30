@@ -42,7 +42,10 @@ test('Visits respect proximity, reservations and alternate exits, and moving an 
   frame.furnishings=[bowl];
   frame.fits=scene=>scene.station.side===1;
   assert.equal(director.advance(0,frame).station.side,1);
-  assert.equal(journal.begin('kibble',[pet],{invited:true}),null);
+  assert.equal(journal.begin('kibble',[pet]),null);
+  const manual=journal.begin('kibble',[pet],{invited:true});
+  assert.ok(manual);
+  manual.cancel();
   frame.furnishings=[{...bowl,moving:true}];
   assert.equal(director.advance(1,frame),null);
   assert.deepEqual(journal.snapshot().events,{});
@@ -56,7 +59,7 @@ test('Visits respect proximity, reservations and alternate exits, and moving an 
 test('Furniture dragging persists positions, taps invite once and toggling returns items to the box',()=>{
   const map=new Map();
   const storage={getItem:k=>map.get(k),setItem:(k,v)=>map.set(k,v)};
-  const options={storage,boxPosition:()=>({x:920,y:690}),insideZone:(x,y)=>({x,y}),status:()=>{},
+  const options={storage,boxPosition:()=>({x:920,y:690}),insideZone:(x,y)=>({x,y}),
     displayAt:()=>({workLeft:0,workRight:1000,workTop:0,workBottom:750,scale:1})};
   const shelf=createFurnishings(options);
   shelf.toggle('kibble');
@@ -70,8 +73,16 @@ test('Furniture dragging persists positions, taps invite once and toggling retur
   restored.update(0);
   assert.ok(restored.down(445,370,2));
   restored.finish(2,true);
-  assert.equal(restored.items[0].requested,12);
-  restored.update(1,{station:{id:'kibble'}});
+  const requested=restored.items[0];
+  assert.ok(requested.requested>0);
+  assert.equal(requested.hint.text,'正在召唤最近的宠物');
+  let hintArea;
+  restored.render(true,null,{x:0,y:0},1,(key,area)=>{
+    if (key==='furnishing-hint-kibble') hintArea=area;
+  },()=>{},0);
+  assert.equal(hintArea.x+hintArea.w/2,requested.x);
+  assert.ok(hintArea.y>requested.y);
+  restored.update(1,{station:{id:'kibble',arrive:0.42},t:0.2});
   assert.equal(restored.items[0].requested,0);
   restored.toggle('kibble');
   assert.deepEqual(readFurniture(storage),[]);
