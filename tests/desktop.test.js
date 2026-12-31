@@ -421,31 +421,30 @@ test('At 40% desktop yarn pursuit switches from walking to a run', () => {
   assert.ok(speedFor(0.40) > 250);
 });
 
-test('Desktop cats pounce and ducks fly at a ball after a run-up, with one contact per leap', () => {
-  for (const id of ['siamese', 'duckling']) {
-    const animal = animals.find(entry => entry.id === id);
-    const pet = {slot:0,x:0,y:0,yaw:Math.PI/2,scale:1,play_available:true,want_yarn:true,keeps_yarn:true,
-      aerial_clear:true,running:false,ball_interest:0.62,is_duck:id === 'duckling'};
-    const toy = {x:165,y:0,vx:0,vy:0};
-    const controller = createDesktopYarnPlay(() => 0.5);
-    const world = {toy,pets:[pet],land:(x,y)=>({x,y}),invited:'interested'};
-    assert.equal(controller.advance(1 / 60,world).job.phase,'seek');
-    pet.running = true;
-    assert.equal(controller.advance(1 / 60,world).job.phase,'pounce');
+test('Desktop cats pounce at a ball after a run-up, with one contact per leap', () => {
+  const id = 'siamese';
+  const animal = animals.find(entry => entry.id === id);
+  const pet = {slot:0,x:0,y:0,yaw:Math.PI/2,scale:1,play_available:true,want_yarn:true,keeps_yarn:true,
+    species:'猫',aerial_clear:true,running:false,ball_interest:0.62};
+  const toy = {x:165,y:0,vx:0,vy:0};
+  const controller = createDesktopYarnPlay(() => 0.5);
+  const world = {toy,pets:[pet],land:(x,y)=>({x,y}),invited:'interested'};
+  assert.equal(controller.advance(1 / 60,world).job.phase,'seek');
+  pet.running = true;
+  assert.equal(controller.advance(1 / 60,world).job.phase,'pounce');
 
-    let height = 0, hits = 0;
-    for (let i = 0; i < 84; i++) {
-      const result = controller.advance(1 / 60, world);
-      if (result.launched) hits++;
-      if (result.job?.phase !== 'pounce') continue;
-      moveDesktopYarnAerial(animal, result.job, pet, toy, 1, 1 / 60, world.land);
-      const pose = desktopYarnPose(animal, animal.sample('idle',0,pet.yaw), result.job, null);
-      height = Math.max(height, pet.is_duck ? pose.root.y : pose.legFL.y);
-    }
-    assert.ok(pet.x > 100);
-    assert.ok(height > (pet.is_duck ? 12 : 6), animal.label + ' uses its airborne pose');
-    assert.equal(hits, 1);
+  let height = 0, hits = 0;
+  for (let i = 0; i < 84; i++) {
+    const result = controller.advance(1 / 60, world);
+    if (result.launched) hits++;
+    if (result.job?.phase !== 'pounce') continue;
+    moveDesktopYarnAerial(animal, result.job, pet, toy, 1, 1 / 60, world.land);
+    const pose = desktopYarnPose(animal, animal.sample('idle',0,pet.yaw), result.job, null);
+    height = Math.max(height, pose.legFL.y);
   }
+  assert.ok(pet.x > 100);
+  assert.ok(height > 6, animal.label + ' uses its airborne pose');
+  assert.equal(hits, 1);
 });
 
 test('An idle pet keeps its facing briefly and eventually settles into a three-quarter pose', () => {
@@ -1487,7 +1486,7 @@ test('steerAroundPeers yields to opposite sides on head-on approach and routes a
   assert.ok(openSide.y < 200);
 });
 
-test('Desktop duckling sprints 2-3 steps and launches an aerial flying pounce at a box extra ball', () => {
+test('Desktop duckling ignores extra ball chase cues', () => {
   const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const map = new Map();
   Object.defineProperty(globalThis, 'localStorage', {
@@ -1526,8 +1525,9 @@ test('Desktop duckling sprints 2-3 steps and launches an aerial flying pounce at
       hit = hit || pet.consumeExtraBallHit();
       if (pounced && hit) break;
     }
-    assert.equal(pounced, true);
-    assert.ok(hit && hit.id === 9 && Math.hypot(hit.vx, hit.vy) > 150);
+    assert.equal(pounced, false);
+    assert.equal(hit, null);
+    assert.equal(pet.petPoint().goal_ball,null);
   } finally {
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
     else delete globalThis.localStorage;

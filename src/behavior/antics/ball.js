@@ -3,16 +3,12 @@ import {aimTongue} from '../../animals/frog/tongue.js';
 import {antics} from './journal.js';
 
 const {sin, cos, PI, hypot} = Math;
-const riding = id => id === 'catBalance' || id === 'duckBalance' || id === 'hamsterWheel';
+const riding = id => id === 'catBalance';
 
 export function ballAccident(pet, pouncing, missed) {
-  if (pouncing && ['猫','鸭'].includes(pet.species)) {
-    if (missed) return 'skid';
-    return pet.species === '猫' ? 'catBalance' : 'duckBalance';
-  }
+  if (pouncing && pet.species === '猫') return missed ? 'skid' : 'catBalance';
   if (missed) return null;
   if (pet.species === '青蛙') return 'stickyBall';
-  if (!pouncing && pet.species === '仓鼠') return 'hamsterWheel';
   return null;
 }
 
@@ -75,19 +71,14 @@ export function stuntPose(animal, pose, job, actor, toy, scale, radius = 20.5 * 
   const d = antics[id].duration;
   const weight = smoothstep(0,0.14,t) * (1 - smoothstep(d - 0.22,d,t));
   if (riding(id)) {
-    const run = animal.sample('run', (t * (id === 'hamsterWheel' ? 4.6 : 3.3)) % 1, actor.yaw);
+    const run = animal.sample('run', (t * 3.3) % 1, actor.yaw);
     const wobble = sin(12*t) * (0.16 + 0.1 * cos(5*t));
     const down = smoothstep(d - 0.38,d - 0.04,t);
     run.root.y += (radius + 1.5) * (1 - down) + 10 * sin(PI * down);
     run.root.roll += wobble;
     run.head.roll -= wobble * 0.8;
-    if (id === 'catBalance') {
-      run.tail.side -= wobble * 3.6;
-      run.tail.lift += 0.3;
-    } else if (id === 'duckBalance') {
-      run.leftWing.roll = 0.22 + 0.9 * sin(t*26) - wobble;
-      run.rightWing.roll = -run.leftWing.roll - 2*wobble;
-    }
+    run.tail.side -= wobble * 3.6;
+    run.tail.lift += 0.3;
     pose = animal.pose.lerp(pose, run, weight * smoothstep(0,0.21,t));
   } else if (id === 'stickyBall') {
     pose.tongue.extend = 1 - smoothstep(0.5,0.72,t);

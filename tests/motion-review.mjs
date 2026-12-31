@@ -23,6 +23,12 @@ try{
     await seek(142);
     assert.equal(await page.locator('canvas').evaluateAll(cs=>cs.every(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(n=>n))),true);
   }
+  await page.click('nav [value="kick"]');
+  for(const [tick,phase] of [[140,'后摆'],[190,'触球']]){
+    await seek(tick);
+    assert.deepEqual(await page.locator('article span').allTextContents(),['左腿','右腿','侧面'].map(n=>n+' · '+phase));
+    if(process.argv.includes('--proof'))await page.screenshot({path:'work/kick-'+tick+'.png'});
+  }
   await page.click('nav [value="camouflage"]');
   await seek(552);
   assert.deepEqual(await page.locator('article span').allTextContents(),Array(3).fill('融入环境'));
@@ -30,7 +36,7 @@ try{
   await seek(877);
   assert.equal(await page.locator('article:first-child span').innerText(),'起步恢复');
   await page.check('#debug');
-  for(const id of ['idle','walk','run','sleep','bicycle']) {
+  for(const id of ['idle','walk','run','roll','rollForward','sleep','bicycle']) {
     await page.click('nav [value="'+id+'"]');
     await seek(215);
   }

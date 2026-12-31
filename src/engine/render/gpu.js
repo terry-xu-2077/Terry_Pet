@@ -1364,7 +1364,9 @@ function createGpuContext(owner) {
         gl.uniform3fv(uShade.uEarNose, earNoseBuf);
 
         for (let i = 0; i < 4; i++) {
-          const pc = rig.pawCenters[i], lu = nrm3(sub3(rig.mounts[i], pc), CAM_AXES.up), pa = rig.pawAxes[i];
+          const pc = rig.pawCenters[i] ?? rig.center;
+          const pa = rig.pawAxes[i] ?? rig.bodyAxes;
+          const lu = rig.mounts[i] ? nrm3(sub3(rig.mounts[i], pc), CAM_AXES.up) : CAM_AXES.up;
           pawCenterBuf[i * 3] = pc.x; pawCenterBuf[i * 3 + 1] = pc.y; pawCenterBuf[i * 3 + 2] = pc.z;
           legUpBuf[i * 3] = lu.x; legUpBuf[i * 3 + 1] = lu.y; legUpBuf[i * 3 + 2] = lu.z;
           pawSideBuf[i * 3] = pa.side.x; pawSideBuf[i * 3 + 1] = pa.side.y; pawSideBuf[i * 3 + 2] = pa.side.z;

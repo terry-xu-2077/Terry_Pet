@@ -49,7 +49,8 @@ export function roleMotion(scene,i) {
   const face = (yaw,amount=ease(0,0.2,t)) => { r.yaw = p.yaw + wrapAngle(yaw-p.yaw)*amount; };
   const gait = (clip,cycle,weight) => Object.assign(r,{clip,q:cycle%1,weight});
   const leap = (q,up) => {
-    const clip = p.species === '鸭' ? 'fly' : ['青蛙','仓鼠'].includes(p.species) ? 'jump' : 'pounce';
+    const clip = ({鸭:'fly',青蛙:'jump',仓鼠:'jump',猫:'pounce',小恐龙:'run'})[p.species];
+    if (!clip) return;
     const f = p.species === '猫' ? mix(0.40,0.76,q) : mix(0.14,0.85,q);
     gait(clip,f,pulse(0,0.15,0.75,1,q));
     r.lift += arc(q)*up;

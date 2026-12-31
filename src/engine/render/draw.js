@@ -1,10 +1,10 @@
-import {sootFilter,drawFire} from './fire.js';
+import {sootFilter,drawFireJet,drawSinged} from './fire.js';
 import {drawChaseSweat} from './chase-sweat.js';
 import { shadeSurfaceAndOutline } from './lighting.js';
 import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, OUTLINE_R_MODEL, getSurface, clearSurface, softenSurface } from './surface.js';
 import { getGpuRenderer } from './gpu.js';
 import { TAU } from '../math.js';
-const {min, max, floor, ceil} = Math;
+const {min, max, floor, ceil, cos} = Math;
 
 function drawSkeletonOverlay(c, rig) {
   const bone = (a, b, col = '#148aa3') => {
@@ -29,6 +29,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   const outlineRadius = OUTLINE_R_MODEL * outlineScale / bodyScale;
   scale *= bodyScale;
   const {pose} = rig;
+  const rearJet = pose.fx?.jet > 0 && cos(pose.root.yaw) < -1e-6;
   if (pose.fx?.size != null) {
     if (pose.fx.size < 0.02) return rig;
     y -= pose.root.y * scale * (1-pose.fx.size)*0.927;
@@ -65,6 +66,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
 
     const rect = gpu.render(max(samples, gpuSamples), rig, skin.gpuSpec, decorate?.palette, outlineRadius);
     if (rect) {
+      if (rearJet) drawRearJet(c, x, y, scale, rig);
       c.save();
       c.imageSmoothingEnabled = true;
       c.imageSmoothingQuality = 'high';
@@ -80,7 +82,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
       c.save();
       c.translate(x, y);
       c.scale(scale, scale);
-      drawEffects(c, skin, rig, pose, debug);
+      drawEffects(c, skin, rig, pose, debug, rearJet);
       c.restore();
       return rig;
     }
@@ -100,6 +102,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   skin.shadow?.(c, rig, pose);
   c.restore();
 
+  if (rearJet) drawRearJet(c, x, y, scale, rig);
   if (s.xMin <= s.xMax && s.yMin <= s.yMax) {
     softenSurface(s);
     shadeSurfaceAndOutline(s, rig, material);
@@ -136,13 +139,23 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   c.save();
   c.translate(x, y);
   c.scale(scale, scale);
-  drawEffects(c, skin, rig, pose, debug);
+  drawEffects(c, skin, rig, pose, debug, rearJet);
   c.restore();
   return rig;
 }
 
-function drawEffects(c, skin, rig, pose, debug) {
-  if (pose.fx?.soot || pose.fx?.jet) drawFire(c,rig,pose.fx);
+function drawRearJet(c, x, y, scale, rig) {
+  // The sprite masks the base of the flame when the jet travels away from the camera.
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  drawFireJet(c, rig, rig.pose.fx);
+  c.restore();
+}
+
+function drawEffects(c, skin, rig, pose, debug, rearJet) {
+  if (pose.fx?.jet > 0 && !rearJet) drawFireJet(c, rig, pose.fx);
+  if (pose.fx?.soot) drawSinged(c, rig, pose.fx);
   skin.effects?.(c, rig, pose);
   drawChaseSweat(c, rig.joints.head, pose.fx);
   if (debug) drawSkeletonOverlay(c, rig);

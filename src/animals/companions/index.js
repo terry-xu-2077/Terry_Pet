@@ -1,24 +1,25 @@
 import {surpriseMotion,surprisePose} from '../../behavior/antics/surprises.js';
 import {defineAnimal} from '../../engine/runtime.js';
-import {TAU, smoothstep} from '../../engine/math.js';
-import {felineSkeleton, TAIL_SEGS} from '../cat/skeleton.js';
+import {TAU} from '../../engine/math.js';
+import {TAIL_SEGS} from '../cat/skeleton.js';
 import {buildCatSurface} from '../cat/geometry.js';
 import {drawFX, drawGroundShadow} from '../cat/effects.js';
 import {fur} from '../cat/material.js';
 import {birdSkeleton,birdSkin,isBird} from './birds.js';
-import {motionSet,companionDynamics} from './motions.js';
-import {Pose} from '../cat/pose.js';
+import {motionSet,companionDynamics,dinoKick,kickPlant} from './motions.js';
+import {Pose} from './pose.js';
 import {createPursuitBehavior} from '../cat/behavior.js';
 import {personalities} from '../cat/personality.js';
 import {coatPalette, packedColor} from '../coat-colors.js';
-import {signature} from './tricks.js';
-import {companionBones,pace} from './rig.js';
+import {speciesAction} from './actions.js';
+import {speciesSkeleton} from './rig.js';
+import {speciesPace,groundPace} from './locomotion.js';
 import {crabSkeleton,drawCrab} from './crab.js';
 import {dinoSkeleton} from './dino.js';
 import {expressions} from './expressions.js';
-import {garden,shapeGarden,buildGarden,gardenTrick} from './garden.js';
-import {buildFeatures, companionCoat} from './skin.js';
-import {addDogWag,solveDogTail} from './dog-tail.js';
+import {garden,buildGarden} from './garden.js';
+import {buildFeatures, buildMammalLegs, companionCoat} from './skin.js';
+import {addDogWag} from './dog-tail.js';
 
 // Variant numbers are mirrored by the WebGL coat functions.
 const breeds = [
@@ -51,16 +52,6 @@ const yawn = clips=>({label:'哈欠喷火',duration:2.05,frames:48,loop:false,po
   surpriseMotion({id:'fireYawn',cast:[],t},0,role);
   return surprisePose(clips.idle.pose(q),role);
 }});
-const peck = clips=>({label:'啄米',duration:1.45,frames:36,loop:false,pose(q) {
-  const p=clips.idle.pose(q);
-  const dip=Math.sin(q*Math.PI*3)**4;
-  p.head.y-=20*dip;
-  p.head.z+=10*dip;
-  p.head.pitch+=0.76*dip;
-  p.chest.y-=6*dip;
-  p.tail.side+=Math.sin(q*TAU*3)*0.45;
-  return p;
-}});
 const wag = clips=>({label:'摇尾讨好',duration:1.8,frames:36,loop:false,pose(q) {
   const p = clips.sit.pose(q);
   addDogWag(p.tail,q*TAU*5,0.87*Math.sin(Math.PI*q));
@@ -68,47 +59,21 @@ const wag = clips=>({label:'摇尾讨好',duration:1.8,frames:36,loop:false,pose
   p.mouth.open = Math.sin(Math.PI*q);
   return p;
 }});
-function skeletonFor(id,dog) {
+function skeletonFor(id) {
   if(id==='crab') return crabSkeleton;
   if(id==='dino') return dinoSkeleton;
   if(isBird(id)) return birdSkeleton(id);
-  // Adapt the common support points before IK. This also covers live locomotion,
-  // blended poses, keyboard play and the wardrobe.
-  return {bones:companionBones(id,Boolean(garden[id]),dog), constrain(source, root) {
-    const p = Pose.clone(source);
-    if (garden[id]) shapeGarden(p,id);
-    if (!p.fx.bicycle && (id === 'corgi' || id === 'dachshund')) {
-      const length = id === 'corgi' ? 1.18 : 1.52;
-      for (const key of ['chest','pelvis','head','legFL','legFR','legBL','legBR']) p[key].z *= length;
-      const down = smoothstep(13,22,p.pelvis.y)*(id === 'corgi' ? 6 : 9);
-      for (const key of ['chest','pelvis','head']) p[key].y -= down;
-    }
-    if (id === 'rabbit' && !p.fx.bicycle) {
-      const bounce = Math.max(0, p.legBL.y, p.legBR.y);
-      p.head.y += bounce*0.4;
-      p.chest.y += bounce*0.42;
-      p.earL.pitch -= bounce*0.04;
-      p.earR.pitch -= bounce*0.04;
-    }
-    if (id === 'cornSnake') {
-      p.head.y = 18 + p.head.y*0.36;
-      p.head.z = 23 + p.head.z*0.36;
-      p.head.x += Math.sin(p.tail.phase)*4;
-    }
-    const rig=felineSkeleton.constrain(p,root);
-    if(dog) rig.dogTail=solveDogTail(rig,id);
-    if(id==='snail') rig.headSize*=0.81;
-    return rig;
-  }};
+  return speciesSkeleton(id);
 }
 function companion([variant,id,label,species,bodyScale,temper]) {
   const dog = species === '犬';
   const {clips,stride}=motionSet(id,dog);
   if(dog) clips.wag=wag(clips);
   if(id==='dino') clips.yawn=yawn(clips);
-  if(id==='chick') clips.peck=peck(clips);
-  const special=garden[id]?gardenTrick(id,clips):signature(id,clips);
-  if(special) clips.trick=special;
+  if(id==='chick') clips.peck={label:'啄米',duration:1.45,frames:36,loop:false,pose:q=>speciesAction(id,'peck',Pose.rest(),q)};
+  const trick= garden[id]??({raccoon:'搓搓小手',cockatiel:'竖冠点头',cornSnake:'探头吐信',lamb:'甩甩绒毛',rabbit:'侧耳听声'})[id];
+  if(trick) clips.trick={label:trick,duration:id==='chameleon'?1.25:2.05,frames:48,loop:false,next:'idle',pose:q=>speciesAction(id,'trick',Pose.rest(),q)};
+  const special=clips.trick;
   function createSkin(colors) {
     if(isBird(id)) return birdSkin(id,colors);
     const rim = id==='dino' ? '#253e36' : id==='gecko' ? '#ffe7ab' : '#fff7e6';
@@ -124,7 +89,10 @@ function companion([variant,id,label,species,bodyScale,temper]) {
         }
         buildCatSurface(s,rig,coat);
         if (garden[id]) buildGarden(s,rig,id);
-        else buildFeatures(s,rig,id,dog);
+        else {
+          if(dog||['rabbit','raccoon','lamb'].includes(id)) buildMammalLegs(s,rig,id);
+          buildFeatures(s,rig,id,dog);
+        }
         expressions(s,rig,id);
       },
       material:fur(coat,palette,tailCols), shadow:drawGroundShadow,
@@ -132,11 +100,11 @@ function companion([variant,id,label,species,bodyScale,temper]) {
       gpuSpec:{kind:'cat',variant,palette,tailCols}
     };
   }
-  return {...defineAnimal({id,label,pose:Pose,skeleton:skeletonFor(id,dog),clips,bodyScale,skin:createSkin()}),
-    createSkin,species,call:'greet',createBehavior:(animal,world,rng)=>createPursuitBehavior(animal,world,rng,companionDynamics(animal)),intercept:'pounce',tap:special?'trick':id==='chick'?'peck':'pawLeft',
-    gaitPose:stride,pace:pace[id],
-    personality:{...personalities[temper]},hints:['移动鼠标引导宠物 · 轻抚头顶','点击地面互动 · 拖动抛出网球'],
-    actions:[...(special?[['trick',special.label,'trick',35,0.42]]:[]),['follow','自由跟随','walk',70,0.2],['sit','坐下','sit',0,0],['greet','打招呼','greet',-15,0.42],
-      ['roll',clips.roll.label,'roll',35,0.25],['tennis','玩网球','run',65,0.3],['sleep','睡觉','sleep',0,0.25]]};
+  return {...defineAnimal({id,label,pose:Pose,skeleton:skeletonFor(id),clips,bodyScale,groundContact:p=>p.fx.tuck,skin:createSkin()}),
+    createSkin,species,call:'greet',createBehavior:(animal,world,rng)=>createPursuitBehavior(animal,world,rng,companionDynamics(animal)),...(id==='dino'?{intercept:'pounce',sampleKick:dinoKick,kickPlant}:dog?{ballStrike:'ballNudge'}:{}),tap:special?'trick':id==='chick'?'peck':'pawLeft',
+    gaitPose:stride,pace:id==='dino'?{walk:76,run:245}:groundPace(id,bodyScale)??speciesPace[id],
+    personality:{...personalities[temper]},hints:['移动鼠标引导宠物 · 轻抚头顶',dog||id==='dino'?'点击地面互动 · 拖动抛出网球':'点击地面互动 · 打开动作面板看招牌动作'],
+    actions:[...(special?[['trick',special.label,'trick',35,0.42]]:[]),['follow','自由跟随','walk',70,0.2],['sit',id==='dino'?'坐下':clips.sit.label,'sit',0,0],['greet','打招呼','greet',-15,0.42],
+      ['roll',clips.roll.label,'roll',35,0.25],...(dog||id==='dino'?[['tennis','玩网球','run',65,0.3]]:[]),['sleep','睡觉','sleep',0,0.25]]};
 }
 export const companions = breeds.map(companion);

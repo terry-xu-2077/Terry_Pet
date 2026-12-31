@@ -8,6 +8,20 @@ export const swallowAt = 0.6;
 const fireRange = 176;
 const progress = (a,b,t) => clamp((t-a)/(b-a));
 const pulse = (a,b,c,d,t) => ease(a,b,t)*(1-ease(c,d,t));
+const fireJet = t => ({
+  jet:pulse(0.7,0.87,1.33,1.63,t),
+  reach:(fireRange-35)*progress(0.74,1.18,t)
+});
+export const runningFireDuration = 1.63-0.7;
+
+export function applyRunningFire(p, elapsed) {
+  const {jet,reach}=fireJet(elapsed+0.7);
+  p.head.yaw*=1-jet;
+  p.head.pitch-=0.16*jet;
+  p.mouth.open=mix(p.mouth.open,0.9,jet);
+  Object.assign(p.fx,{jet,reach,jetTime:elapsed});
+}
+
 export function sceneDuration(scene) {
   if (scene.station) return scene.station.arrive+stationTime(scene.station)+1.02;
   if (scene.id === 'cheekPouch') return scene.spit_at + (scene.cast[1].species === '仓鼠' ? 2.3 : 1.25);
@@ -31,8 +45,7 @@ export function surpriseMotion(scene,i,r) {
   if (id==='fireYawn') {
     if (!i) {
       r.yawn=pulse(0.1,0.78,1.35,1.9,t);
-      r.jet=pulse(0.7,0.87,1.33,1.63,t);
-      r.reach=(fireRange-35)*progress(0.74,1.18,t);
+      Object.assign(r,fireJet(t));
       r.depth=r.jet>0 ? 2 : 0;
     } else {
       const {hit,heat}=fireExposure(a,scene.cast[i]);

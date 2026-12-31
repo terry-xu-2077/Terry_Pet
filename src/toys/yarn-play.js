@@ -1,3 +1,4 @@
+import {playsBall} from '../animals/ball-play.js';
 import {ballAccident, driveStunt, startStunt} from '../behavior/antics/ball.js';
 import {antics} from '../behavior/antics/journal.js';
 import {ballAimSpreadFactor, ballIsApproaching, ballReactionDelay} from '../engine/athletic-traits.js';
@@ -24,7 +25,7 @@ function bestChaser(pets, toy, skip, interestDriven) {
   const lead = interestDriven ? ballTravel(0.28) : 0;
   const target = lead ? {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead} : toy;
   const score = pet => distance(pet, target) / pet.scale / (1 + (interestDriven ? 0.65 * (pet.ball_interest ?? 0) : 0));
-  return pets.filter(pet => pet.slot !== skip && pet.want_yarn && pet.play_available && !pet.airborne &&
+  return pets.filter(pet => pet.slot !== skip && pet.want_yarn && pet.play_available && !pet.airborne && (!pet.species || playsBall(pet.species)) &&
     (interestDriven || distance(pet, toy) <= yarnNoticeRadius(pet.ball_drive) * pet.scale))
     .sort((a, b) => score(a) - score(b))[0];
 }
@@ -68,7 +69,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     const autonomous = interestDriven && invited === 'interested';
     if (!job && invited && time >= next &&
         (autonomous || invited === 'group' || rollingSpeed < (invited === 'solo' ? 255 : 19))) {
-      const ready = pets.filter(pet => pet.play_available && !pet.airborne);
+      const ready = pets.filter(pet => pet.play_available && !pet.airborne && (!pet.species || playsBall(pet.species)));
       ready.sort((a, b) => distance(a, toy) - distance(b, toy));
       const pet = autonomous || invited === 'group' ? chaser(ready, toy) :
         owner === undefined ? ready[0] : ready.find(other => other.slot === owner);
@@ -77,7 +78,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
           distance(other, toy) < 510 * pet.scale);
         if (invited === 'pass' && !partner) return {};
         const passing = (invited === 'pass' || invited === true && passesNext) && partner;
-        const fetch = autonomous && !pet.is_duck && rollingSpeed < 18 * pet.scale &&
+        const fetch = autonomous && rollingSpeed < 18 * pet.scale &&
           cursor && distance(pet, cursor) <= 260 * pet.scale &&
           !chaser(ready, toy, pet.slot) && random() < 0.18;
         const free_play = (autonomous && !fetch) || invited === 'solo' || invited === 'group';
@@ -129,7 +130,8 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     }
     if (pet?.keeps_yarn && job.seed_interest === pet.slot) job.seed_interest = null;
     const partner = pets.find(entry => entry.slot === job.partner);
-    if (!pet?.play_available || pet.airborne || (job.partner !== null && (!partner?.play_available || partner.airborne))) {
+    if (!pet?.play_available || pet.airborne || (pet.species && !playsBall(pet.species)) ||
+        (job.partner !== null && (!partner?.play_available || partner.airborne || (partner.species && !playsBall(partner.species))))) {
       cancel(pet, 2);
       return {};
     }
@@ -178,12 +180,12 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
     const elapsed = time - job.since;
     let launched = false;
     const range = distance(pet, toy);
-    const incoming = pet.intercept == null && !pet.is_duck && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
+    const incoming = pet.intercept == null && range <= 285 * pet.scale && ballIsApproaching(pet, toy, pet.scale);
     job.incomingSince = incoming ? job.incomingSince ?? time : null;
     const reacted = !incoming || time - job.incomingSince >= ballReactionDelay(pet.agility);
-    const canPounce = () => pet.aerial_clear === false ? false :
+    const canPounce = () => pet.aerial_clear === false || pet.species === '犬' ? false :
       aerial ? aerial.canStart(pet, range, facing(pet, toy), rollingSpeed) :
-      !pet.is_duck && pet.running && pet.ball_interest >= 0.78 && rollingSpeed > 65 * pet.scale &&
+      pet.running && pet.ball_interest >= 0.78 && rollingSpeed > 65 * pet.scale &&
       range >= 82 * pet.scale && range <= 285 * pet.scale && facing(pet, toy) < 0.65;
     if (job.phase === 'seek') {
       if (!job.approach || range < job.approach.range - 10 * pet.scale) {
@@ -213,7 +215,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
         setPhase(partner || job.free_play ? 'swat' : 'lift');
       }
     } else if (job.phase === 'pounce') {
-      const leap = pet.is_duck && aerial ? aerial.flight : pounceLeap;
+      const leap = pounceLeap;
       if (aerial && pet.aerial_clear === false) setPhase('recover');
       else {
         if (!job.pounceContact && elapsed >= leap.impact) {
@@ -225,11 +227,7 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
             launched = true;
           }
         }
-        // The flight clip already includes wing folding and a landing squat.
-        if (elapsed >= leap.duration) {
-          if (pet.is_duck) resumePlay();
-          else setPhase('recover');
-        }
+        if (elapsed >= leap.duration) setPhase('recover');
       }
     } else if (job.phase === 'lift' && elapsed >= pickupDuration) {
       setPhase('carry');
@@ -240,11 +238,8 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
         setPhase('drop');
       }
     } else if (job.phase === 'drop' && elapsed >= 0.64) {
-      if (pet.is_duck) finish(18);
-      else {
-        job.offerFor = 1 + 4 * random();
-        setPhase('offer');
-      }
+      job.offerFor = 1 + 4 * random();
+      setPhase('offer');
     } else if (job.phase === 'offer') {
       const tossed = rollingSpeed > 20 * pet.scale;
       if (tossed && !interestDriven) finish(9);
@@ -301,18 +296,19 @@ export function createYarnPlay(random = Math.random, {interestDriven = false, ae
   return {advance, finish};
 }
 
-export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35, takeoffPhase = 0.46) {
+export function moveYarnPounce(job, actor, toy, scale, dt, bounds, reach = 35, takeoffPhase = 0.46, plantPhase = pouncePhase) {
+  const plantTime=plantPhase*pounceDuration;
   const elapsed = job.elapsed;
   const lead = ballTravel(Math.max(0, pounceImpact - elapsed));
   const aim = {x: toy.x + toy.vx * lead, y: toy.y + toy.vy * lead};
   const angle = Math.atan2(aim.x - actor.x, aim.y - actor.y);
-  if (elapsed < pounceImpact) {
+  if (elapsed < plantTime) {
     actor.yaw = wrapAngle(actor.yaw + clamp(wrapAngle(angle - actor.yaw), -6 * dt, 6 * dt));
   }
-  if (elapsed < takeoffPhase * pounceDuration || elapsed > pounceImpact) return;
+  if (elapsed < takeoffPhase * pounceDuration || elapsed > plantTime) return;
   const gap = distance(actor, aim) - reach * scale;
   if (gap <= 0) return;
-  const step = Math.min(gap, 1040 * dt * scale, gap * dt / Math.max(0.035, pounceImpact - elapsed));
+  const step = Math.min(gap, 1040 * dt * scale, gap * dt / Math.max(0.035, plantTime - elapsed));
   Object.assign(actor, bounds(actor.x + Math.sin(angle) * step, actor.y + Math.cos(angle) * step));
   actor.speed = 0;
 }
@@ -348,10 +344,12 @@ export function yarnChaseGuide(actor, toy, slot, scale) {
 }
 
 export function yarnPlayPose(animal, pose, job, strike) {
+  if (!playsBall(animal.species)) return pose;
+  const ballStrike=animal.ballStrike ?? (animal.species === '猫' ? 'pawLeft' : animal.tap);
   if (strike !== null) {
     const progress = strike / strikeTime;
     const phase = mix(strikePhase, 1, progress);
-    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : animal.tap, phase, pose.root.yaw),
+    return animal.pose.lerp(pose, animal.sample(ballStrike, phase, pose.root.yaw),
       1 - smoothstep(0.45, 1, progress));
   }
   if (!job) return pose;
@@ -359,7 +357,9 @@ export function yarnPlayPose(animal, pose, job, strike) {
   const interceptClip = animal.intercept;
   if (phase === 'pounce' && animal.clips[interceptClip]) {
     const progress = clamp(elapsed / pounceDuration);
-    return animal.pose.lerp(pose, animal.sample(interceptClip, progress, pose.root.yaw),
+    const action=animal.sampleKick?
+      animal.sampleKick(progress,job.kickPhase??(pose.fx.stride?-pose.tail.phase/(2*Math.PI):.5),pose.root.yaw):animal.sample(interceptClip,progress,pose.root.yaw);
+    return animal.pose.lerp(pose, action,
       smoothstep(0, 0.10, progress) * (1 - smoothstep(0.88, 1, progress)));
   }
   if (phase === 'lift' || phase === 'drop') {
@@ -372,13 +372,13 @@ export function yarnPlayPose(animal, pose, job, strike) {
       return pose;
     }
     const dip = smoothstep(0, 0.42, progress) * (1 - smoothstep(0.62, 1, progress));
-    const pickup = animal.sample(animal.species === '猫' ? 'eat' : animal.tap, animal.species === '猫' ? 0.5 : 0.48, pose.root.yaw);
+    const pickup = animal.sample(animal.species === '猫' ? 'eat' : ballStrike, animal.species === '猫' ? 0.5 : 0.48, pose.root.yaw);
     if (pickup.mouth) pickup.mouth.open = phase === 'lift' && progress < 0.48 ? 0.13 : 0.03;
     return animal.pose.lerp(pose, pickup, dip);
   }
   if (phase === 'swat') {
     const progress = Math.min(strikePhase, elapsed * strikePhase / swatTime);
-    return animal.pose.lerp(pose, animal.sample(animal.species === '猫' ? 'pawLeft' : animal.tap, progress, pose.root.yaw),
+    return animal.pose.lerp(pose, animal.sample(ballStrike, progress, pose.root.yaw),
       smoothstep(0, 0.18, elapsed));
   }
   if (phase === 'carry') {
@@ -393,8 +393,16 @@ export function yarnPlayPose(animal, pose, job, strike) {
 
 export function createYarnPoseLayer() {
   const layer = createPoseLayer();
+  let kickPhase,lastKickTime;
   return (animal, pose, dt, actor, scale, job, strike, contact, sample = yarnPlayPose) => {
     const phase = job?.phase;
+    if(phase==='pounce'&&animal.sampleKick){
+      // Jobs arrive as fresh snapshots. Retain the entry step on this
+      // player's layer instead of reselecting a leg as the actor brakes.
+      if(kickPhase==null||job.elapsed<lastKickTime)kickPhase=actor.gaitPhase??actor.progress??.5;
+      lastKickTime=job.elapsed;
+      job={...job,kickPhase:job.kickPhase??kickPhase};
+    }else kickPhase=undefined;
     const key = strike != null ? 'strike' : animatedPhases.has(phase) ? phase : null;
     return layer.apply(animal, pose, dt, key, base =>
       aimTongue(sample(animal, base, job, strike ?? null), actor, contact, scale));

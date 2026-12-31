@@ -27,6 +27,8 @@ export function solveDogTail(rig,id) {
   const {tail,fx}=rig.pose;
   const rear=frame(rig.hips,rig.bodyAxes);
   let x=0,y=id==='corgi'?3:5,z=id==='corgi'?-13:-12;
+  const tuck=fx.tuck??0;
+  z+=4*tuck;
   const points=[rear.at(x,y,z)];
   for(let i=0;i<count;i++) {
     const t=i/Math.max(1,count-1), delay=lag*t;
@@ -34,9 +36,13 @@ export function solveDogTail(rig,id) {
     const side=clamp(tail.side+wag*mix(0.63,1,t)*swing+(tail.flexSide?.[i]??0),-1.25,1.25);
     const liftWave=(tail.wagCos*cos(delay)+tail.wagSin*sin(delay))*0.22*t;
     const pitch=rise+curl*(i+0.5)/count+liftWave+(tail.flexUp?.[i]??0)-0.26*fx.zzz;
-    x+=step*sin(side)*cos(pitch);
-    y+=step*sin(pitch);
-    z-=step*cos(side)*cos(pitch);
+    // Blend tangent vectors so a curled tail stays curved during the tuck.
+    const bend=1.38+(i+.5)*step/17;
+    const dx=mix(sin(side)*cos(pitch),sin(bend),tuck);
+    const dy=mix(sin(pitch),.13,tuck);
+    const dz=mix(-cos(side)*cos(pitch),-cos(bend),tuck);
+    const span=step/Math.max(.001,Math.hypot(dx,dy,dz));
+    x+=dx*span;y+=dy*span;z+=dz*span;
     points.push(rear.at(x,y,z));
   }
   return points;

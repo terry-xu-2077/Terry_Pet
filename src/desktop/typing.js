@@ -1,6 +1,8 @@
+import {canine} from '../animals/companions/locomotion.js';
+import {isBird} from '../animals/companions/birds.js';
 import {IDLE_0} from '../animals/cat/locomotion.js';
 import {TAIL_BONES} from '../animals/cat/skeleton.js';
-import {CAM_AXES, DEG, mix, smoothstep, TAU, turnAxes} from '../engine/math.js';
+import {CAM_AXES, DEG, invAxes, sub3, V3, mix, smoothstep, TAU, turnAxes} from '../engine/math.js';
 
 const keyboardDepth = 26;
 const keyHeight = 3;
@@ -8,6 +10,9 @@ const leftKey = 8;
 const rightKey = 3;
 const keySpacing = 3.35;
 const keyX = index => (index - 5.5) * keySpacing;
+const keyPress = phase => smoothstep(0.35,0.40,phase)*(1-smoothstep(0.52,0.68,phase));
+const beakKey = new Set(['鸭','小鸡','玄凤鹦鹉']);
+const keyWatchers = new Set(['小羊','螃蟹','蜗牛','蜜蜂','乌龟','守宫','变色龙','玉米蛇']);
 
 export function withinDesktopTypingRange(actor, point, displayScale) {
   return Math.hypot(actor.x - point.x, actor.y - point.y) <= 500 * displayScale;
@@ -33,10 +38,40 @@ export function desktopTypingPose(animal, yaw, beat, time = 0, tailSide = typing
   }
   if (animal.gaitPose) {
     const left=Math.floor(beat)%2===0;
-    const pose=animal.sample(left?'pawLeft':'pawRight',phase,yaw);
-    pose.head.pitch+=0.18;
-    pose.eyes.lookY=-0.55;
-    return pose;
+    const press=keyPress(phase);
+    const pose=animal.sample('sit',(time%3)/3,yaw);
+    pose.eyes.lookY=-.65;
+    if (canine[animal.id]||animal.id==='rabbit'||animal.id==='raccoon') {
+      const held=left?'legFL':'legFR',idle=left?'legFR':'legFL';
+      const [height,length]=canine[animal.id]??[1,1];
+      pose.chest.y-=5+1.5*(1-height);
+      pose.chest.z+=3.5;
+      pose.head.y-=10;pose.head.z+=4;pose.head.pitch=.29;
+      pose.chest.x+=left?-2:2;
+      Object.assign(pose[held],{x:keyX(left?leftKey:rightKey),
+        y:5.4-3.6*press,z:keyboardDepth-1-15.5*(length-1),curl:.12*(1-press)});
+      pose[idle].z=Math.min(pose[idle].z,keyboardDepth-11-15.5*(length-1));
+      return pose;
+    }
+    if (isBird(animal.id)) {
+      const chick=animal.id==='chick',tilt=.24+1.01*press;
+      pose.head.yaw=0;pose.head.roll=0;pose.head.pitch=tilt;
+      // Align the beak with the center key at the deepest part of the peck.
+      const rig=animal.solve(pose);
+      const axes=turnAxes(CAM_AXES,yaw,0,0);
+      const bill=invAxes(axes,sub3(rig.joints.bill,rig.joints.root));
+      const goal=V3(keyX(5),4+13*(1-press),keyboardDepth);
+      pose.head.x+=goal.x-bill.x;
+      pose.head.y+=(goal.y-bill.y)/.65;
+      pose.head.z+=(goal.z-bill.z)/.82;
+      if(!chick)pose.earL.pitch=.69+.45*press;
+      return pose;
+    }
+    // Species without a suitable pressing limb watch the keys from their own rest pose.
+    const watch=animal.sample('loading',phase,yaw);
+    watch.head.pitch+=.19;
+    watch.eyes.lookY=-.68;
+    return watch;
   }
   if (animal.species === '青蛙') {
     const pose = animal.sample('idle', (time % 3.1) / 3.1, yaw);
@@ -202,8 +237,8 @@ export function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species, opacit
 
   prism(-22, -11.5, 44, 23, -1.5, 1.8, '#dededb', '#9b9b96', 1.9);
   const phase = beat % 1;
-  const press = smoothstep(0.35, 0.40, phase) * (1 - smoothstep(0.52, 0.68, phase));
-  const pressed = species !== '鸭' ? (Math.floor(beat) % 2 === 0 ? leftKey : rightKey) : 5;
+  const press = keyWatchers.has(species)?0:keyPress(phase);
+  const pressed = beakKey.has(species)?5:Math.floor(beat)%2===0?leftKey:rightKey;
   const keys = [];
   for (let row = 0; row < 3; row++) {
     for (let key = 0; key < 12; key++) {

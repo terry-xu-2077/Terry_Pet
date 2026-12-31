@@ -1,8 +1,9 @@
+import {playsBall} from '../ball-play.js';
 import {advanceRunFatigue, ballIsApproaching, ballReactionDelay} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
 import { updateDynamics, applyDynamics } from './dynamics.js';
 import { steer } from '../../engine/motion.js';
-import { ballTravel, hitBall } from '../../toys/ball.js';
+import { ballTravel, hitBall, pouncePhase } from '../../toys/ball.js';
 import { createPlayer } from '../../engine/runtime.js';
 import { clipPet } from './interaction.js';
 import { evalLocomotion } from './locomotion.js';
@@ -29,6 +30,9 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
   const groom=dynamics?'groom':'wash', quietAction=dynamics?'groom':'knead';
   const player = createPlayer(animal, {
     sampleLive(name, progress) {
+      if(name==='pounce'&&animal.sampleKick&&cat.pounce){
+        return animal.sampleKick(progress,cat.pounce.phase);
+      }
       if (name === 'walk' || name === 'run') {
         return dynamics ? animal.gaitPose(cat.gaitPhase,cat.gaitMix) : evalLocomotion(cat.gaitMix,cat.gaitPhase);
       }
@@ -134,6 +138,18 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
 
   function selectMode(id, perform = false) {
     const {toy, simTime} = world;
+    const alternate = dynamics?.alternateGreeting;
+    if (alternate && id === animal.call && !cat.grabbed) {
+      if (random() < alternate.chance) {
+        id = alternate.clip;
+        perform = true;
+        if (cat.clip === id) cat.clipTime = 0;
+      }
+      if (perform || cat.clip === alternate.clip) {
+        perform = true;
+        cat.meowTime = -1;
+      }
+    }
     if ((id === 'meow' || id === 'greet') && !perform) {
       // Head-only meow overlays cleanly onto sit, walk, stretch, idle and grabbed without breaking posture.
       cat.meowTime = 0;
@@ -158,7 +174,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
       cat.pendingHit = null;
       cat.petWasSitting = id === 'pet';
       cat.petLean = id === 'pet' ? 0.3 : 0;
-      cat.pounce = id === 'pounce' ? {hitDone: false} : null;
+      cat.pounce = id === 'pounce' ? {hitDone: false,phase:cat.gaitPhase} : null;
       transitionTo(id, 0.18);
     } else if (id === 'sit') transitionTo('sit', 0.22);
     else if (id === 'paw') transitionTo(sin(cat.yaw) >= 0 ? 'pawLeft' : 'pawRight', 0.10);
@@ -173,6 +189,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     else if (id === 'drink') transitionTo('drink', 0.22);
     else if (id === 'eat' || id === 'beg') transitionTo(id, 0.22);
     else if (id === 'tennis') {
+      if (!playsBall(animal.species)) return selectMode('follow');
       cat.ballInterest = 1;
       cat.nextBallHit = simTime;
       if (abs(toy.vx) < 20) toy.vx = toy.x > cat.x ? -95 : 95;
@@ -184,6 +201,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
   }
 
   function update(dt) {
+    if (!playsBall(animal.species)) cat.autoPlay = false;
     const {width, leftX = 0, scale, topY, bottomY, pointer, rawCursor, dragId, toy, simTime, bounds} = world;
     cat.quirkCooldown = max(0, cat.quirkCooldown - dt);
     if (cat.meowTime >= 0) {
@@ -249,7 +267,11 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
       const eta = speedSq > (240 * scale) ** 2 ? (dx * toy.vx + dy * toy.vy) / speedSq : -1;
       if (eta > 0.22 && eta < 0.48 && hypot(dx - toy.vx * eta, dy - toy.vy * eta) < 29 * scale) {
         const front = dx * sin(cat.yaw) + dy * cos(cat.yaw) < 0;
-        selectMode(front ? 'roll' : 'rollForward');
+        if (!dynamics || dynamics.rollDodge) selectMode(front ? 'roll' : 'rollForward');
+        else if (dynamics.startle) {
+          cat.rollCooldown = 7;
+          selectMode(dynamics.startle, true);
+        }
       }
     }
     if (cat.clip === 'roll' || cat.clip === 'rollForward') {
@@ -301,6 +323,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     }
 
     const playingBall = cat.mode === 'tennis' || cat.autoPlay;
+    if (!playingBall) cat.pounceArmed = false;
     const chasing = (cat.mode === 'follow' || playingBall) && !isPetting && !cat.autoStretch;
     const ballGroundX = toy.x;
     const ballGroundY = toy.y + 17 * scale;
@@ -347,7 +370,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     const isSleeping = cat.clip === 'sleep' || cat.clip === 'lieDown';
     const isWaking   = cat.clip === 'wake';
     const isQuirk    = cat.clip === groom || cat.clip === quietAction;
-    let isSwiping    = cat.clip === 'pawLeft' || cat.clip === 'pawRight' || cat.clip === 'pawBoth';
+    let isSwiping    = cat.clip === 'pawLeft' || cat.clip === 'pawRight' || cat.clip === 'pawBoth' || cat.clip === animal.ballStrike;
     let isPouncing   = cat.clip === 'pounce';
 
     // Hidden ball-interest fatigue while playing, and gradual recovery while resting.
@@ -381,7 +404,8 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     if (isPouncing) {
       const qP = curDef.duration > 0 ? cat.clipTime / curDef.duration : 1;
       if (cat.pounce) {
-        const remLand = max(0, (0.72 - qP) * curDef.duration);
+        const plant = animal.kickPlant ?? .73;
+        const remLand = max(0, ((animal.sampleKick?pouncePhase:.72) - qP) * curDef.duration);
         const dampInt = ballTravel(remLand);
         const aimX = playingBall ? clamp(toy.x + toy.vx * dampInt, leftX + 96 * scale, leftX + width - 96 * scale) : (target ? target.x : cat.x);
         const aimY = playingBall ? clamp(ballGroundY + toy.vy * dampInt, topY, bottomY) : (target ? target.y : cat.y);
@@ -395,22 +419,22 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
             const pErr = wrapAngle(aHead - cat.yaw);
             cat.yaw = wrapAngle(cat.yaw + clamp(pErr * 9, -540 * DEG, 540 * DEG) * dt);
           }
-        } else if (qP >= takeoff && qP <= 0.73) {
+        } else if (qP >= takeoff && qP <= plant) {
           const pErr = wrapAngle(aHead - cat.yaw);
           cat.yaw = wrapAngle(cat.yaw + clamp(pErr * 6, -360 * DEG, 360 * DEG) * dt);
-          const reach = animal.id === 'dino' ? 48 : 30;
+          const reach = animal.sampleKick ? 53 : 30;
           const landX = aimX - sin(cat.yaw) * reach * scale;
           const landY = aimY - cos(cat.yaw) * reach * SE * scale;
           const ldx = landX - cat.x, ldy = landY - cat.y;
           const lDist = hypot(ldx, ldy);
-          const remT = max(0.04, (0.73 - qP) * curDef.duration);
+          const remT = max(0.04, (plant - qP) * curDef.duration);
           const moveStep = min(lDist, min(1150 * scale, lDist / remT * 1.15) * dt);
           if (lDist > 0.5) {
             const nextP = bounds(cat.x + (ldx / lDist) * moveStep, cat.y + (ldy / lDist) * moveStep);
             cat.x = nextP.x; cat.y = nextP.y;
           }
         }
-        if (!cat.pounce.hitDone && qP >= 0.71) {
+        if (!cat.pounce.hitDone && qP >= (animal.sampleKick?pouncePhase:.71)) {
           cat.pounce.hitDone = true;
           if (playingBall && dragId === null && hypot(toy.x - cat.x, ballGroundY - cat.y) < stopDist + 68 * scale) {
             launchBallAway(2.8 + random() * 1.1);
@@ -425,7 +449,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     }
 
     // Conditional pounce trigger when target leaves close range
-    if (chasing && target && !shot && (playingBall || world.allowCursorPounce !== false)
+    if (animal.intercept === 'pounce' && playingBall && target && !shot
         && !isSleeping && !isWaking && !isPouncing) {
       if (dist < 100 * scale) {
         cat.pounceArmed = true;
@@ -436,7 +460,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
           const eager = playingBall && cat.ballInterest >= 0.7 ? 0.25 + 0.3 * clinginess(personality) : 0;
           cat.pounceCooldown = simTime + (2.6 + random() * 2.8) * (1 - 0.5 * eager / 0.55);
           if (random() < 0.30 + personality.playful * 0.34 + eager) {
-            cat.pounce = {dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false};
+            cat.pounce = {phase:cat.gaitPhase,dist: clamp(dist - stopDist * 0.6, 80 * scale, 260 * scale), hitDone: false};
             cat.following = false;
             cat.speed = 0;
             isPouncing = true;
@@ -486,7 +510,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
       cat.following = false;
       cat.speed *= 0.25;
       isSwiping = true;
-      transitionTo(hitClip, 0.08);
+      transitionTo(animal.ballStrike ?? hitClip, 0.08);
     }
 
     // Steering & locomotion
@@ -494,7 +518,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     const ballAim = playingBall && (shot ? shot.ready : dist > 16 * scale && dist < stopDist + 48 * scale);
     const movement = steer(cat, dt, animal.pace ? {...motion,...animal.pace} : motion, {
       heading, canMove, aim: ballAim, dist, stopDist, scale, speedFactor: world.speedFactor,
-      pursuit: world.pursuit ?? (shot && !shot.ready ? dynamics?.shotPursuit : undefined),
+      pursuit: world.pursuit,
       bounds, externalMotion: isPouncing, runTired: cat.runTired
     });
     const moved = hypot(cat.x - prevX, cat.y - prevY);
@@ -503,7 +527,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     cat.travelVz = ((cat.y - prevY) * invScale) / max(0.004, dt);
 
     advanceDynamics(cat, dt, {
-      ...movement, random, scale, moved, isSwiping, target, heading, isSleeping
+      ...movement, random, scale, moved, canMove, isSwiping, target, heading, isSleeping
     });
 
     advanceRunFatigue(cat, dt, canMove && cat.gaitMix > 0.45, personality.endurance);
@@ -532,7 +556,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
           } else if ((cat.clip === 'idle' || cat.clip === 'sit') && cat.restTime < kneadAt && cat.restTime >= cat.nextIdleAct && cat.quirkCooldown <= 0) {
             // Personality-driven autonomous idle behaviors: meow, stretch, or wander off to play with the ball.
             cat.nextIdleAct = cat.restTime + mix(personality.idleMin, personality.idleMax, random());
-            const canBall = world.allowIdleBallPlay !== false && dragId === null
+            const canBall = playsBall(animal.species) && world.allowIdleBallPlay !== false && dragId === null
               && cat.ballInterest >= personality.ballThreshold + 0.18;
             const wMeow = personality.talkative;
             const wStretch = (0.30 + personality.lazy * 0.65) + (cat.justWoke ? 7 : 0);

@@ -27,7 +27,7 @@ test('Every companion clip solves finite, complete skeletons at every frame and 
 
 test('Non-quadrupeds have their own moving joints and no invisible planting feet',()=>{
   for(const [id,key,feet] of [['crab','crabL2Tip',0],['snail','antennaL',0],['bee','wingTipR',0],
-    ['cornSnake','coil18',0],['gecko','coil25',2],['chameleon','coil40',4],['turtle','legBLToe',4],
+    ['cornSnake','coil18',0],['gecko','coil25',4],['chameleon','coil40',4],['turtle','legBLToe',4],
     ['chick','leftTip',2],['cockatiel','rightTip',2],['dino','tail5',2],['raccoon','tail6',4]]) {
     const a=companions.find(a=>a.id===id);
     assert.equal(a.feet.length,feet);
@@ -35,7 +35,7 @@ test('Non-quadrupeds have their own moving joints and no invisible planting feet
     assert.ok(from.joints[key],id);
     assert.notDeepEqual(from.joints[key],to.joints[key],id);
     if (id==='crab') assert.ok(Math.abs(from.pose.root.yaw+Math.PI/2)<0.05);
-    if (a.clips.trick) assert.ok(a.sample('trick',0.45).fx.flourish>0.1);
+    if(a.clips.trick) assert.notDeepEqual(a.solve(a.sample('trick',.45)).joints,a.solve(a.sample('idle',.45)).joints,id);
   }
 });
 

@@ -422,63 +422,46 @@ test('A manual hamster sprint covers ground, then releases control without loopi
   assert.equal(actor.speed, 0);
 });
 
-test('The shared ball coordinator keeps a running hamster grounded', t => {
+test('The shared ball coordinator declines hamster ball invitations', t => {
   const {pet} = desktop(t, 'goldenHamster', {slot:1});
   const point = {...pet.petPoint(),slot:1,x:0,y:0,yaw:0,play_available:true,want_yarn:true,keeps_yarn:true,
     running:true,ball_interest:0.98};
   const controller = createBallPlay(() => 0.5);
   const toy = {x:0,y:170,vx:0,vy:90};
   const world = {toy,pets:[point],land:(x,y)=>({x,y}),invited:'interested'};
-  assert.equal(controller.advance(dt, world).job.phase, 'seek');
-  Object.assign(toy, {y:35,vy:0});
-  assert.equal(controller.advance(dt, world).job.phase, 'swat');
-  assert.equal(controller.advance(0.33, world).launched, true);
+  assert.equal(controller.advance(dt,world).job,undefined);
+  assert.equal(controller.advance(dt,{...world,invited:'group'}).job,undefined);
+  assert.equal(controller.advance(dt,{...world,invited:'fetch',owner:1}).job,undefined);
 });
 
 for (const id of ['goldenHamster', 'silverHamster', 'greyHamster']) {
-  test(id + ' sprints on the ground in a secondary slot and pushes an extra ball', t => {
-    const {pet, actor, frame, step, scale} = desktop(t, id, {slot:1});
+  test(id + ' ignores fresh extra ball cues in a secondary slot', t => {
+    const {pet, actor, frame, step} = desktop(t, id, {slot:1});
     extraBall(frame, actor);
-    let sprint = false, hit;
-    for (let i = 0; i < 160 && !hit; i++) {
+    for(let i=0;i<160;i++){
       step();
-      if (actor.clip === 'run' && actor.speed > 230 * scale) sprint = true;
-      assert.equal(pet.petPoint().aerial_clear, false);
-      assert.equal(pet.aerialPouncing, false);
-      hit = pet.consumeExtraBallHit();
+      assert.equal(pet.petPoint().goal_ball,null);
+      assert.equal(pet.petPoint().aerial_clear,false);
+      assert.equal(pet.aerialPouncing,false);
+      assert.equal(pet.consumeExtraBallHit(),null);
     }
-    assert.ok(sprint && hit?.id === 9);
     assert.equal(aerialLeap('仓鼠'), null);
   });
 }
 
-for (const interrupt of [false,true]) {
-  test('Extra ball hamster wheel ' + (interrupt ? 'cancels when held' : 'finishes on the ground'), t => {
-    const {pet,actor,frame,step} = desktop(t,'goldenHamster',{slot:1,anticRandom:() => 0});
-    const ball = extraBall(frame,actor);
-    let start;
-    for (let i=0;i<240;i++) {
-      step();
-      assert.equal(pet.aerialPouncing,false);
-      const command = pet.consumeExtraBallHit();
-      if (command?.steering) {
-        start ??= i;
-        ball.vx = command.vx;
-        ball.vy = command.vy;
-        ball.x += ball.vx*dt;
-        ball.y += ball.vy*dt;
-        if (interrupt && i-start > 20) ball.held = true;
-      }
-      if (start && !pet.stuntBallId) break;
-    }
-    assert.ok(start);
+test('No hamster wheel stunt is started by a rolling ball', t => {
+  const {pet,actor,frame,step}=desktop(t,'goldenHamster',{slot:1,anticRandom:()=>0});
+  extraBall(frame,actor);
+  for(let i=0;i<240;i++){
+    step();
+    assert.equal(pet.consumeExtraBallHit(),null);
     assert.equal(pet.stuntBallId,null);
-    assert.equal(pet.anticsHistory.events.hamsterWheel?.count ?? 0,interrupt ? 0 : 1);
-  });
-}
+  }
+  assert.equal(pet.anticsHistory.events.hamsterWheel?.count??0,0);
+});
 
 test('An extra ball moved out of reach during the windup cannot be struck', t => {
-  const {pet, actor, frame, step} = desktop(t, 'goldenHamster');
+  const {pet, actor, frame, step} = desktop(t, 'siamese');
   const ball = extraBall(frame, actor);
   ball.x = actor.x + 35;
   for (let i = 0; i < 30; i++) {
@@ -501,23 +484,13 @@ test('Frog tongue contact on an extra ball uses the full leap clock', t => {
   assert.equal(animalFor('frog').sample('pounce', aerialLeap('青蛙').impact / animalFor('frog').clips.pounce.duration).tongue.extend, 1);
 });
 
-test('A duck can pursue again on the first frame after folding its wings', () => {
-  const duck = animalFor('duckling');
-  const pet = {slot:0,x:0,y:0,yaw:Math.PI/2,scale:1,play_available:true,want_yarn:true,keeps_yarn:true,
-    is_duck:true,aerial_clear:true,running:true,ball_interest:0.9};
-  const toy = {x:165,y:0,vx:0,vy:0};
-  const world = {toy,pets:[pet],land:(x,y)=>({x,y}),invited:'interested'};
-  const controller = createBallPlay(() => 0.5);
-  let result = controller.advance(dt, world), hits = 0, frames = 0;
-  while (result.job?.phase === 'pounce' && frames < 120) {
-    moveAerial(duck, result.job, pet, toy, 1, dt, world.land);
-    result = controller.advance(dt, world);
-    if (result.launched) hits++;
-    frames++;
-  }
-  assert.equal(hits, 1);
-  assert.ok(Math.abs(frames * dt - duck.clips.fly.duration) <= dt);
-  assert.equal(result.job.phase, 'seek');
+test('A landed duck is still ineligible for aerial ball play', () => {
+  const pet={slot:0,species:'鸭',x:0,y:0,yaw:Math.PI/2,scale:1,play_available:true,want_yarn:true,
+    keeps_yarn:true,is_duck:true,aerial_clear:true,running:true,ball_interest:.9};
+  const toy={x:165,y:0,vx:0,vy:0};
+  const controller=createBallPlay(()=>.5);
+  assert.equal(aerialLeap(pet.species),null);
+  assert.equal(controller.advance(dt,{toy,pets:[pet],land:(x,y)=>({x,y}),invited:'interested'}).job,undefined);
 });
 
 for (const id of ['duckling', 'frog', 'goldenHamster']) {

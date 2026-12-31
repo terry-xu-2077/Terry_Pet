@@ -22,26 +22,32 @@ const feline = {
   ]
 };
 const duck = {
-  species: '鸭', call:'quack', slots: ['neck', 'head', 'face'], intercept: 'fly', createBehavior: createDuckBehavior, tap: 'peck',
-  hints: ['移动鼠标引导小鸭 · 点击身边啄地', '抛出网球 · 小鸭会飞扑或啄球'],
+  species: '鸭', call:'quack', slots: ['neck', 'head', 'face'], createBehavior: createDuckBehavior, tap: 'peck',
+  hints: ['移动鼠标引导小鸭 · 点击身边啄地', '试试展翅、踏步转圈或划水'],
   actions: [
     ['follow', '自由跟随', 'walk', 55, 0.22],
     ['run', '大步奔跑', 'run', 62, 0.04],
     ['fly', '飞行', 'fly', 27, 0.44],
     ['flap', '拍翅', 'flap', 0, 0.15],
     ['dance', '摇摆舞', 'dance', 0, 0.28],
+    ['roll', '后滚', 'roll', 55, 0.3],
     ['spin', '踏步转圈', 'spin', -15, 0.24],
     ['jump', '展翅跳', 'jump', -25, 0.34],
     ['swim', '划水', 'swim', 45, 0.26],
-    ['tennis', '玩网球', 'run', 60, 0.94],
     ['sleep', '打盹', 'sleep', -25, 0.1]
   ]
 };
 
-export const animals = [
+const roster = [
   ...cats.map(cat => ({...cat, ...feline})),
   ...ducks.map(entry => ({...entry, ...duck})),
   ...frogs.map(entry => ({...entry, slots:duck.slots})),
   ...hamsters.map(entry => ({...entry, slots:duck.slots})),
   ...companions.map(entry => ({...entry, slots:duck.slots}))
 ];
+
+export const animals=roster.map(animal=>({
+  ...animal,
+  actions:animal.actions.flatMap(action=>action[0]==='roll'?
+    [['roll','后滚','roll',60,.3],['rollForward','前滚','rollForward',60,.3]]:[action])
+}));

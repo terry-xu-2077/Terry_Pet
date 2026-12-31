@@ -1,3 +1,4 @@
+import {playsBall} from '../animals/ball-play.js';
 import {createForaging, foragePose} from '../behavior/forage.js';
 import {activityRate} from '../ecology/rhythm.js';
 import {createCompanionship, applyAttention} from '../behavior/companionship.js';
@@ -48,7 +49,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
   let feedingUntil = 0;
   const cue = createYarnCue();
   function noticeBall() {
-    cue.emit(world.simTime, hypot(toy.vx, toy.vy) / world.scale);
+    if (playsBall(animal.species)) cue.emit(world.simTime, hypot(toy.vx, toy.vy) / world.scale);
   }
   let napping = false, localPlay, play, request, played = false;
   let ballPrevious;
@@ -111,7 +112,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     nextInvestigation = world.simTime + 8;
     if (yarnCarryWeight(play) === null && hypot(x - toy.x, y - toy.y) < 42) {
       if (autonomous) stopBallPlay();
-      behavior.selectMode(autonomous ? 'follow' : 'tennis');
+      behavior.selectMode(autonomous || !playsBall(animal.species) ? 'follow' : 'tennis');
       world.dragId = id;
       toy.dragTrail = [{x: toy.x, y: toy.y, t: now}];
       move(x, y, now, id);
@@ -152,7 +153,9 @@ export function createPlayground({random = Math.random, autonomous = false, memo
   }
 
   function requestBallPlay(mode) {
+    if (!playsBall(animal.species)) return false;
     request = {mode, until: world.simTime + 14};
+    return true;
   }
 
   function stopBallPlay() {
@@ -204,7 +207,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       const nearby = hypot(actor.x - toy.x, actor.y - toy.y) <= yarnNoticeRadius(drive) * scale;
       const rolling = hypot(toy.vx, toy.vy) / scale;
       const onTask = play?.slot === slot && !held && !napping && !facilitySleep;
-      const playEligible = (self.play_available || onTask) && allowBallPlay &&
+      const playEligible = playsBall(animal.species) && (self.play_available || onTask) && allowBallPlay &&
         world.dragId === null && actor.mode === 'follow';
       if (napUpdate.wake) {
         brain.feedback('woke');
@@ -293,10 +296,10 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       if (managed && played) brain.feedback('contact');
     }
     play = remotePlay ?? localPlay;
-    const ownPlay = play?.slot === slot && self.play_available ? play : null;
-    const strike = play?.struck === slot ? play.strike_elapsed : null;
+    const ownPlay = playsBall(animal.species) && play?.slot === slot && self.play_available ? play : null;
+    const strike = playsBall(animal.species) && play?.struck === slot ? play.strike_elapsed : null;
     const activePlay = Boolean(ownPlay || strike !== null || reacting);
-    if (managed) world.allowCursorPounce = !activePlay;
+
     if (managed) world.pursuit = ownPlay?.phase === 'seek' ? pursuitSpeed(interest.value) :
       brain.state.intent === 'evade' ? 1 : undefined;
     const duckEnjoying = duckPetting.advance(dt, actor, rawCursor, scale, animal.species === '鸭' &&
@@ -331,10 +334,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     if ((encounter.intent || encounter.resource) && !interaction && !resource) world.pointer = null;
     const surprise = hunt.advance(managed && brainChoice.intent === 'antic' && !play && !petEnjoying, actor, scale);
     encounter = surprise || interaction || (resource && {...resource,resource:true}) || greeting;
-    if (resource || surprise) world.allowCursorPounce = false;
     if (interaction) {
       world.pursuit = interaction.pursuit;
-      world.allowCursorPounce = false;
     }
     if (managed && encounter.greet) brain.feedback('greeted');
     if (encounter.finished && !held && !napping) behavior.selectMode('follow');
@@ -514,6 +515,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     },
     resize, advance, move, press, release, switchAnimal, canGrabPet, inPetHover, requestBallPlay, stopBallPlay,
     selectMode(id) {
+      if (id === 'tennis' && !playsBall(animal.species)) return;
       if (autonomous) stopBallPlay();
       if (napping && id !== 'sleep') {
         napping = false;

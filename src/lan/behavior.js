@@ -1,3 +1,4 @@
+import {playsBall} from '../animals/ball-play.js';
 import {createBrain} from '../behavior/brain.js';
 import {createYarnCue, createYarnInterest} from '../behavior/interest.js';
 import {pursuitSpeed} from '../behavior/play.js';
@@ -63,7 +64,7 @@ export function createArenaBehavior({random = Math.random, memory, care} = {}) {
 
     const restingAtFacility = Boolean(facility &&
       (facility.action === 'sleep' || facility.action === 'sun' || facility.action === 'hide'));
-    const freeForBall = !mouseControl && !held && !dragBall && !napping && !celebrating &&
+    const freeForBall = playsBall(species) && !mouseControl && !held && !dragBall && !napping && !celebrating &&
       !play && !cooling && actor.mode !== 'tennis';
     const externallySeeded = Boolean(freeForBall && actor.autoPlay &&
       (actor.ballInterest ?? 0) >= 0.5 && interest.value < 0.5);

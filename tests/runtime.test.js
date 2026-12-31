@@ -20,7 +20,7 @@ function finite(joints) {
   }
 }
 
-for (const [animal, expected] of [...cats.map(a => [a, 5520]), ...ducks.map(a => [a, 4976]), [frog, 5152]]) {
+for (const [animal, expected] of [...cats.map(a => [a, 5520]), ...ducks.map(a => [a, 5552]), [frog, 5152]]) {
   test(animal.id + ' | every preview frame at eight headings', () => {
     let count = 0;
     for (const [name, clip] of Object.entries(animal.clips)) {
@@ -204,7 +204,7 @@ test('Coats share all cat animation data and retain the running player and ball'
   assert.ok(scene.pose.leftWing && !scene.pose.earL);
 });
 
-test('Each catalog action plays on its own animal, including duck jumps and tennis hits', () => {
+test('Each catalog action plays on its own animal, including duck jumps', () => {
   const scene = playground();
   for (const animal of animals) {
     scene.switchAnimal(animal);
@@ -226,12 +226,6 @@ test('Each catalog action plays on its own animal, including duck jumps and tenn
   scene.move(150, 400, 2000, 1);
   for (let i = 0; i < 360; i++) scene.advance(1 / 60);
   assert.ok(Math.hypot(scene.actor.x - 150, scene.actor.y - 414) < 65);
-  scene.selectMode('tennis');
-  Object.assign(scene.actor, {yaw: 0, turnRate: 0, speed: 0});
-  Object.assign(scene.world.toy, {x: scene.actor.x, y: scene.actor.y + 15, vx: 0, vy: 0});
-  for (let i = 0; i < 20; i++) scene.advance(1 / 60);
-  assert.equal(scene.actor.clip, 'peck');
-  assert.ok(scene.world.toy.vy > 100);
 });
 
 test('Duck sprint has a long push, two aerial phases and symmetric wing beats', () => {
@@ -286,46 +280,21 @@ test('Duck accelerates through three gaits, flies across the field and lands', (
   }
 });
 
-test('Duck pursues a moving ball, flies in and strikes once on landing', () => {
-  const scene = duckScene();
-  const {actor, world} = scene;
+test('A duck ignores forced tennis commands and rolling ball cues', () => {
+  const scene=duckScene();
+  const {actor,world}=scene;
+  Object.assign(world.toy,{x:actor.x+180,y:actor.y,vx:-120,vy:0});
   scene.selectMode('tennis');
-  Object.assign(world.toy, {x: 988, y: actor.y - 17, vx: 47, vy: 19});
-  const seen = new Set();
-  let hits = 0, airborne = false;
-  for (let i = 0; i < 160; i++) {
-    scene.advance(1 / 60);
-    seen.add(actor.clip);
-    if (scene.pose.root.y > 20) airborne = true;
-    if (world.ripple?.t === world.simTime) {
-      hits++;
-      assert.ok(airborne);
-      assert.equal(actor.clip, 'fly');
-      assert.equal(scene.pose.root.y, 0);
-      assert.ok(world.toy.vx > 450);
-    }
-    if (airborne && actor.clip !== 'fly') break;
+  assert.equal(actor.mode,'follow');
+  actor.autoPlay=true;
+  const start={x:actor.x,y:actor.y};
+  for(let frame=0;frame<120;frame++){
+    scene.advance(1/60);
+    assert.ok(!['run','fly','peck'].includes(actor.clip));
   }
-  assert.ok(seen.has('run') && seen.has('fly'));
-  assert.equal(hits, 1);
-  assert.equal(actor.mode, 'tennis');
+  assert.deepEqual({x:actor.x,y:actor.y},start);
 });
 
-test('Grabbing the ball interrupts a duck interception without an impact', () => {
-  const scene = duckScene();
-  const {actor, world} = scene;
-  scene.selectMode('tennis');
-  Object.assign(world.toy, {x: actor.x + 155, y: actor.y - 17, vx: 0, vy: 0});
-  actor.yaw = Math.PI / 2;
-  for (let i = 0; i < 32; i++) scene.advance(1 / 60);
-  assert.equal(actor.clip, 'fly');
-  assert.ok(scene.press(world.toy.x, world.toy.y, 540, 1));
-  for (let i = 0; i < 110; i++) scene.advance(1 / 60);
-  assert.equal(world.ripple, null);
-  assert.equal(world.toy.vx, 0);
-  assert.equal(world.toy.vy, 0);
-  assert.equal(scene.pose.root.y, 0);
-});
 
 function seeded(seed = 1337) {
   let s = seed >>> 0;
@@ -454,27 +423,20 @@ test('Mouse can grab and lift cat and duckling with inertial limb/tail swing and
   }
 });
 
-test('Duckling performs autonomous quack, idle emotes, ball play and returns when bored', () => {
-  const scene = createPlayground({random: seeded(77)});
-  scene.resize(1280, 720, 1, 120, 600);
-  scene.switchAnimal(animals.find(a => a.id === 'duckling'));
-  let quacks = 0, emotes = 0, playFrames = 0, returned = 0;
-  let wasQuacking = false, wasReturning = false;
-  for (let f = 0; f < 180 * 60; f++) {
-    scene.advance(1 / 60);
-    const {actor} = scene;
-    const quacking = actor.quackTime >= 0;
-    if (quacking && !wasQuacking) quacks++;
-    if (actor.autoEmoteTimer > 0) emotes++;
-    if (actor.autoPlay) playFrames++;
-    if (wasReturning && !actor.returning && !actor.autoPlay) returned++;
-    wasQuacking = quacking;
-    wasReturning = actor.returning;
+test('Duckling quacks and shows idle emotes without autonomous ball play', () => {
+  for(const random of [()=>.01,()=>.99]) {
+    const scene=createPlayground({random});
+    scene.resize(1280,720,1,120,600);
+    scene.switchAnimal(animals.find(a=>a.id==='duckling'));
+    let performed=false;
+    for(let frame=0;frame<1500;frame++){
+      scene.advance(1/60);
+      const {actor}=scene;
+      performed||=random()<.5?actor.quackTime>=0:actor.autoEmoteTimer>0;
+      assert.equal(actor.autoPlay,false);
+    }
+    assert.ok(performed);
   }
-  assert.ok(quacks > 0, 'duckling random quacks');
-  assert.ok(emotes > 0, 'duckling random idle emotes');
-  assert.ok(playFrames > 0, 'duckling autonomous ball play');
-  assert.ok(returned > 0, 'duckling returns to idle below ball-interest threshold');
 });
 
 test('Frog crawls on diagonal pairs at close range, then hops at medium range', () => {

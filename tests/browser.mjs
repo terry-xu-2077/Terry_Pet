@@ -15,7 +15,7 @@ try {
   await page.route(url, route => route.fulfill({contentType:'text/html',body:legacyPreview}));
   await page.goto(url);
   assert.deepEqual(errors, []);
-  assert.equal(await page.locator('#actions button').count(), 8);
+  assert.equal(await page.locator('#actions button').count(), 9);
 
   await page.selectOption('#anticPicker','tailHunt');
   await page.click('#tryAntic');
@@ -66,12 +66,13 @@ try {
   }
   await page.click('[data-clip="pounce"]');
   await choose('duckling');
-  assert.equal(await page.locator('#clipList button').count(), 19);
-  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'fly');
+  assert.equal(await page.locator('#clipList button').count(), 21);
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'run');
+  await page.click('[data-clip="fly"]');
   await page.click('#stNext');
   assert.equal(await page.textContent('#frameInfo'), '2 / 48');
   await choose('frog');
-  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'pounce');
+  assert.equal(await page.evaluate(() => window.TerryPet.studio.clip), 'idle');
   assert.equal(await page.locator('#clipList button').count(), 18);
   for (const [clip, label] of [['walk', '爬行'], ['jog', '小跳'], ['tap', '弹舌击球'], ['pickup', '卷舌捡球']]) {
     const button = page.locator('[data-clip="' + clip + '"]');
@@ -135,7 +136,8 @@ try {
   });
   assert.equal(result, await page.evaluate(() => TerryPet.animals.reduce((n,a) => n+Object.keys(a.clips).length*TerryPet.DIRS.length,0)));
   await page.click('#studioBtn');
-  assert.equal(await page.locator('#actions button').count(), 10);
+  assert.equal(await page.locator('#actions button').count(), 11);
+  assert.equal(await page.locator('[data-mode="tennis"]').count(),0);
   await page.click('[data-mode="run"]');
   await page.waitForFunction(() => window.TerryPet.actor.clip === 'run');
   await page.click('[data-mode="fly"]');

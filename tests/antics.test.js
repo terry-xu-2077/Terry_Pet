@@ -26,9 +26,21 @@ test('Global percentage scales every event live, including zero, without bypassi
     assert.equal(journal.begin(id,[frog]),null);
     percent = 200;
     roll = defaultChance===1 ? 0.999 : (defaultChance+Math.min(1,2*defaultChance))/2;
+    if (spec.retired) {
+      assert.equal(journal.begin(id,[frog]),null);
+      continue;
+    }
     assert.ok(journal.begin(id,[frog]).complete());
     percent = 500;
     assert.equal(journal.begin(id,[frog]),null);
+  }
+});
+
+test('An eligible fire yawn starts below a 50% roll at default settings', () => {
+  const dino = {pet_id:'d', species:'小恐龙'};
+  for (const roll of [0.499,0.5]) {
+    const journal = createJournal({random:() => roll});
+    assert.equal(Boolean(journal.begin('fireYawn',[dino])),roll<0.5);
   }
 });
 
@@ -389,7 +401,7 @@ test('A long pouch reservation excludes other windows until it is settled', () =
   assert.ok(open().begin('skid',[frog]));
 });
 
-for (const id of Object.keys(antics)) {
+for (const id of Object.keys(antics).filter(id=>!antics[id].retired)) {
   test('Preview plays through ' + id + ' once with finite motion and an isolated journal', () => {
     const preview = createPreview(id);
     let touches = 0, mounts = 0;
@@ -400,7 +412,6 @@ for (const id of Object.keys(antics)) {
         const rig = member.animal.solve(member.pose);
         for (const joint of Object.values(rig.joints)) assert.ok(Number.isFinite(joint.x + joint.y));
       }
-      if (id === 'hamsterWheel') assert.notEqual(play?.phase,'pounce');
       if (pose.tongue?.extend > 0.94) touches++;
       if (pose.root.y > 13 && play?.phase === 'stunt' && Math.abs(actor.x-world.toy.x) < 1) mounts++;
       for (const value of [actor.x,actor.y,actor.yaw,pose.root.y,pose.head.yaw,world.toy.x,world.toy.y]) {
@@ -408,7 +419,7 @@ for (const id of Object.keys(antics)) {
       }
     }
     if (['tailHunt','rollingHamster','stickyBall'].includes(id)) assert.ok(touches > 2);
-    if (['catBalance','duckBalance','hamsterWheel'].includes(id)) assert.ok(mounts >= 55);
+    if (id==='catBalance') assert.ok(mounts >= 55);
     assert.deepEqual(preview.journal.snapshot().recent.map(event => event.id),[id]);
   });
 }

@@ -32,7 +32,7 @@ function flame(c,x,y,k,t) {
   c.restore();
 }
 
-function jet(c,rig,fx) {
+export function drawFireJet(c,rig,fx) {
   const mouth=rig.mouthOrigin ?? add3(rig.head,xfAxesXYZ(rig.faceAxes,0,-13,26));
   const yaw=rig.pose.root.yaw, dx=sin(yaw), dy=cos(yaw);
   const t=fx.jetTime;
@@ -55,7 +55,7 @@ function jet(c,rig,fx) {
   c.restore();
 }
 
-function singed(c,rig,fx) {
+export function drawSinged(c,rig,fx) {
   const {joints:j,axes:a}=rig, h=j.head;
   const t=fx.age;
   c.save();
@@ -86,9 +86,4 @@ function singed(c,rig,fx) {
     c.restore();
   }
   c.restore();
-}
-
-export function drawFire(c,rig,fx) {
-  if (fx.jet) jet(c,rig,fx);
-  if (fx.soot) singed(c,rig,fx);
 }

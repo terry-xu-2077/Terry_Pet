@@ -4,6 +4,7 @@ import {drawDesktopTreat} from '../engine/render/treat.js';
 import { TAU, DEG, SE, clamp, frac } from '../engine/math.js';
 import {drawPlayground} from '../playground/draw.js';
 import {strikePhase, pouncePhase} from '../toys/ball.js';
+import {kickBallPosition} from '../animals/companions/kick-ball.js';
 const {abs, min, round} = Math;
 
 export const DIRS = [
@@ -116,7 +117,8 @@ export function createStudio(animal, renderScene, initialClip) {
     const def = animal.clips[studio.clip];
     const narrow = !centered && width <= 700;
     const cx = centered || narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
-    const showBall = animal.ballReach && ['tap', 'pounce', 'pickup'].includes(studio.clip);
+    const kick=animal.sampleKick && ['pounce','kickRight'].includes(studio.clip);
+    const showBall = kick || animal.ballReach && ['tap', 'pounce', 'pickup'].includes(studio.clip);
     const cy = showBall ? height * (narrow ? 0.27 : 0.5) : height * (narrow ? 0.39 : 0.58);
     const zoom = centered ? (animal.species === '仓鼠' ? 2.25 : animal.species === '青蛙' ? 1.7 : 1.15) : 1;
     const sc = centered ? scale*1.48*zoom : min(scale * 1.48, width / 230, height / (narrow ? 380 : 210));
@@ -140,6 +142,7 @@ export function createStudio(animal, renderScene, initialClip) {
       const travel = pickup ? 0 : Math.max(0, studio.progress - impact) * 92;
       const range = (animal.ballReach * animal.bodyScale + travel) * sc;
       const toy = {x:cx + Math.sin(p.root.yaw)*range, y:cy + Math.cos(p.root.yaw)*range, spin:travel/18};
+      if(kick)Object.assign(toy,kickBallPosition(animal,studio.clip,p.root.yaw,cx,cy,sc,travel));
       drawPlayground(ctx, {animal, actor:{x:cx, y:cy}, pose:p, world:{scale:sc, toy, dragId:null},
         play:pickup ? {phase:'lift', elapsed:studio.progress * def.duration} : null}, showBones, decorate);
     } else animal.draw(ctx, cx, cy, sc, p, showBones, decorate);

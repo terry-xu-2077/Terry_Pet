@@ -183,7 +183,8 @@ function roll(q, direction = -1) {
   const ang = TAU * q;
   const g = Math.pow(0.5 + 0.5 * Math.cos(ang - 130 * DEG), 1.5);
   ball.root.pivotY = 16;
-  ball.root.pitch = -direction * ang;
+  // Return through the last fraction of a turn instead of unwinding it.
+  ball.root.pitch = -direction * (q>.5 ? ang-TAU : ang);
   ball.root.y = 2.4 * g;
   ball.body.y = 15;
   ball.body.z = -2;

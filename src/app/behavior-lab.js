@@ -257,8 +257,7 @@ export function createBehaviorLab() {
     const event = antics[scene.play?.antic_id ?? encounter.kind];
     const phase = event ? event.name : (frog && scene.play?.phase === 'lift') ? '卷舌捡球' :
       (frog && scene.play?.phase === 'swat') ? '弹舌击球' : phases[scene.play?.phase];
-    const action = scene.play?.phase === 'pounce' && scene.animal.species === '鸭' ? '飞扑' :
-      phase ?? (frog || scene.animal.species === '仓鼠' ? scene.animal.clips[actor.clip]?.label : labels[actor.clip]) ?? actor.clip;
+    const action = phase ?? scene.animal.clips[actor.clip]?.label ?? labels[actor.clip] ?? actor.clip;
     if (intent !== last.intent || scene.play?.phase !== last.phase) {
       force = true;
       record((phase ?? intents[intent]) + ' · ' + reasons[reason]);

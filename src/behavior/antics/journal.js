@@ -7,7 +7,7 @@ const defaultChanceMultiplier = 10;
 export const antics = {
   ...furnitureAntics,
   cheekPouch:    {name:'嘴里藏了谁', chance:0.12, minutes:4, duration:hamsterHoldRange[1]+2.9},
-  fireYawn:      {name:'哈欠喷火了', chance:0.22, minutes:3, duration:6.3},
+  fireYawn:      {name:'哈欠喷火了', chance:0.50/defaultChanceMultiplier, minutes:3, duration:6.3},
   typingOverload:{name:'打字过载', chance:0.12, minutes:8, duration:2.45},
   rebound:       {name:'自食其果', chance:0.05, minutes:3, duration:1.28},
   yarnSnag:      {name:'毛线缠身', chance:0.03, minutes:8, duration:2.14},
@@ -20,8 +20,8 @@ export const antics = {
   catRide:       {name:'仓鼠骑猫', chance:0.01, minutes:15, duration:2.48},
   frogBoost:     {name:'青蛙借力跳', chance:0.03, minutes:8, duration:1.68},
   catBalance:    {name:'猫咪踩球杂耍', species:'猫', chance:0.03, minutes:8, duration:1.96},
-  duckBalance:   {name:'鸭子踩球拍翅', species:'鸭', chance:0.03, minutes:8, duration:1.96},
-  hamsterWheel:  {name:'仓鼠把球当跑轮', species:'仓鼠', chance:0.03, minutes:8, duration:1.78},
+  duckBalance:   {name:'鸭子踩球拍翅', retired:true, species:'鸭', chance:0.03, minutes:8, duration:1.96},
+  hamsterWheel:  {name:'仓鼠把球当跑轮', retired:true, species:'仓鼠', chance:0.03, minutes:8, duration:1.78},
   stickyBall:    {name:'青蛙被球拖着跑', species:'青蛙', chance:0.03, minutes:8, duration:1.18},
   skid:          {name:'扑空急刹车', chance:0.05, minutes:3, duration:0.78},
   rollingHamster:{name:'青蛙追错了球', species:'青蛙', chance:0.01, minutes:15, duration:1.20},
@@ -70,7 +70,7 @@ export function createJournal({storage, now = Date.now, random = Math.random, pe
   }
   function begin(id, pets, {invited=false,duration}={}) {
     const spec = antics[id];
-    if (!Object.hasOwn(antics,id) || !pets.length || !pets.every(p => p?.pet_id && p.species)) return null;
+    if (!Object.hasOwn(antics,id) || spec.retired || !pets.length || !pets.every(p => p?.pet_id && p.species)) return null;
     const participants = pets.map(p => ({id:p.pet_id, species:p.species}));
     const group = JSON.stringify(participants.map(p => p.id));
     function record(data) {

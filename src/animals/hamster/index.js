@@ -10,7 +10,6 @@ const shared = {
   tap: 'tap',
   intercept: null,
   call: 'squeak',
-  ballReach: 34,
   personality: {
     label: '机灵贪吃',
     talkative: 0.56,
@@ -22,7 +21,7 @@ const shared = {
     agility: 0.84,
     endurance: 0.52
   },
-  hints: ['移动鼠标引导小仓鼠 · 轻抚小脑袋鼓腮', '抛出网球 · 仓鼠会快跑追球，用前爪轻推'],
+  hints: ['移动鼠标引导小仓鼠 · 轻抚小脑袋鼓腮', '点击身边探爪 · 也可以看它嗑瓜子和洗脸'],
   actions: [
     ['follow', '自由跟随', 'walk', 55, 0.25],
     ['run', '快速奔跑', 'run', 62, 0.32],
@@ -32,7 +31,6 @@ const shared = {
     ['wash', '洗脸', 'wash', -15, 0.35],
     ['squeak', '吱吱叫', 'squeak', -20, 0.34],
     ['roll', '打滚', 'roll', 35, 0.28],
-    ['tennis', '玩网球', 'run', 60, 0.28],
     ['sleep', '蜷睡', 'sleep', -22, 0.15]
   ]
 };

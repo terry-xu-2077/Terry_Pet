@@ -1,3 +1,4 @@
+import {lowestPoint} from './render/surface.js';
 import { compileSkeleton } from './skeleton.js';
 import { drawRig } from './render/draw.js';
 import { createFootwork } from './footwork.js';
@@ -6,7 +7,7 @@ const {min, floor} = Math;
 const transitionDuration = 0.18;
 
 // Definitions are shared. Playback clocks, transitions and feet are instance-local.
-export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 'idle', bodyScale = 1}) {
+export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 'idle', bodyScale = 1, groundContact}) {
   if (!id || !Object.hasOwn(clips, initial)) throw Error('Missing initial clip: ' + id);
   const materialMethods = ['prepare', 'samePlushGroup', 'creaseWeight', 'castsCrease'];
   if (typeof skin?.build !== 'function' || materialMethods.some(key => typeof skin.material?.[key] !== 'function')) {
@@ -17,7 +18,15 @@ export function defineAnimal({id, label, pose, skeleton, clips, skin, initial = 
         !Number.isInteger(clip.frames) || clip.frames < 2 ||
         (clip.next && !Object.hasOwn(clips, clip.next))) throw Error('Invalid clip: ' + name);
   }
-  const solve = compileSkeleton(skeleton, pose.rest());
+  const project = compileSkeleton(skeleton, pose.rest());
+  const solve = groundContact ? p => {
+    const rig=project(p);
+    const weight=groundContact(p);
+    if(!weight)return rig;
+    const offset=lowestPoint(skin,rig)*weight;
+    // Reproject once so the skeleton, accessories and rendered pose agree.
+    return project({...p,root:{...p.root,y:p.root.y-offset}});
+  } : project;
   const feet = skeleton.bones.filter(b => b.contact).map(b => b.contact);
 
   function sample(name, progress, yaw = 0) {

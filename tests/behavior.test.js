@@ -1,3 +1,4 @@
+import {playsBall} from '../src/animals/ball-play.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {animals} from '../src/animals/catalog.js';
@@ -47,6 +48,7 @@ test('Rolling prediction includes drag, misses and the space left to sidestep', 
 });
 
 for (const id of species) {
+  if (id === 'siamese') {
   test(id + ' observes, intercepts once on contact and resumes play reproducibly', () => {
     const events = [];
     const scene = incoming(id, {}, {record:event => events.push(event)});
@@ -71,6 +73,7 @@ for (const id of species) {
     assert.ok(!slow.concat(shy).some(frame => frame[2]));
   });
 
+  }
   test(id + ' walks when tired and recovers after a run', () => {
     for (const endurance of [0.1, 1]) {
       const scene = incoming(id, {endurance});
@@ -87,7 +90,7 @@ for (const id of species) {
     }
   });
 
-  test(id + ' cannot hit a redirected ball or finish a strike after being picked up', () => {
+  if (id === 'siamese') test(id + ' cannot hit a redirected ball or finish a strike after being picked up', () => {
     const scene = incoming(id);
     step(scene, 7);
     assert.equal(scene.play.phase, 'swat');
@@ -100,6 +103,59 @@ for (const id of species) {
     assert.equal(grabbed.play, null);
   });
 }
+
+test('Ducks and hamsters do not start a pursuit in response to a rolling toy', () => {
+  for (const id of ['duckling','goldenHamster']) {
+    const scene=incoming(id);
+    assert.equal(scene.requestBallPlay('fetch'),false);
+    assert.equal(scene.requestBallPlay('pass'),false);
+    const trace=step(scene,220);
+    assert.ok(trace.every(([intent,phase,hit])=>!['chase','intercept'].includes(intent)&&!phase&&!hit),id);
+  }
+});
+
+test('The catalog only offers pursuit to approved species and keeps dog ball play grounded',()=>{
+  assert.deepEqual(new Set(animals.filter(a=>playsBall(a.species)).map(a=>a.species)),new Set(['猫','犬','青蛙','小恐龙']));
+  for(const animal of animals){
+    const canPlay=playsBall(animal.species);
+    assert.equal(animal.actions.some(([key])=>key==='tennis'),canPlay,animal.id);
+    if(!canPlay||animal.species==='犬'){
+      assert.equal(animal.clips.pounce,undefined,animal.id);
+      assert.equal(Boolean(animal.intercept),false,animal.id);
+    }
+  }
+  const scene=createPlayground({random:()=>.5});
+  scene.switchAnimal(animals.find(a=>a.id==='retriever'));
+  scene.resize(1200,750,1,90,620);
+  const {actor,world}=scene;
+  actor.yaw=Math.PI/2;
+  Object.assign(world.toy,{x:actor.x+145,y:actor.y,vx:0,vy:0});
+  scene.selectMode('tennis');
+  let nudged=false;
+  for(let i=0;i<180;i++){
+    scene.advance(dt);
+    if(actor.clip==='ballNudge'){
+      assert.equal(scene.pose.root.y,0);
+      nudged||=scene.pose.head.y<38;
+    }
+  }
+  assert.ok(nudged);
+});
+
+test('Mouse following cannot trigger a hunting lunge',()=>{
+  const scene=createPlayground({random:()=>0});
+  const {actor,world}=scene;
+  scene.resize(1200,750,1,90,620);
+  actor.yaw=Math.PI/2;
+  world.pointer={x:actor.x+64,y:actor.y};
+  step(scene,10);
+  world.pointer={x:actor.x+240,y:actor.y};
+  for(let frame=0;frame<45;frame++){
+    scene.advance(dt);
+    assert.notEqual(actor.clip,'pounce');
+  }
+  assert.ok(actor.speed>0);
+});
 
 test('Decision scores are throttled, input wakes them and memory can only bias eligible actions', () => {
   let reads = 0;

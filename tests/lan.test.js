@@ -1,3 +1,4 @@
+import {playsBall} from '../src/animals/ball-play.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLanServer} from '../server/lan-server.mjs';
@@ -142,7 +143,7 @@ test('Both cats and ducks support eat, drink, sit, and sleep facility clips; tux
   assert.ok(personalities.tuxedo.rollChance > personalities.british.rollChance);
 });
 
-test('Every arena pet finds a shooting position and has its own accuracy', () => {
+test('Arena pets with a ball-play repertoire find shooting positions and have their own accuracy', () => {
   const {width, height, scale, topY, bottomY} = ARENA_WORLD;
   const errors = new Set();
   for (const animal of animals) {
@@ -163,6 +164,12 @@ test('Every arena pet finds a shooting position and has its own accuracy', () =>
     const petA = planGoalShot(world, actor, animal.id, goal, facilities, standOff, 'pet-001');
     const petB = planGoalShot(world, actor, animal.id, goal, facilities, standOff, 'pet-002');
     assert.notEqual(petA.aim.spread, petB.aim.spread, animal.id);
+    if (!playsBall(animal.species)) {
+      assert.equal(scene.requestBallPlay('fetch'),false);
+      for (let i=0;i<360;i++) scene.advance(1/60);
+      assert.equal(world.toy.aimedShotAt,undefined,animal.id);
+      continue;
+    }
     for (let i = 0; i < 360 && world.toy.aimedShotAt === undefined; i++) scene.advance(1 / 60);
     assert.ok(world.toy.aimedShotAt > 0, animal.id);
     assert.ok(actor.y < world.toy.y && world.toy.vy > 0, animal.id);

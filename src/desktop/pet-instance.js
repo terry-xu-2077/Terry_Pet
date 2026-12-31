@@ -1,3 +1,4 @@
+import {playsBall} from '../animals/ball-play.js';
 import {chasePose} from '../behavior/cat-mouse.js';
 import {preferredCorner} from '../ecology/territory.js';
 import {activityRate} from '../ecology/rhythm.js';
@@ -85,7 +86,7 @@ export function createPet(host, slot) {
   const toy = createBall();
   const world = {
     scale: drawScale, simTime: 0, speedFactor: 0.56, pointer: null, dragId: null,
-    toy, allowIdleBallPlay: false, allowCursorPounce: false, managedBallInterest: true, requirePounceRunUp: true,
+    toy, allowIdleBallPlay: false, managedBallInterest: true, requirePounceRunUp: true,
     rawCursor: {x: 0, y: 0, speed: 0},
     bounds(x, y) {
       const screen = nearestDisplay(x, y);
@@ -841,7 +842,7 @@ export function createPet(host, slot) {
     const yarnNearby = Math.hypot(toy.x - actor.x, toy.y - actor.y) <= yarnNoticeRadius(drive) * keenness * world.scale;
     const cue = primary ? yarnCue.read(world.simTime) : sharedYarn?.cue;
     const playingYarn = playJob?.free_play && playJob.slot === slot;
-    const visibleCue = !yarnHeld && !napping && !inputCovered && grabId === null && actor.lift <= 0 ?
+    const visibleCue = playsBall(animal.species) && !yarnHeld && !napping && !inputCovered && grabId === null && actor.lift <= 0 ?
       visibleYarnCue(cue, actor, toy, world.scale, yarnNearby, slot) : null;
     const interest = yarnInterest.advance(dt, yarnNearby && !yarnHeld ? speed : 0, threshold, drive, {
       decay: world.petPersonality.ballDecay,
@@ -854,7 +855,7 @@ export function createPet(host, slot) {
         grabId === null && actor.lift <= 0 && activity !== 'mouse'
     });
     actor.ballInterest = yarnInterest.value;
-    const ownJob = playJob?.slot === slot ? playJob : null;
+    const ownJob = playsBall(animal.species) && playJob?.slot === slot ? playJob : null;
     const locked = ownJob && (ownJob.phase !== 'seek' || !ownJob.free_play);
     if (!primary && cue?.striker === slot && cue.id !== lastContact) {
       lastContact = cue.id;
@@ -868,7 +869,7 @@ export function createPet(host, slot) {
       freshCue: Boolean(visibleCue)
     } : null;
     const extraBallList = Array.isArray(frame.extra_balls) ? frame.extra_balls : [];
-    const candidateBalls = extraAction?.ticket ? extraBallList.filter(ball => ball.id === extraAction.ballId) :
+    const candidateBalls = !playsBall(animal.species) ? [] : extraAction?.ticket ? extraBallList.filter(ball => ball.id === extraAction.ballId) :
       primaryBallEntry ? [primaryBallEntry, ...extraBallList] : extraBallList;
     const picked = pickDesktopBall(actor, candidateBalls, {
       scale: world.scale,
@@ -1003,9 +1004,9 @@ export function createPet(host, slot) {
     const chase = !avoidPlay && !stay && !outsideZone && targetInZone && (choice.intent === 'chase' || choice.intent === 'intercept');
     const chasingExtra = Boolean(targetExtraBall && chase && !locked && !activeBall.held && !inputCovered &&
       !napping && !feeding && !seekingTreat && !stay && !outsideZone);
-    keepsYarn = !targetExtraBall && !stay && !outsideZone && yarnInZone && interest.engaged && !yarnHeld && (chase || Boolean(locked));
+    keepsYarn = playsBall(animal.species) && !targetExtraBall && !stay && !outsideZone && yarnInZone && interest.engaged && !yarnHeld && (chase || Boolean(locked));
     wantsYarn = keepsYarn && yarnNearby;
-    playAvailable = !avoidPlay && !stay && !outsideZone && !feeding && !seekingTreat && yarnInZone && !inputCovered && !napping && !yarnHeld && !typing && grabId === null && actor.lift <= 0 &&
+    playAvailable = playsBall(animal.species) && !avoidPlay && !stay && !outsideZone && !feeding && !seekingTreat && yarnInZone && !inputCovered && !napping && !yarnHeld && !typing && grabId === null && actor.lift <= 0 &&
       actor.mode !== 'fly' && !actions.playing && !encounter.active && !pendingDizzy && !screenToyBusy && !extraAction?.ticket &&
       (playJob?.slot === slot || onFeet);
     const fastThreshold = (animal.species === '鸭' ? 54 : 74) * world.scale;
@@ -1046,8 +1047,8 @@ export function createPet(host, slot) {
         yarnCue.emit(world.simTime, Math.hypot(toy.vx, toy.vy) / yarnDisplay.scale, striker);
       }
     }
-    const ownPlay = playJob?.slot === slot && !(playJob.phase === 'stunt' && anticsBlocked) ? playJob : null;
-    const strike = playJob?.struck === slot ? playJob.strike_elapsed : null;
+    const ownPlay = playsBall(animal.species) && playJob?.slot === slot && !(playJob.phase === 'stunt' && anticsBlocked) ? playJob : null;
+    const strike = playsBall(animal.species) && playJob?.struck === slot ? playJob.strike_elapsed : null;
     const activePlay = Boolean(ownPlay || strike !== null);
     const joiningYarn = !activePlay && playJob?.phase !== 'stunt' && playAvailable && wantsYarn &&
       ((!playJob && speed > 14) || playJob?.free_play);
@@ -1594,7 +1595,7 @@ export function createPet(host, slot) {
     const k = nearestDisplay(actor.x, actor.y).scale / dpr;
     const height = animal.ballReach ? 207 + Math.max(93, 88 * drawScale) : 300;
     // The jet can point up or down as well as sideways.
-    const reach = performanceRole?.jet ? 220*drawScale : 0;
+    const reach = pose?.fx?.jet || performanceRole?.jet ? 220*drawScale : 0;
     const pad = Math.max(180,reach), top = Math.max(207,reach+48*drawScale,performanceRole?.bike?144*drawScale:performanceRole?.visit==='bounceMat'?180*drawScale:0);
     return {x: (actor.x - ox) / dpr - pad*k, y: (actor.y - oy) / dpr - top*k,
       w: 2*pad*k, h: (top+Math.max(height-207,reach))*k, k};

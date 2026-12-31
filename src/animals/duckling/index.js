@@ -37,7 +37,7 @@ function duck(id, label, pattern) {
     return skin;
   }
   return Object.assign(defineAnimal({
-    id, label, pose: duckPose, skeleton:duckSkeleton, skin: createSkin(), clips: duckClips
+    id, label, pose: duckPose, skeleton:duckSkeleton, groundContact:p=>p.root.pivotY/26, skin: createSkin(), clips: duckClips
   }), {createSkin});
 }
 

@@ -1,9 +1,11 @@
+import {playsBall} from '../animals/ball-play.js';
 import {animals} from '../animals/catalog.js';
 import {readOutfit} from '../accessories/catalog.js';
 import {createDecoration} from '../accessories/render.js';
 import {createPlayground} from '../playground/scene.js';
 import {carriedBallScale, createYarnPoseLayer, yarnCarryWeight, yarnInMouth} from '../toys/yarn-play.js';
 import {aimTongue} from '../animals/frog/tongue.js';
+import {applyDogPant,dogPantDuration} from '../animals/companions/motions.js';
 import {createPoseLayer} from '../engine/runtime.js';
 import {drawArenaBall, getBallSpec, pickRandomBall} from './balls.js';
 import {TAU, clamp, follow, mix, wrapAngle} from '../engine/math.js';
@@ -19,6 +21,7 @@ import {
 import {planGoalShot} from './shot.js';
 import {createArenaBehavior} from './behavior.js';
 import {createCareStore} from '../behavior/care.js';
+import {applyRunningFire,runningFireDuration} from '../behavior/antics/surprises.js';
 import {drawFoodBubble} from '../engine/render/treat.js';
 import {loadSavedProfile, saveProfile, createOnboarding, buildPersonality} from './onboarding.js';
 import {sfx} from './sfx.js';
@@ -246,6 +249,9 @@ function packLocalState() {
     clip,
     progress,
     speed: a.speed || 0,
+    kickPhase: scene.animal.sampleKick ? a.pounce?.phase ?? a.gaitPhase : undefined,
+    runFireTime: a.clip === 'run' ? a.runFireTime ?? null : null,
+    dogPantTime: a.dogPantTime ?? null,
     facKind: activeFacility?.phase === 'using' ? activeFacility.action : null,
     meow: (a.meowTime ?? -1) >= 0 || (a.quackTime ?? -1) >= 0,
     greetingTo: scene.encounter.greetingTo ?? null, approaching: scene.encounter.approaching ?? null,
@@ -273,6 +279,8 @@ function upsertPeer(key, id, pData, st) {
       tx: pos.x, ty: pos.y, tyaw: st?.yaw || 0, tlift: st?.lift || 0,
       lastNx: st?.nx ?? 0.5, lastNy: st?.ny ?? 0.5, lastMoveMs: performance.now(),
       clip: st?.clip || 'idle', progress: st?.progress || 0,
+      runFireStartedAt: Number.isFinite(st?.runFireTime) ? performance.now()/1000-st.runFireTime : null,
+      dogPantStartedAt: Number.isFinite(st?.dogPantTime) ? performance.now()/1000-st.dogPantTime : null,
       smoothSpeed: Number(st?.speed) || 0, remoteSpeed: Number(st?.speed) || 0,
       facKind: st?.facKind || null, meow: Boolean(st?.meow),
       bubbleIcon: null, bubbleT: 0
@@ -308,6 +316,9 @@ function applyPeerState(peer, st) {
   peer.tyaw = facTarget ? facTarget.faceYaw : (Number(st.yaw) || 0);
   peer.tlift = Number(st.lift) || 0;
   const nextClip = st.clip || 'idle';
+  peer.gaitPhase = Number.isFinite(st.kickPhase) ? st.kickPhase : undefined;
+  peer.runFireStartedAt = Number.isFinite(st.runFireTime) ? performance.now()/1000-st.runFireTime : null;
+  peer.dogPantStartedAt = Number.isFinite(st.dogPantTime) ? performance.now()/1000-st.dogPantTime : null;
   const nextProg = Number.isFinite(Number(st.progress)) ? Number(st.progress) : 0;
   if (nextClip !== peer.clip) {
     const isNextGait = nextClip === 'walk' || nextClip === 'run' || nextClip === 'jog';
@@ -1054,15 +1065,16 @@ function broadcastBall(fast = false, hitterUuid = profile?.uuid || null, play) {
 // =========================================================
 // UI Wiring
 // =========================================================
-const HIDDEN_ACTIONS = new Set(['paw', 'roll']);
+const HIDDEN_ACTIONS = new Set(['paw']);
 
 function requestBallExercise(mode) {
+  if (!playsBall(scene.animal.species)) return;
   activeFacility = null;
   chasePhase = 'none';
   world.speedFactor = 1;
   world.pointer = null;
   scene.selectMode('follow');
-  scene.requestBallPlay(mode);
+  if (!scene.requestBallPlay(mode)) return;
   syncFacilityButtons();
 }
 
@@ -1073,7 +1085,7 @@ function syncControlModeBtn() {
   world.directMove = mouseControl;
   if (!controlModeBtn) return;
   controlModeBtn.textContent = mouseControl ? '🖱️ 鼠标操作' : '🐾 自由行动';
-  controlModeBtn.title = mouseControl ? '点击地面走位，点击球射门。再点击切回自由行动' : '宠物自主行动，点击切换鼠标操作';
+  controlModeBtn.title = mouseControl ? (playsBall(scene.animal.species) ? '点击地面走位，点击球射门' : '点击地面引导宠物') : '宠物自主行动，点击切换鼠标操作';
 }
 if (controlModeBtn) {
   syncControlModeBtn();
@@ -1092,7 +1104,7 @@ if (controlModeBtn) {
       scene.selectMode('follow');
     }
     syncControlModeBtn();
-    showToast(mouseControl ? '🖱️ 已切换：鼠标操作（点击地面走过去，点球直接拍球）' : '🐾 已切换：自由行动（宠物自主活动玩耍）', 2200);
+    showToast(mouseControl ? controlModeBtn.title : '已切换到自由行动', 2200);
   };
 }
 
@@ -1351,7 +1363,7 @@ function isPointInView(x, y, padX, padY) {
 
 function drawPeerAnimal(ctx, peer, x, y, scale, rp, nowMs, budget) {
   // Full native 60fps by default on all devices; only engages gentle ~30fps cache if real frame time drops below ~43fps!
-  if (!mobileThrottleOn) {
+  if (!mobileThrottleOn || rp.fx?.jet) {
     peer.animal.draw(ctx, x, y, scale, rp, false, peer.layer);
     return;
   }
@@ -1394,7 +1406,17 @@ function samplePeerPose(peer, clip, dt, scale, play, toy) {
   const base = peer.animal.pose.rest();
   base.root.yaw = peer.yaw;
   const pose = peer.clipPose.apply(peer.animal, base, dt, clip,
-    () => aimTongue(peer.animal.sample(clip, peer.progress || 0, peer.yaw), peer, play?.contact ?? toy, scale));
+    () => clip==='pounce' && peer.animal.sampleKick ?
+      peer.animal.sampleKick(peer.progress||0,peer.gaitPhase,peer.yaw) :
+      aimTongue(peer.animal.sample(clip, peer.progress || 0, peer.yaw), peer, play?.contact ?? toy, scale));
+  if (clip === 'run' && peer.animal.id === 'dino' && peer.runFireStartedAt != null) {
+    const elapsed = performance.now()/1000-peer.runFireStartedAt;
+    if (elapsed >= 0 && elapsed < runningFireDuration) applyRunningFire(pose,elapsed);
+  }
+  if (peer.animal.species === '犬' && peer.dogPantStartedAt != null) {
+    const elapsed = performance.now()/1000-peer.dogPantStartedAt;
+    if (elapsed >= 0 && elapsed < dogPantDuration) applyDogPant(pose,elapsed);
+  }
   if (peer.lift > 0.5 && 'lift' in pose) pose.lift = peer.lift;
   return peer.yarnPose(peer.animal, pose, dt, peer, scale, play?.slot === peer.uuid ? play : null,
     play?.struck === peer.uuid ? play.strike_elapsed : null, play?.contact ?? toy);
@@ -1568,7 +1590,8 @@ function renderAll(nowSec, dt, sunspot) {
   for (const peer of peers.values()) {
     if (peer.facKind === 'hide') continue;
     // Skip completely off-screen peers (huge CPU win on mobile zoomed camera!)
-    if (!isPointInView(peer.x, peer.y, 130 * scale, 150 * scale)) continue;
+    const paintRange = peer.animal.id === 'dino' && (peer.clip === 'yawn' || peer.runFireStartedAt != null) ? 220 : 0;
+    if (!isPointInView(peer.x, peer.y, max(130,paintRange) * scale, max(150,paintRange) * scale)) continue;
     drawables.push({
       y: peer.y,
       draw: () => {
@@ -1793,6 +1816,10 @@ field.onpointerdown = e => {
   //    - In 鼠标操作 mode: command our pet to sprint straight to the ball and swat it!
   //    - In 自由行动 mode: players cannot drag/control the goal ball directly.
   if (hypot(pt.x - toy.x, pt.y - toy.y) < 46 && !allowGrab) {
+    if (!playsBall(scene.animal.species)) {
+      showToast('这只宠物喜欢别的活动。', 2400);
+      return;
+    }
     if (mouseControl) {
       activeFacility = null;
       chasePhase = 'none';
@@ -1937,7 +1964,7 @@ function loop(ts) {
     slot:peer.uuid, x:peer.x, y:peer.y, yaw:peer.yaw, scale:world.scale, moving:peer.remoteSpeed > 12 * world.scale,
     pet_id:peer.uuid, species:peer.animal.species, is_duck:peer.animal.species === '鸭', ball_reach:peer.animal.ballReach,
     airborne:peer.lift > 0 || peer.clip === 'fly',
-    play_available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
+    play_available:playsBall(peer.animal.species) && !peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
     available:!peer.facKind && ['idle','sit','walk','run','jog'].includes(peer.clip),
     greeting_to:peer.greetingTo, approaching:peer.approaching
   }));
@@ -1984,7 +2011,8 @@ function loop(ts) {
     applyArenaDecision(arenaDecision, dt);
   }
   const landmarks = arenaDecision?.allowExplore ? arenaLandmarks : undefined;
-  passBallBtn.hidden = !companions.length;
+  fetchBallBtn.hidden = !playsBall(scene.animal.species);
+  passBallBtn.hidden = fetchBallBtn.hidden || !companions.some(pet => playsBall(pet.species));
   scene.advance(dt, {
     slot:profile?.uuid ?? 0, companions, remotePlay:remoteJob,
     allowBallPlay:!activeFacility && celebrateTimer === 0 && floorDragId === null,

@@ -64,7 +64,15 @@ function buildWingAndFoot(s,j,a,p,side,bird) {
     const ankle = add3(foot, a.root.up, mix(2.8, 1.2, tuck));
     if (tuck < 0.92) {
       const radius = 2.3 * (1 - smoothstep(0.48, 0.92, tuck));
-      for (let i = 0; i <= 8; i++) addBall(s, lerp3(hip, ankle, i / 8), radius, FOOT);
+      const hock = j[side + 'Hock'];
+      if (hock) {
+        for (let i = 0; i <= 6; i++) {
+          addBall(s, lerp3(hip, hock, i / 6), radius, FOOT);
+          addBall(s, lerp3(hock, ankle, i / 6), radius * 0.78, FOOT);
+        }
+      } else {
+        for (let i = 0; i <= 8; i++) addBall(s, lerp3(hip, ankle, i / 8), radius, FOOT);
+      }
     }
     const ax = turnAxes(a.root, 0, p[side + 'Foot'].pitch, 0);
     if (bird) return bird.foot(s,ankle,ax,tuck);

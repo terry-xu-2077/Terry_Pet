@@ -1,6 +1,7 @@
+import {fold} from '../roll.js';
 import {frame} from '../../accessories/geometry.js';
 import {V3,add3,sub3,invAxes,lerp3,len3,nrm3,cross3,turnAxes,clamp,smoothstep} from '../../engine/math.js';
-import {Pose} from '../cat/pose.js';
+import {Pose} from './pose.js';
 
 const {sin,cos,max,abs}=Math;
 export const DINO_TAIL_SEGMENTS=6;
@@ -30,8 +31,11 @@ for(let i=0;i<=DINO_TAIL_SEGMENTS;i++) {
   bones.push({id:'tail'+i,parent:i?'tail'+(i-1):'pelvis',point:r=>{
     const t=i/DINO_TAIL_SEGMENTS,phase=r.pose.tail.phase;
     const stride=r.pose.fx.stride;
+    const counterbalance=max(0,r.pose.tail.lift-52*Math.PI/180);
     const swing=r.pose.tail.side+stride*0.52*sin(-phase-2.6*t);
-    return frame(r.hips,r.bodyAxes).at(26*t*sin(swing),-10*t+18*t**4+stride*t*(17+6*sin(-phase-3*t)),-6-46*t+4*t**4+8*t*swing*swing);
+    const rear=frame(r.hips,r.bodyAxes);
+    return lerp3(rear.at(26*t*sin(swing),-10*t+18*t**4+counterbalance*24*t+stride*t*(17+6*sin(-phase-3*t)),-6-46*t+4*t**4+8*t*swing*swing),
+      rear.at(19*sin(2.55*t),4*t,8-18*cos(2.55*t)),r.pose.fx.tuck??0);
   }});
 }
 
@@ -48,6 +52,16 @@ function constrain(source,{place0,bodyAxes}) {
   p.head.z = p.head.z*(1-0.32*k) + 12*p.fx.lap;
   for (const leg of [p.legBL,p.legBR]) leg.z += 9*k - 32*p.fx.lap;
 
+  const u=p.fx.tuck;
+  if(u){
+    fold(p.pelvis,{y:26,z:-6},u);
+    fold(p.chest,{y:36,z:-3},u);
+    fold(p.head,{y:34,z:7,pitch:1.15},u);
+    for(const side of ['L','R']){
+      fold(p['legB'+side],{y:8,z:-3,curl:.5},u);
+      fold(p['legF'+side],{y:1,z:6},u);
+    }
+  }
   const hips=place0(p.pelvis),chest=place0(p.chest),center=place0(V3());
   const span=sub3(p.chest,p.pelvis),forward=nrm3(span,V3(0,0,1));
   const across=nrm3(V3(max(9,span.z),0,-span.x));
@@ -86,7 +100,7 @@ function solveDinoLegs(rig,p) {
   const seat=clamp((23-p.pelvis.y)/9)*clamp((p.legBL.z+15)/18)*(1-p.fx.lap);
   for(const d of [-1,1]) {
     const name=d>0?'legBL':'legBR', leg=rig.legs[name], target=p[name];
-    const up=max(seat,d>0?p.fx.kick:0);
+    const up=max(seat,d*p.fx.kick);
     const hip=frame(rig.hips,rig.bodyAxes).at(d*12,-1+d*10*p.pelvis.roll,1);
     const pitch=target.curl-1.15*up;
     const sole=frame(leg.floor,rig.bodyAxes).offset(0,3.8+9*sin(max(0,pitch)),0,d*0.09,pitch);

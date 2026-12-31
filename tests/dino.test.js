@@ -4,8 +4,78 @@ import {animals} from '../src/animals/catalog.js';
 import {desktopTypingPose} from '../src/desktop/typing.js';
 import {MAX_PRIMS} from '../src/engine/render/gpu.js';
 import {invAxes,sub3} from '../src/engine/math.js';
+import {createPlayground} from '../src/playground/scene.js';
 
 const dino=animals.find(a=>a.id==='dino');
+
+test('Dinosaur rolls once per greeting and breathes fire below the 30% threshold',()=>{
+  for(const method of ['selectMode','playAction']) {
+    for(const chance of [0.299,0.3]) {
+      let randomCalls=0;
+      const scene=createPlayground();
+      scene.resize(800,600,1);
+      const behavior=dino.createBehavior(dino,scene.world,()=>{
+        randomCalls++;
+        return chance;
+      });
+      const before=randomCalls;
+      behavior[method](dino.call);
+      assert.equal(randomCalls,before+1);
+      let breathedFire=false;
+      for(let frame=0;frame<100;frame++) {
+        behavior.update(1/60);
+        breathedFire ||= behavior.evaluate(1/60).fx.jet>0;
+      }
+      assert.equal(breathedFire,chance<0.3);
+    }
+  }
+});
+
+test('Dinosaur gets one fire roll after five continuous seconds in the running gait',()=>{
+  for(const chance of [0.499,0.5]) {
+    const {world}=createPlayground();
+    const destination={x:0,y:9000};
+    Object.assign(world,{width:10000,height:10000,topY:0,bottomY:10000,
+      bounds:(x,y)=>({x,y}),pointer:destination,directMove:true,suppressBallDodge:true});
+    let rolls=0;
+    const behavior=dino.createBehavior(dino,world,()=>{
+      rolls++;
+      return chance;
+    });
+    const {actor}=behavior;
+    const step=()=>{
+      world.simTime+=1/60;
+      behavior.update(1/60);
+      return behavior.evaluate(1/60);
+    };
+    while(actor.clip!=='run' && world.simTime<1) step();
+    assert.equal(actor.clip,'run');
+    const before=rolls;
+    for(let frame=0;frame<299;frame++) {
+      assert.ok(!step().fx.jet);
+      assert.equal(rolls,before);
+    }
+    step();
+    assert.equal(rolls,before+1);
+    const phase=actor.gaitPhase;
+    assert.equal(step().fx.jet>0,chance<0.5);
+    assert.equal(actor.clip,'run');
+    assert.notEqual(actor.gaitPhase,phase);
+    for(let frame=0;frame<310;frame++) step();
+    assert.equal(rolls,before+1);
+    assert.equal(actor.runFireTime,null);
+
+    world.pointer=null;
+    for(let frame=0;frame<60;frame++) step();
+    assert.notEqual(actor.clip,'run');
+    world.pointer=destination;
+    for(let frame=0;frame<240;frame++) assert.ok(!step().fx.jet);
+    assert.equal(rolls,before+1);
+    for(let frame=0;frame<90;frame++) step();
+    assert.equal(rolls,before+2);
+  }
+});
+
 test('Dinosaur bounds with alternating long strides and a trailing tail',()=>{
   const a=dino.gaitPose(0.44,1),b=dino.gaitPose(0.94,1);
   assert.ok(a.legBR.z-a.legBL.z>40);

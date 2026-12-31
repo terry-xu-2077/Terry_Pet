@@ -1,3 +1,4 @@
+import {rollFrame,fold} from '../roll.js';
 import {duckPose, sides, wings} from './pose.js';
 import {stride, run, fly, RUN_STRIDE} from './locomotion.js';
 import {sinC, cosC, bump, TAU, smoothstep, frac} from '../../engine/math.js';
@@ -10,6 +11,20 @@ function idle(q) {
   p.head.yaw = 0.15 * sinC(q);
   p.face.blink = bump(q, 0.71, 0.035);
   wings(p, -1.1 + 0.08 * cosC(q));
+  return p;
+}
+
+function roll(q,direction) {
+  const p=idle(q),u=rollFrame(p.root,q,direction,26);
+  fold(p.body,{y:23,z:-2,roll:0,pitch:.12},u);
+  fold(p.head,{y:7,z:9,pitch:1.12,yaw:0},u);
+  p.face.blink+=u*(1-p.face.blink);
+  p.tail.pitch=-1.4*u;
+  p.feet.tucked=u;
+  for(const [side,sign] of sides){
+    fold(p[side+'Foot'],{x:sign*7,y:11,z:4,pitch:-.45},u);
+    fold(p[side+'Wing'],{x:sign*12,y:6,z:-1,roll:-sign*1.28,yaw:sign*.52},u);
+  }
   return p;
 }
 
@@ -164,6 +179,8 @@ export const duckClips = {
   walk: {...loop('走路', 0.82, 24, stride), stride: 29, sync: 'gait'},
   jog: {...loop('小跑', 0.48, 20, q => stride(q, true)), stride: 54, sync: 'gait'},
   run: {...loop('大步奔跑', 0.39, 24, run), stride: RUN_STRIDE, sync: 'gait'},
+  roll: once('后滚',.96,36,q=>roll(q,-1)),
+  rollForward: once('前滚',.96,36,q=>roll(q,1)),
   fly: once('飞行', 1.24, 48, fly),
   flap: loop('拍翅', 0.62, 24, flap),
   march: loop('高抬腿', 1.1, 32, q => stride(q, false, true)),

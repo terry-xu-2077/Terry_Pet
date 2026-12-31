@@ -89,7 +89,7 @@ node tests/desktop-overlay.mjs
 
 | 目录 | 职责 |
 | --- | --- |
-| [src/behavior](src/behavior) | 每只宠物的意图选择、来球预判、兴趣和追球动作 |
+| [src/behavior](src/behavior) | 意图选择、物种互动和支持追球的宠物行为 |
 | [src/engine](src/engine) | 模型坐标与相机、骨骼层级、柔性 IK、关键帧、动作过渡、步态、落脚和转向 |
 | [src/engine/render](src/engine/render) | 解析球体与椭球、索引三角网格、深度缓冲、边缘平滑、光照、描边与骨骼调试绘制 |
 | [src/animals/cat](src/animals/cat) | 猫的姿态、身体约束、20 套动作、表面构造、着色、行为和次级动作 |

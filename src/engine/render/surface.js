@@ -1,4 +1,4 @@
-import { clamp, add3, mul3, lerp3, bez3, mix } from '../math.js';
+import { CAM_AXES, dot3, clamp, add3, mul3, lerp3, bez3, mix } from '../math.js';
 const {sqrt, min, max, hypot, floor, ceil, round} = Math;
 
 export const MODEL_W = 216;
@@ -221,12 +221,29 @@ function rasterSpan(s, center, r, part, xx, yy, xy, zx, zy, zz, fusion, clip) {
   }
 }
 
+// A curled animal bears weight on a changing part of its silhouette.
+export function lowestPoint(skin,rig) {
+  const bounds={floor:Infinity};
+  skin.build(bounds,rig);
+  return bounds.floor;
+}
+
 export function addBall(s, center, r, part, fusion = null) {
+  if(s.floor!==undefined){
+    s.floor=min(s.floor,dot3(center,CAM_AXES.up)-r);
+    return;
+  }
   const k = r * r;
   rasterSpan(s, center, r, part, 1 / k, 1 / k, 0, 0, 0, k, fusion);
 }
 
 export function addOval(s, center, axes, a, b, c, part, fusion = null, clip = null) {
+  if(s.floor!==undefined){
+    const {up}=CAM_AXES;
+    const radius=hypot(a*dot3(axes.side,up),b*dot3(axes.up,up),c*dot3(axes.nose,up));
+    s.floor=min(s.floor,dot3(center,up)-radius);
+    return;
+  }
   const ia = 1 / a, ib = 1 / b, ic = 1 / c;
   const ux = axes.side.x * ia, uy = axes.side.y * ia, uz = axes.side.z * ia;
   const vx = axes.up.x   * ib, vy = axes.up.y   * ib, vz = axes.up.z   * ib;
@@ -285,6 +302,11 @@ export function addSurfacePatch(s,part,columns,rows,point) {
 // Indexed triangles in the same camera space as addOval. Each mesh uses one part ID.
 export function addMesh(s, positions, indices, part) {
   if (!indices.length) return;
+  if(s.floor!==undefined){
+    const {up}=CAM_AXES;
+    for(let i=0;i<positions.length;i+=3)s.floor=min(s.floor,positions[i+1]*up.y+positions[i+2]*up.z);
+    return;
+  }
   if (s.gpu) {
     (s.meshes ??= []).push({positions, indices, part});
     for (let i = 0; i < positions.length; i += 3) {

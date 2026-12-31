@@ -3,11 +3,10 @@ import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamic
 import {DEG, clamp, follow, frac, mix, smoothstep, wrapAngle} from '../../engine/math.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {travelTarget} from '../../engine/motion.js';
-import {hitBall, strikePhase} from '../../toys/ball.js';
 import {WALK_STRIDE, RUN_STRIDE, evalLocomotion} from './clips.js';
 
 export function createHamsterBehavior(animal, world, random = Math.random) {
-  let traits = animal.personality, nextIdle = 4.5, lastHit = -1;
+  let traits = animal.personality, nextIdle = 4.5;
   const blink = createOrganicBlink(random, {allowDouble: true, minInterval: 2.6, maxInterval: 5.8, singleDuration: 0.19});
   // Underdamped springs for mochi-soft elasticity on landing, braking, turns, and ears!
   const landSpring = createSpring();
@@ -33,14 +32,14 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
         squashSpring.vel -= 2.0;
         earSpring.vel += 2.6;
       }
-      if (actor.mode !== 'tennis') actor.mode = 'follow';
+      actor.mode = 'follow';
       actor.restTime = 0;
     }
   });
 
   const actor = Object.assign(player.state, {
     x: 0, y: 0, yaw: 0, turnRate: 0, speed: 0, mode: 'follow', following: false, restTime: 0,
-    ballInterest: 0.68, autoPlay: false, returning: false, runTired: false, runFatigue: 0,
+    ballInterest: 0, autoPlay: false, returning: false, runTired: false, runFatigue: 0,
     grabbed: false, lift: 0, liftTarget: 0, liftVel: 0, throwVx: 0, throwVz: 0,
     swingX: 0, swingZ: 0, swingVx: 0, swingVz: 0, prevVx: 0, prevVz: 0, travelVx: 0, travelVz: 0
   });
@@ -109,6 +108,7 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
   }
 
   function selectMode(mode) {
+    if (mode === 'tennis') mode = 'follow';
     if (actor.grabbed) return;
     if (actor.mode === 'run') world.pointer = null;
     actor.autoPlay = actor.following = false;
@@ -119,8 +119,7 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
       player.play('idle', 0.1);
       return;
     }
-    if (mode === 'tennis') actor.ballInterest = 1;
-    player.play(mode === 'follow' || mode === 'tennis' ? 'idle' : mode, 0.15);
+    player.play(mode === 'follow' ? 'idle' : mode, 0.15);
   }
 
   function point(x, y) {
@@ -160,7 +159,8 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
   }
 
   function update(dt) {
-    const {bounds, toy, simTime, scale, speedFactor, directMove} = world;
+    actor.autoPlay = false;
+    const {bounds, scale, speedFactor, directMove} = world;
     const personality = world.petPersonality ?? traits;
     const previous = actor.clipTime;
     const prevX = actor.x, prevY = actor.y, prevYaw = actor.yaw;
@@ -225,7 +225,7 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
     }
 
     const sprint = actor.mode === 'run';
-    if (!sprint && actor.mode !== 'follow' && actor.mode !== 'tennis') {
+    if (!sprint && actor.mode !== 'follow') {
       actor.speed = mix(actor.speed, 0, follow(10, dt));
       actor.turnRate = 0;
       actor.travelVx = actor.travelVz = 0;
@@ -235,31 +235,15 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
     }
 
     advanceRunFatigue(actor, dt, actor.clip === 'run' && actor.speed > 115 * scale, personality.endurance);
-    if (!world.managedBallInterest && world.dragId === null) {
-      const decay = personality.ballDecay ?? 0.085;
-      actor.ballInterest = clamp(actor.ballInterest + dt * (actor.autoPlay ? -decay : 0.045));
-      if (actor.ballInterest <= (personality.ballThreshold ?? 0.24)) actor.autoPlay = false;
-    }
-
-    const playing = actor.mode === 'tennis' || actor.autoPlay;
-    const ballReach = animal.ballReach ?? 34;
-    const shot = playing && !directMove && world.dragId === null
-      ? world.planBallShot?.(actor, animal.id, ballReach * scale) : null;
-    const target = playing ? (shot && !shot.ready ? shot.approach : toy) : world.pointer;
+    const target = world.pointer;
     const dx = target ? target.x - actor.x : 0;
     const dy = target ? target.y - actor.y : 0;
     const dist = Math.hypot(dx, dy);
-    const stop = scale * (shot ? (shot.ready ? ballReach + 8 : 3) : playing ? ballReach : directMove || sprint ? 6 : 38);
+    const stop = scale * (directMove || sprint ? 6 : 38);
     const turn = dist > scale ? wrapAngle(Math.atan2(dx, dy) - actor.yaw) : 0;
 
     if (actor.clip === 'tap') {
       actor.speed = mix(actor.speed, 0, follow(12, dt));
-      const impact = animal.clips.tap.duration * strikePhase;
-      if (playing && world.dragId === null && previous < impact && actor.clipTime >= impact &&
-          (shot ? shot.ready : dist < (ballReach + 12) * scale)) {
-        hitBall(toy, world, actor, shot?.power ?? (0.72 + 0.22 * random()), random, shot?.aim);
-        squashSpring.vel -= 1.8;
-      }
       actor.turnRate = 0;
       updatePendulum(dt);
       stepMicroLife(dt, turn);
@@ -268,26 +252,16 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
 
     actor.following = !!target && dist > stop + 2 * scale;
     if (sprint && !actor.following) selectMode('follow');
-    if (actor.following || playing) {
+    if (actor.following) {
       const turnGain = clamp(Math.abs(turn) * 6.8, 3.2, 10.5);
       actor.yaw = wrapAngle(actor.yaw + clamp(turn, -dt * turnGain, dt * turnGain));
       actor.restTime = 0;
     }
     actor.turnRate = wrapAngle(actor.yaw - prevYaw) / Math.max(dt, 0.008);
 
-    if (playing && world.dragId === null && simTime - lastHit > 0.56 &&
-        (shot ? shot.ready : dist < (ballReach + 8) * scale) && (Math.abs(turn) < 0.52 || dist < 9 * scale)) {
-      lastHit = simTime;
-      player.play('tap', 0.07);
-      updatePendulum(dt);
-      stepMicroLife(dt, turn);
-      return;
-    }
-
-    // Chase on all fours. Keep the last few steps slow enough to push with the paws.
     const maxWalk = (WALK_STRIDE / animal.clips.walk.duration) * scale * speedFactor;
     const runSpeed = RUN_STRIDE / animal.clips.run.duration;
-    const eager = sprint || playing || (world.pursuit ?? 0) > 0.65;
+    const eager = sprint || (world.pursuit ?? 0) > 0.65;
     const maxRun = runSpeed * scale * (eager ? Math.max(speedFactor, 1.38) : speedFactor);
     const remaining = Math.max(0, (dist - stop) / scale);
     let targetSpeed = 0;
@@ -326,18 +300,12 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
       return;
     }
 
-    if (!actor.following && !playing) {
+    if (!actor.following) {
       actor.restTime += dt;
       if (!world.managedBallInterest && actor.restTime >= nextIdle) {
         nextIdle = 4.5 + 4.0 * random();
-        if (world.allowIdleBallPlay && world.dragId === null && actor.ballInterest > 0.6 &&
-            random() < personality.playful * 0.5) {
-          actor.autoPlay = true;
-          actor.restTime = 0;
-        } else {
-          const r = random();
-          selectMode(r < 0.34 ? 'wash' : r < 0.68 ? 'stuff' : 'squeak');
-        }
+        const r = random();
+        selectMode(r < 0.34 ? 'wash' : r < 0.68 ? 'stuff' : 'squeak');
         updatePendulum(dt);
         stepMicroLife(dt, turn);
         return;

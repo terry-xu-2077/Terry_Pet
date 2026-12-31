@@ -51,9 +51,9 @@ function prepare(rig, aa, coat, palette, tailCols) {
   const mOpen = clamp(p.mouth.open || 0, 0, 1);
   const blush = clamp(p.mouth.blush || 0, 0, 1);
 
-  const legSole = [0, 1, 2, 3].map(i => -rig.pawAxes[i].up.z);
+  const legSole = rig.pawAxes.map(axes => -axes.up.z);
   // Upward limb axis per leg (from pawCenter -> hip/shoulder mount) so sock gradient never clips front toe tips!
-  const legUp = [0, 1, 2, 3].map(i => nrm3(sub3(rig.mounts[i], rig.pawCenters[i]), CAM_AXES.up));
+  const legUp = rig.mounts.map((mount, i) => nrm3(sub3(mount, rig.pawCenters[i]), CAM_AXES.up));
   const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs(p.root.roll), 0.6, 0.15);
   const bodyFwd = xfAxes(rig.bodyAxes, rig.forward);
   const bodyBack = xfAxes(rig.bodyAxes, rig.back);

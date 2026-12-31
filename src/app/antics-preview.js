@@ -55,11 +55,6 @@ export function createPreview(id) {
     } else {
       if (id === 'skid' && job?.phase === 'pounce' && job.elapsed > 1.05 && toy.vx === 0) toy.vx = 1300;
       updateBall(toy,world,dt);
-      if (id === 'hamsterWheel' && (!job || job.phase === 'seek')) {
-        actor.x = Math.min(260,actor.x + dt*194);
-        actor.moving = actor.x < 260;
-        if (actor.moving) pose = animal.sample('run',t/0.34 % 1,actor.yaw);
-      }
       const result = play.advance(dt,{toy,pets:[actor],land:ground,invited:t > 0.15 && !job && !done ? 'interested' : null});
       if (job && !result.job) done = true;
       job = result.job;
@@ -75,7 +70,7 @@ export function createPreview(id) {
 
 export function installAnticsPreview() {
   const picker = document.getElementById('anticPicker');
-  for (const [id,spec] of Object.entries(antics)) picker.add(new Option(spec.name,id));
+  for (const [id,spec] of Object.entries(antics)) if (!spec.retired) picker.add(new Option(spec.name,id));
   const dialog = document.getElementById('anticDialog');
   const canvas = document.getElementById('anticStage');
   const ctx = canvas.getContext('2d');

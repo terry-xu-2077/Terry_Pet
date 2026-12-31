@@ -1,5 +1,5 @@
 import {blend32} from '../../engine/render/color.js';
-import {PART_PATTERN} from '../cat/parts.js';
+import {PART_PATTERN,PART_LEG,PART_TIP} from '../cat/parts.js';
 import {frame,oval,ball} from '../../accessories/geometry.js';
 import {addBall} from '../../engine/render/surface.js';
 import {lerp3,bez3,clamp,sampleSpline} from '../../engine/math.js';
@@ -16,7 +16,7 @@ const upright = new Set(['shiba','corgi','husky','borderCollie']);
 export function companionCoat(id,[base,mark,bib,ink,pink,white],dog,garden) {
   return {
     companion:true,orbitEyes:id==='chameleon'||id==='crab',customHead:id==='dino',customEars:!upright.has(id),customTail:true,headOnly:garden||id==='cornSnake'||id==='dino',
-    customLegs:id==='dino',ear:mark,earHeight:id==='corgi'?1.32:0.93,
+    customLegs:true,ear:mark,earHeight:id==='corgi'?1.32:0.93,
     bodyWidth:id==='dachshund'?0.84:id==='lamb'?1.13:1,
     head(x,y,z) {
       const a = abs(x);
@@ -87,8 +87,8 @@ function puppy(s,rig,id,h) {
   const long = id==='dachshund';
   for (const d of sides) {
     if (!upright.has(id)) {
-      const bounce = (d>0?p.earL:p.earR).pitch;
-      const ear = h.offset(d*21,3,1,0,0.21+bounce,-d*0.23);
+      const bounce = (d>0?p.earL:p.earR).pitch*(1-rig.tuck);
+      const ear = h.offset(d*(21-4*rig.tuck),3,1,0,0.21+bounce,-d*(.23+.72*rig.tuck));
       oval(s,id==='beagle'?BASE:MARK,ear,0,0,0,7.6,long?17:14.5,10);
       if (id==='poodle') for (let i=0;i<4;i++) ball(s,ear,d*3,-7+4*i,5,6,MARK);
     }
@@ -97,17 +97,17 @@ function puppy(s,rig,id,h) {
   if (id==='poodle') for (let i=-2;i<=2;i++) ball(s,h,7*i,14-1.5*i*i,6,8.5,BASE);
   const z = long?28:24.6;
   const small=id==='poodle'||id==='corgi';
-  const pant=id==='corgi'||id==='retriever'||id==='husky';
   const grin=id==='shiba'||id==='borderCollie';
   oval(s,INK,h,0,-2.7,z,small?3.5:long?4.9:4.25,small?2.4:2.95,2.8);
-  if (pant || open>0.1) {
-    oval(s,INK,h,0,-8.3-open,z-0.4,pant?5.1:3.8,2.15+2*open,1.65);
-    oval(s,PINK,h,0,-10.3-2*open,z+0.2,pant?3.45:2.8,2.85+2*open,1.4);
-  } else {
-    for(let i=-7;i<=7;i++) {
-      const u=i/7,smile=grin?2.6*u*u:1.2*(2*abs(u)-1)**2;
-      ball(s,h,6*u,-8.5+smile,z+0.45-0.6*u*u,0.73,INK);
-    }
+  for(let i=-7;i<=7;i++) {
+    const u=i/7,smile=grin?2.6*u*u:1.2*(2*abs(u)-1)**2;
+    ball(s,h,6*u,-8.5+smile,z+0.45-0.6*u*u,0.73,INK);
+  }
+  oval(s,INK,h,0,-8.5-1.7*open,z-0.25,3.8+0.85*open,0.57+3.5*open,0.76+0.82*open);
+  const tongue=clamp(p.mouth.tongue);
+  if(tongue>0.01) {
+    const base=h.offset(0,-8.9-1.8*open-2.4*tongue,z+0.25+1.5*tongue,0,-0.3);
+    oval(s,PINK,base,0,0,0,3.05*Math.sqrt(tongue),3.85*tongue,1.25*tongue);
   }
   if (id==='corgi') {
     addBall(s,rig.dogTail[0],6.4,BIB);
@@ -123,10 +123,10 @@ function puppy(s,rig,id,h) {
 
 function serpent(s,rig,h) {
   rig.noFeet=true;
-  const root=frame(rig.joints.root,rig.axes.root), phase=rig.pose.tail.phase;
-  const start=h.at(0,-6,-6), bend=root.at(0,8,19);
+  const root=frame(rig.joints.root,rig.axes.root);
+  const start=h.at(0,-6,-6), last=rig.joints.coil0, bend=lerp3(start,last,.57);
   for (let i=0;i<=12;i++) {
-    const c=bez3(start,bend,root.at(0,9,8),i/12);
+    const c=bez3(start,bend,last,i/12);
     addBall(s,c,10,BASE);
     rig.neckGeom.bodyBalls.push({c,r:10});
   }
@@ -137,9 +137,44 @@ function serpent(s,rig,h) {
     addBall(s,c,r,PART_PATTERN);
   }
   oval(s,BIB,h,0,-8,10,17,8,12);
-  const length=4+(6+6*rig.pose.fx.flourish)*(0.5+0.5*cos(phase*5));
-  oval(s,PINK,h,0,-6.5,21+length/2,1,0.85,length/2+1);
-  for (const d of sides) oval(s,PINK,h.offset(0,-6.5,21+length,d*0.49),0,0,2,0.72,0.6,3);
+  const flick=rig.pose.fx.flourish;
+  if(flick>.015){
+    const length=15*flick;
+    oval(s,PINK,h,0,-6.5,21+length/2,1,.85,length/2+1);
+    for(const d of sides)oval(s,PINK,h.offset(0,-6.5,21+length,d*.49),0,0,1.5,.72,.6,2.3*flick);
+  }
+}
+
+export function buildMammalLegs(s,rig,id) {
+  const lamb=id==='lamb', rabbit=id==='rabbit', raccoon=id==='raccoon';
+  for(const [i,leg] of Object.values(rig.legs).entries()){
+    const rear=i>=2,part=PART_LEG+i,foot=PART_TIP+i;
+    // Keep the skeletal pivots inside a continuous plush silhouette. The
+    // thicker upper leg blends into the shoulder/haunch instead of forming
+    // a separate knuckle, even when the joint reaches maximum flexion.
+    const root=lerp3(leg.hip,rear?rig.pelvis:rig.chest,.19);
+    const thigh=lamb?6.2:rabbit&&rear?10.6:rear?9.3:8.4;
+    const joint=lamb?3.55:rabbit&&rear?7.2:rear?6.2:5.7;
+    const end=lamb?2.2:rabbit&&rear?3.7:raccoon?3.45:4.05;
+    const bend=lerp3(lerp3(root,leg.ankle,.5),leg.knee,lamb?.94:rear?1.04:.78);
+    const heel=lerp3(leg.ankle,leg.paw,rear?.2:0);
+    for(let j=0;j<=18;j++){
+      const t=j/18;
+      const radius=thigh*(1-t)**2+2*joint*t*(1-t)+end*t*t;
+      addBall(s,bez3(root,bend,heel,t),radius,part);
+    }
+    if(rear||lamb)for(let j=1;j<=6;j++){
+      addBall(s,lerp3(heel,leg.paw,j/6),end,part);
+    }
+    const pad=frame(leg.paw,leg.axes);
+    if(lamb){
+      for(const d of [-1,1])oval(s,INK,pad,d*1.45,-.6,.65,1.45,2.8,3.3);
+    }else if(rabbit&&rear)oval(s,foot,pad,0,-.5,2.4,4.8,3.3,7.6);
+    else {
+      oval(s,foot,pad,0,-.3,1.2,raccoon?4:5,4.2,raccoon?5:5.95);
+      if(raccoon)for(let d=-2;d<=2;d++)oval(s,foot,pad,d*1.25,-1.1,4.4-.3*d*d,.92,1.1,2.25);
+    }
+  }
 }
 
 function dinosaur(s,rig,h,rear) {
@@ -192,16 +227,16 @@ export function buildFeatures(s,rig,id,dog) {
   const h=frame(rig.head,rig.faceAxes,rig.headSize), rear=frame(rig.hips,rig.axes.root);
   if (id==='raccoon') {
     for(const d of sides) {
-      const ear=h.offset(16*d,14,0,0,rig.pose[d>0?'earL':'earR'].pitch);
+      const ear=h.offset(16*d,14-5*rig.tuck,0,0,rig.pose[d>0?'earL':'earR'].pitch);
       ball(s,ear,0,0,0,7.9,BIB);
       oval(s,MARK,ear,0,0.4,4,5.7,5.5,4.4);
       oval(s,BIB,h,3*d,-5,18.8,6.4,5.6,5.1);
     }
     oval(s,INK,h,0,-2.8,23,3.9,2.85,2.35);
     oval(s,LIP,h,0,-7.3,23.4,2.8,1.15+2*rig.pose.mouth.open,1.1);
-    for(let i=0;i<rig.tail.length-1;i++) for(let j=0;j<6;j++) {
+    for(let i=0;i<6;i++) for(let j=0;j<6;j++) {
       const t=(i+j/6)/6;
-      addBall(s,lerp3(rig.tail[i],rig.tail[i+1],j/6),6.8+2.6*sin(t*3.14),i%2?MARK:BASE);
+      addBall(s,lerp3(rig.joints['tail'+i],rig.joints['tail'+(i+1)],j/6),6.8+2.6*sin(t*3.14),i%2?MARK:BASE);
     }
     return;
   }
@@ -212,7 +247,7 @@ export function buildFeatures(s,rig,id,dog) {
   for (const d of sides) {
     const tilt=(d>0?rig.pose.earL:rig.pose.earR).pitch;
     if (id==='rabbit') {
-      const ear=h.offset(d*10,14,0,0,tilt-0.18,-d*(0.19+(d>0?rig.pose.earL:rig.pose.earR).splay));
+      const ear=h.offset(d*10,14-5*rig.tuck,0,0,tilt-0.18,-d*(0.19+(d>0?rig.pose.earL:rig.pose.earR).splay));
       oval(s,BASE,ear,0,12,0,6.7,18,5);
       oval(s,MARK,ear,0,13,3.5,3.5,13,2.1);
     } else {

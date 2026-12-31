@@ -1,3 +1,4 @@
+import {desktopTypingPose} from '../src/desktop/typing.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {animals} from '../src/animals/catalog.js';
@@ -10,12 +11,55 @@ import {createDensitySampler} from '../src/desktop/desktop-density.js';
 import {createPlayground} from '../src/playground/scene.js';
 import {PART_PATTERN} from '../src/animals/cat/parts.js';
 import {PUPIL} from '../src/engine/render/matte-eye.js';
-import {invAxes,sub3} from '../src/engine/math.js';
+import {dot3,invAxes,len3,sub3} from '../src/engine/math.js';
 import {MAX_PRIMS} from '../src/engine/render/gpu.js';
 import {clearSurface,getSurface} from '../src/engine/render/surface.js';
 
 const byId=id=>animals.find(a=>a.id===id);
 const companions=animals.filter(a=>a.gaitPose);
+
+test('Dogs keep their tongues in at rest and ease in and out of post-run panting',()=>{
+  for(const animal of companions.filter(a=>a.species==='犬')) {
+    const skin=animal.createSkin();
+    const rec={gpu:true,prims:new Float32Array(MAX_PRIMS*12),count:0};
+    const hasTongue=pose=>{
+      rec.count=0;
+      skin.build(rec,animal.solve(pose));
+      return rec.prims.subarray(0,rec.count*12).some((value,i)=>i%12===10 && value===64);
+    };
+    for(const clip of ['idle','walk','sit','sleep','greet']) {
+      assert.equal(hasTongue(animal.sample(clip,0.42)),false,animal.id+'/'+clip);
+    }
+    for(const clip of ['idle','sit']) {
+      for(let frame=0;frame<animal.clips[clip].frames;frame++) {
+        assert.equal(animal.sample(clip,frame/animal.clips[clip].frames).mouth.open,0,animal.id+'/'+clip);
+      }
+    }
+    const {world}=createPlayground();
+    Object.assign(world,{width:4000,height:4000,topY:0,bottomY:4000,
+      bounds:(x,y)=>({x,y}),pointer:{x:0,y:3500},directMove:true,suppressBallDodge:true});
+    const behavior=animal.createBehavior(animal,world,()=>0.5);
+    const step=()=>{
+      world.simTime+=1/60;
+      behavior.update(1/60);
+      return behavior.evaluate(1/60);
+    };
+    for(let frame=0;frame<120;frame++) assert.equal(step().mouth.tongue,0,animal.id);
+    assert.equal(behavior.actor.clip,'run',animal.id);
+    world.pointer=null;
+    let previous=0, visible=false;
+    for(let frame=0;frame<240;frame++) {
+      const pose=step();
+      assert.ok(Math.abs(pose.mouth.tongue-previous)<0.12,animal.id);
+      previous=pose.mouth.tongue;
+      if(!visible && previous>0.6) visible=hasTongue(pose);
+    }
+    assert.ok(visible,animal.id);
+    assert.equal(previous,0,animal.id);
+    assert.equal(behavior.evaluate(0).mouth.open,0,animal.id);
+  }
+});
+
 test('Companion previews and live players stay independent of cat actions',()=>{
   const catActions=new Set(Object.values(CLIPS).map(c=>c.pose));
   for(const a of companions) {
@@ -40,24 +84,26 @@ test('Companion previews and live players stay independent of cat actions',()=>{
   }
 });
 
-test('Chick and cockatiel keep duck joints, independent steps and foot surfaces',()=>{
+test('Chick and cockatiel have independent hock joints, steps and toe layouts',()=>{
   for(const id of ['chick','cockatiel']) {
     const a=byId(id);
-    assert.deepEqual(a.skeleton.bones.map(b=>b.id),duckSkeleton.bones.map(b=>b.id));
-    assert.equal(a.skeleton.constrain,duckSkeleton.constrain);
+    assert.notEqual(a.skeleton.constrain,duckSkeleton.constrain);
+    for(const side of ['left','right']) assert.equal(a.skeleton.bones.find(b=>b.id===side+'Foot').parent,side+'Hock');
     const skin=a.createSkin(),rec={gpu:true,prims:new Float32Array(MAX_PRIMS*12)};
     rec.count=0;
     skin.build(rec,a.solve(a.sample('idle',0)));
     // For each foot the farthest three pads must be distinct in front view.
     const points=[];
     for(let i=0;i<12*rec.count;i+=12) {
-      if(rec.prims[i+10]===6) points.push({x:rec.prims[i],y:rec.prims[i+1]});
+      if(rec.prims[i+10]===6) points.push({x:rec.prims[i],y:rec.prims[i+1],z:rec.prims[i+2]});
     }
     for(const sign of [-1,1]) {
-      const pads=points.filter(pt=>pt.x*sign>0).sort((a,b)=>b.y-a.y).slice(0,3).sort((a,b)=>a.x-b.x);
-      assert.equal(pads.length,3);
-      assert.ok(pads[1].x-pads[0].x>5 && pads[2].x-pads[1].x>5);
-      assert.ok(pads[1].y>pads[0].y+1 && pads[1].y>pads[2].y+1);
+      const rig=a.solve(a.sample('idle',0));
+      const foot=rig.joints[(sign>0?'left':'right')+'Foot'];
+      const pads=points.filter(pt=>pt.x*sign>0).map(pt=>invAxes(rig.axes.root,sub3(pt,foot)));
+      assert.ok(pads.filter(pt=>pt.z>6).length>=(id==='chick'?3:2),id);
+      assert.ok(pads.filter(pt=>pt.z<-5).length>=(id==='chick'?0:2),id);
+      if(id==='chick') assert.equal(pads.filter(pt=>pt.y<6 && pt.z<-5).length,0);
     }
     for(const q of [0.3,0.8]) {
       const rig=a.solve(a.sample('walk',q,1.23));
@@ -215,5 +261,56 @@ test('Crab alternates eight walking legs in supporting groups without sliding',(
     }
     assert.equal(planted.size,8);
     assert.equal(lifted.size,8);
+  }
+});
+
+
+test('Companion ground gaits keep their stance feet planted and their leg segments fixed',()=>{
+  const quadrupeds=companions.filter(a=>a.id!=='dino'&&a.feet.length===4);
+  for(const a of quadrupeds) for(const mode of ['walk','run']){
+    const stride=a.clips[mode].stride;
+    const first=a.solve(a.sample(mode,0,.81));
+    let previous=null,airborne=false,minimumSupport=4;
+    for(let frame=0;frame<=160;frame++){
+      const p=a.sample(mode,frame/160,.81);
+      const rig=a.solve(p);
+      let support=0;
+      for(const name of a.feet){
+        const leg=rig.legs[name],ref=first.legs[name];
+        assert.ok(Math.abs(len3(sub3(leg.hip,leg.knee))-len3(sub3(ref.hip,ref.knee)))<1e-6,a.id);
+        assert.ok(Math.abs(len3(sub3(leg.knee,leg.ankle))-len3(sub3(ref.knee,ref.ankle)))<1e-6,a.id);
+        if(p[name].y>0) continue;
+        support++;
+        const pad=invAxes(rig.footFrame.axes,sub3(leg.paw,leg.floor));
+        assert.ok(Math.abs(pad.x)+Math.abs(pad.z)<1e-6,a.id+'/'+mode);
+        if(previous?.pose[name].y===0){
+          const dz=dot3(sub3(leg.floor,previous.legs[name].floor),rig.footFrame.axes.nose);
+          assert.ok(Math.abs(dz+stride/160)<1e-6,a.id+'/'+mode);
+        }
+      }
+      minimumSupport=Math.min(minimumSupport,support);
+      airborne||=support===0&&p.root.y>0;
+      previous=rig;
+    }
+    if(['gecko','chameleon','turtle'].includes(a.id)) assert.ok(minimumSupport>=2,a.id);
+    if(a.id==='rabbit'||a.species==='犬'&&mode==='run') assert.ok(airborne,a.id);
+    for(const name of a.feet) assert.ok(len3(sub3(first.legs[name].paw,previous.legs[name].paw))<1e-6,a.id);
+  }
+});
+
+test('Keyboard contacts use a paw or beak and the modeled key heights',()=>{
+  const birds=['chick','cockatiel'];
+  const typists=companions.filter(a=>a.species==='犬'||[...birds,'raccoon','rabbit'].includes(a.id));
+  for(const a of typists) for(const [index,yaw] of [0,.8,-1.2].entries()){
+    const bird=birds.includes(a.id), left=index%2===0;
+    const p=desktopTypingPose(a,yaw,(left?0:1)+.45);
+    const rig=a.solve(p);
+    const axes=bird?rig.axes.root:rig.footFrame.axes;
+    const contact=bird?rig.joints.bill:rig.legs[left?'legFL':'legFR'].paw;
+    const point=invAxes(axes,sub3(contact,rig.joints.root));
+    const key=(bird?5:left?8:3)-5.5;
+    assert.ok(Math.abs(point.x-key*3.35)<.15,a.id);
+    assert.ok(Math.abs(point.y-(bird?4:6.3))<.2,a.id);
+    assert.ok(Math.abs(point.z-(bird?26:25))<.2,a.id);
   }
 });

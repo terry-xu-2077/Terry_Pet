@@ -1,12 +1,14 @@
 import {frame,oval} from '../../accessories/geometry.js';
 import {V3,TAU,clamp,mix,smoothstep,lerp3,bez3} from '../../engine/math.js';
+import {crabStride} from './locomotion.js';
+import {jointBetween} from './rig.js';
 import {walkFoot} from '../../engine/gait.js';
 import {addBall} from '../../engine/render/surface.js';
 import {addPupil} from '../../engine/render/matte-eye.js';
 
 const {sin,cos}=Math;
 const BASE=60,MARK=61,BIB=62,INK=63,WHITE=65;
-export const crabStride=[24,44];
+
 const bones=[];
 function joint(id,parent,point) {
   bones.push({id,parent,point:point??(r=>r[id])});
@@ -20,7 +22,7 @@ for(const d of [-1,1]) {
   joint(eye+'Base','head',r=>r.shell.at(d*9,12,3));
   joint(eye,eye+'Base',r=>{
     const e=r.pose.eyes;
-    return r.shell.at(d*10+e.lookX,29+0.65*sin(r.pose.tail.phase+d)+e.lookY-1.5*(1-e.open),5);
+    return r.shell.at(d*10+e.lookX,29-18*r.tuck+0.65*sin(r.pose.tail.phase+d)+e.lookY-1.5*(1-e.open),5);
   });
   joint(arm+'Base','chest',r=>r.shell.at(d*21,3,0));
   joint(arm+'Elbow',arm+'Base',r=>r.shell.at(d*31,7,3));
@@ -37,38 +39,41 @@ for(const d of [-1,1]) {
     joint(leg,'chest',r=>r.shell.at(d*19,-4,z*7));
     joint(leg+'Knee',leg,r=>{
       const step=r.steps[leg];
-      return r.base.at(d*([32,38,36,31][i])+step.z*.46,12+1.3*i+step.y*.55,z*10);
+      const hip=r.shell.at(d*19,-4,z*7);
+      const tip=r.base.at(d*mix([32,42,40,32][i],13,r.tuck)+step.z,1+step.y+10*r.tuck,z*(15-8*r.tuck));
+      return jointBetween(hip,tip,r.base.axes.up,[19,22,22,19][i],[21,24,24,21][i]).bend;
     });
     joint(leg+'Tip',leg,r=>{
       const step=r.steps[leg];
-      return r.base.at(d*([32,42,40,32][i])+step.z,1+step.y,z*15);
+      return r.base.at(d*mix([32,42,40,32][i],13,r.tuck)+step.z,1+step.y+10*r.tuck,z*(15-8*r.tuck));
     });
   }
 }
 
 function constrain(p,{bodyAxes,place0}) {
   const base=frame(place0(V3()),bodyAxes),phase=p.tail.phase,f=p.fx.stride;
-  const run=p.legBL.curl;
+  const run=p.legBL.curl,tuck=p.fx.tuck??0;
   const awake=smoothstep(18,45,p.head.y);
   const height=19+3*awake+.22*(p.chest.y-24)+1.25*f*sin(2*phase);
   const shell=base.offset(0,height,0,.32*p.head.yaw,.26*p.head.pitch,.35*p.head.roll);
   const claws={},angle={},steps={};
   for(const d of [-1,1]) {
     const side=d>0?'L':'R',input=p['legF'+side];
-    const snap=clamp(Math.max(p.fx.flourish,input.curl));
+    const snap=clamp(Math.max(p.fx.flourish,input.curl,tuck));
     const wave=sin(phase+d);
     const lift=awake*(2*wave+.32*input.y+4*snap);
-    claws[side]=shell.offset(d*(42-2*snap),10+18*awake+lift,6+.35*(input.z-15.5),
-      -d*.14, .12,d*(.28+.06*wave-.16*snap));
+    claws[side]=shell.offset(d*mix(42-2*snap,14,tuck),mix(10+18*awake+lift,0,tuck),6+.35*(input.z-15.5),
+      -d*.14, .12,d*(.28+.06*wave-.16*snap+1.12*tuck));
     angle[side]=mix(-.36+.06*wave,.375,snap);
     for(let i=0;i<4;i++) {
-      const step=walkFoot(-phase/TAU+(i+(d<0?1:0))*.5,mix(...crabStride,run),.58-.08*run,5+3*run);
+      const travel=-phase/TAU+i*.5+(d<0?.5:0)+(i-1.5)*mix(.024,.014,run);
+      const step=walkFoot(travel,mix(...crabStride,run),.6-.085*run,(5+3*run)*(1-.08*i));
       steps['crab'+side+i]={z:step.z*f,y:step.y*f};
     }
   }
   const head=shell.origin,hips=shell.at(0,0,-8),faceAxes=shell.axes;
   // Material slots for the shared renderer, independent of the eight walking legs.
-  return {pose:p,center:base.origin,base,shell,claws,angle,steps,head,chest:head,hips,pelvis:hips,
+  return {pose:p,tuck,center:base.origin,base,shell,claws,angle,steps,head,chest:head,hips,pelvis:hips,
     faceAxes,bodyAxes,headSize:1,noFeet:true,spanLen:16,forward:V3(0,0,1),back:V3(0,1,0),across:V3(1,0,0),
     mounts:Array(4).fill(head),pawCenters:Array(4).fill(hips),pawAxes:Array(4).fill(bodyAxes),
     earBases:[head,head],earFrames:[faceAxes,faceAxes],
@@ -93,7 +98,7 @@ export function drawCrab(s,rig) {
     const side=d>0?'L':'R',arm='claw'+side,eye='eye'+side;
     for(let i=0;i<4;i++) {
       const leg='crab'+side+i,knee=j[leg+'Knee'],tip=j[leg+'Tip'];
-      sweep(s,BASE,j[leg],h.at(d*(26+1.1*i),-2,(1.5-i)*9),knee,2.65,2.35,8);
+      sweep(s,BASE,j[leg],lerp3(j[leg],knee,.5),knee,2.65,2.35,8);
       const bend=frame(lerp3(knee,tip,.5),rig.bodyAxes).at(d*4.6,3,0);
       sweep(s,MARK,knee,bend,tip,2.35,.78,12);
     }
@@ -120,4 +125,3 @@ export function drawCrab(s,rig) {
     }
   }
 }
-
