@@ -1,3 +1,4 @@
+import {presetFit} from '../accessories/fit-presets.js';
 import {labelFor, slotFor} from '../accessories/catalog.js';
 
 export const FIELDS = [
@@ -9,12 +10,6 @@ export const FIELDS = [
   ['roll', '侧倾 Roll', -45, 45, 1, 0, v => v + '°'],
   ['scale', '缩放 Scale', 0.6, 1.4, 0.02, 1, v => v.toFixed(2) + '×']
 ];
-
-export const defaultFit = () => ({x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, scale: 1});
-
-function isDefault(f) {
-  return !f || (!f.x && !f.y && !f.z && !f.pitch && !f.yaw && !f.roll && (f.scale ?? 1) === 1);
-}
 
 function roundFit(f) {
   return {
@@ -63,7 +58,7 @@ export function createFitTuner({current, getOutfit, getFits, getAngle, setAngle,
       '<div class="fit-sliders"></div>' +
       '<p class="fit-empty" hidden>请先在下方佩戴饰品后再微调位置与角度。</p>' +
       '<div class="fit-actions">' +
-        '<button type="button" class="fit-reset">归零当前</button>' +
+        '<button type="button" class="fit-reset">还原当前</button>' +
         '<button type="button" class="fit-copy">一键复制参数</button>' +
       '</div>' +
       '<textarea class="fit-out" readonly rows="4" aria-label="饰品适配参数"></textarea>' +
@@ -91,10 +86,13 @@ export function createFitTuner({current, getOutfit, getFits, getAngle, setAngle,
       const k = targetSel.value;
       if (!k) return;
       const fits = getFits();
-      const f = fits[k] ?? (fits[k] = defaultFit());
-      f[key] = Number(input.value);
-      output.textContent = fmt(f[key]);
-      if (isDefault(f)) delete fits[k];
+      const f = fits[k] ?? (fits[k] = {});
+      const value = Number(input.value);
+      const baseline = presetFit(current().id, k)?.[key] ?? def;
+      if (value === baseline) delete f[key];
+      else f[key] = value;
+      output.textContent = fmt(value);
+      if (!Object.keys(f).length) delete fits[k];
       refreshOutput();
       onUpdate(false);
     };
@@ -113,11 +111,11 @@ export function createFitTuner({current, getOutfit, getFits, getAngle, setAngle,
         slot: s,
         choice,
         label: labelFor(s, choice),
-        fit: roundFit(fits[k] ?? defaultFit())
+        fit: roundFit({...presetFit(pet.id, k), ...fits[k]})
       };
     });
     const active = worn.find(w => (w.slot + ':' + w.choice) === targetSel.value);
-    const modified = worn.filter(w => !isDefault(fits[w.slot + ':' + w.choice]));
+    const modified = worn.filter(w => fits[w.slot + ':' + w.choice]);
     return JSON.stringify({
       pet: {id: pet.id, label: pet.label, species: pet.species},
       preview: {clip: getClip() || (pet.species === '猫' ? 'sit' : 'idle'), yawDeg: Math.round(getAngle() * 180 / Math.PI)},
@@ -131,7 +129,7 @@ export function createFitTuner({current, getOutfit, getFits, getAngle, setAngle,
 
   function syncSliders() {
     const k = targetSel.value;
-    const f = getFits()[k] ?? defaultFit();
+    const f = {...presetFit(current().id, k), ...getFits()[k]};
     for (const [key, {input, output, fmt, def}] of controls) {
       const val = f[key] ?? def;
       input.value = String(val);

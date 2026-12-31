@@ -1,3 +1,4 @@
+import {presetFit} from '../accessories/fit-presets.js';
 import {el} from '../app/dom.js';
 import {FIELDS, copyText} from '../app/fit-tuner.js';
 import {labelFor, readOutfit, slotFor} from '../accessories/catalog.js';
@@ -26,7 +27,7 @@ function restore(animals) {
         if (!fit) continue;
         for (const [field,,min,max,,def] of FIELDS) {
           const v = fit[field];
-          if (Number.isFinite(v) && v>=min && v<=max) setFit(changes,pet.id,key,field,v,def);
+          if (Number.isFinite(v) && v>=min && v<=max) setFit(changes,pet.id,key,field,v,presetFit(pet.id,key)?.[field] ?? def);
         }
       }
     }
@@ -66,10 +67,11 @@ export function createFitPanel(animals, draw) {
     }
     el('fitTarget').textContent = key ? '微调 · '+labelFor(slot,outfit[slot]) : '选择饰品开始调试';
     for (const {field,slider,number,def,row} of rows) {
-      const value = changes[pet.id]?.[key]?.[field] ?? def;
+      const baseline = presetFit(pet.id,key)?.[field] ?? def;
+      const value = changes[pet.id]?.[key]?.[field] ?? baseline;
       slider.value = number.value = value;
       slider.disabled = number.disabled = !key;
-      row.classList.toggle('changed',value!==def);
+      row.classList.toggle('changed',value!==baseline);
     }
     update();
   }
@@ -126,9 +128,10 @@ export function createFitPanel(animals, draw) {
     const commit = () => {
       if (!key) return;
       const value = slider.valueAsNumber;
-      setFit(changes,pet.id,key,field,value,def);
+      const baseline = presetFit(pet.id,key)?.[field] ?? def;
+      setFit(changes,pet.id,key,field,value,baseline);
       number.value = value;
-      row.classList.toggle('changed',value!==def);
+      row.classList.toggle('changed',value!==baseline);
       update();
     };
     slider.oninput = commit;

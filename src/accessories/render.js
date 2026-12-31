@@ -1,6 +1,7 @@
 import {packedColor} from '../animals/coat-colors.js';
 import {packRGBA, velvet32} from '../engine/render/color.js';
 import {smoothstep} from '../engine/math.js';
+import {presetFit} from './fit-presets.js';
 import {itemId} from './catalog.js';
 import {buildGlasses} from './glasses.js';
 import {buildNeck} from './neck.js';
@@ -28,7 +29,10 @@ export function createDecoration(pet, outfit, fits) {
         Math.round(g * (0.78 - 0.025 * warmth)), Math.round(b * 0.78));
       ids.push(start + palette.push(lining) - 1);
     }
-    return {build: builders[slot], choice, ids, fit: fits?.[slot + ':' + choice]};
+    const key = slot + ':' + choice;
+    const preset = presetFit(pet.id, key);
+    const fit = preset ? {...preset, ...fits?.[key]} : fits?.[key];
+    return {build: builders[slot], choice, ids, fit};
   });
   const customSkin = outfit.coat?.id === pet.id ? pet.createSkin(outfit.coat.colors) : null;
   if (!layers.length && !customSkin) return null;
