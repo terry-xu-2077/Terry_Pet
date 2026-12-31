@@ -2,10 +2,11 @@ import {blend32} from '../../engine/render/color.js';
 import {PART_PATTERN,PART_LEG,PART_TIP} from '../cat/parts.js';
 import {frame,oval,ball} from '../../accessories/geometry.js';
 import {addBall} from '../../engine/render/surface.js';
-import {lerp3,bez3,clamp,sampleSpline} from '../../engine/math.js';
+import {lerp3,bez3,clamp,sampleSpline,mix,smoothstep} from '../../engine/math.js';
 import {drawDinoHead} from './dino-head.js';
 import {drawDinoBody} from './dino-body.js';
 import {DINO_TAIL_SEGMENTS} from './dino.js';
+import {canine} from './locomotion.js';
 
 const {sin,cos,abs,max,hypot} = Math;
 const BASE=60, MARK=61, BIB=62, INK=63, PINK=64, WHITE=65, LIP=66;
@@ -13,7 +14,7 @@ const sides = [-1,1];
 const blaze = new Set(['corgi','beagle','borderCollie']);
 const upright = new Set(['shiba','corgi','husky','borderCollie']);
 
-export function companionCoat(id,[base,mark,bib,ink,pink,white],dog,garden) {
+export function companionCoat(id,[base,mark,bib,ink,pink,white,gum],dog,garden) {
   return {
     companion:true,orbitEyes:id==='chameleon'||id==='crab',customHead:id==='dino',customEars:!upright.has(id),customTail:true,headOnly:garden||id==='cornSnake'||id==='dino',
     customLegs:true,ear:mark,earHeight:id==='corgi'?1.32:0.93,
@@ -47,6 +48,10 @@ export function companionCoat(id,[base,mark,bib,ink,pink,white],dog,garden) {
     },
     // Coordinates in the actual shell, trunk or coil frame, before velvet lighting.
     pattern(x,y,z) {
+      if (id==='dino') {
+        const r=hypot(x/16,z/14);
+        return blend32(pink,gum,smoothstep(0.69,0.82,r));
+      }
       if (id==='turtle') {
         if(y<1.6) return bib;
         const seam=abs(y-14.8)<1.12 || (y<15 && abs(sin(4*Math.atan2(x,z)))*hypot(x,z)<4.1);
@@ -147,8 +152,13 @@ function serpent(s,rig,h) {
 
 export function buildMammalLegs(s,rig,id) {
   const lamb=id==='lamb', rabbit=id==='rabbit', raccoon=id==='raccoon';
+  const dog=canine[id];
   for(const [i,leg] of Object.values(rig.legs).entries()){
     const rear=i>=2,part=PART_LEG+i,foot=PART_TIP+i;
+    if (dog) {
+      buildDogLeg(s,rig,leg,rear,part,foot,dog[0]);
+      continue;
+    }
     // Keep the skeletal pivots inside a continuous plush silhouette. The
     // thicker upper leg blends into the shoulder/haunch instead of forming
     // a separate knuckle, even when the joint reaches maximum flexion.
@@ -177,6 +187,27 @@ export function buildMammalLegs(s,rig,id) {
   }
 }
 
+function buildDogLeg(s,rig,leg,rear,part,foot,height) {
+  const root=lerp3(leg.hip,rear?rig.pelvis:rig.chest,.23);
+  const upper=lerp3(leg.knee,root,.34);
+  const heel=lerp3(leg.ankle,leg.paw,rear?.15:0);
+  const lower=lerp3(leg.knee,heel,.37);
+  const width=.8+.2*height;
+  for(let i=0;i<=20;i++){
+    const t=i/20;
+    const center=t<.32 ? lerp3(root,upper,t/.32)
+      : t<.69 ? bez3(upper,leg.knee,lower,(t-.32)/.37)
+      : lerp3(lower,heel,(t-.69)/.31);
+    const radius=mix(rear?10:8.9,rear?5.4:4.9,smoothstep(0,.63,t));
+    addBall(s,center,width*mix(radius,rear?3.1:3.6,smoothstep(.54,1,t)),part);
+  }
+  if (rear) for(let i=1;i<=7;i++){
+    const t=i/7;
+    addBall(s,lerp3(heel,leg.paw,t),width*mix(3.1,3.8,t),part);
+  }
+  oval(s,foot,frame(leg.paw,leg.axes),0,-.35,.9,5.15*width,4.05,5.65*width);
+}
+
 function dinosaur(s,rig,h,rear) {
   drawDinoBody(s,rig);
   drawDinoHead(s,rig,h);
@@ -185,7 +216,7 @@ function dinosaur(s,rig,h,rear) {
     for(let i=0;i<=10;i++) addBall(s,bez3(shoulder,elbow,hand,i/10),4.8-0.155*i,BASE);
     const palm=frame(hand,rig.bodyAxes);
     for(const j of [-1,0,1]) {
-      oval(s,INK,palm,j*1.82,-2.05,1.94-.55*j*j,0.9,1.45,1.65);
+      oval(s,BASE,palm,j*1.87,-1.8,1.94-.45*j*j,1.55,1.55,2.35);
     }
 
     const name=d>0?'legBL':'legBR';
@@ -203,12 +234,9 @@ function dinosaur(s,rig,h,rear) {
     const foot=frame(paw,rig.axes[name+'Toe']);
     oval(s,BASE,foot,0,0.4,2,6.6,4.2,7);
     for(const j of [-1,0,1]) {
-      const toe=foot.offset(j*4.1,-0.8,7-1.7*j*j,j*0.27);
-      oval(s,BASE,toe,0,0,0,3.15,3,5.4);
-      for(let i=0;i<5;i++) {
-        const t=i/4;
-        ball(s,toe,0,0.07-2*t*t,3.08+3.8*t,2.15-1.7*t,INK);
-      }
+      const toe=foot.offset(j*4.45,-0.75,7-1.45*j*j,j*0.22);
+      oval(s,BASE,toe,0,0,0,3.15,3,4.65);
+      oval(s,WHITE,toe,0,-0.10,4.65,2.16,2.55,2.45);
     }
   }
   const tail=Array.from({length:DINO_TAIL_SEGMENTS+1},(_,i)=>rig.joints['tail'+i]);

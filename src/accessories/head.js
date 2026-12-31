@@ -1,8 +1,8 @@
 import {hats} from './collection.js';
 import {noveltyHat} from './novelty.js';
-import {frame, applyFit, oval, ball, flower} from './geometry.js';
-import {addBall, addMesh, addOval} from '../engine/render/surface.js';
-import {TAU, DEG, dot3} from '../engine/math.js';
+import {frame, applyFit, applyCenteredFit, planeY, oval, ball, flower} from './geometry.js';
+import {addMesh} from '../engine/render/surface.js';
+import {TAU, DEG} from '../engine/math.js';
 
 export function buildFlowers(s, rig, side, colors, _pet, fit) {
   // Use the actual ear frames, including breed-specific placement and ear flicks.
@@ -10,24 +10,26 @@ export function buildFlowers(s, rig, side, colors, _pet, fit) {
     if (side !== 'both' && side !== (i ? 'right' : 'left')) continue;
     const ear = frame(rig.earBases[i], rig.earFrames[i]);
     const sign = i ? -1 : 1;
-    const f = fit ? {...fit, x: sign * (fit.x || 0), yaw: sign * (fit.yaw || 0), roll: sign * (fit.roll || 0)} : null;
-    flower(s, applyFit(ear.offset(sign * 1.4, 3, 7.3, -sign * 0.21, -0.18), f), colors, 8.3);
+    const f = fit && {...mirrorFlowerFit(fit, sign), legacy: mirrorFlowerFit(fit.legacy, sign)};
+    flower(s, applyCenteredFit(ear.offset(sign * 1.4, 3, 7.3, -sign * 0.21, -0.18), f, [0, 0, 0]), colors, 8.3);
   }
+}
+
+function mirrorFlowerFit(fit, sign) {
+  return fit && {...fit, x: sign * (fit.x || 0), yaw: sign * (fit.yaw || 0), roll: sign * (fit.roll || 0)};
 }
 
 // Terminate the crown at the brim, which closes the cut from underneath.
 function brimPlane(top, height) {
-  const normal = top.axes.up;
-  return {...normal, min:dot3(normal, top.origin) + height * (top.scale ?? 1)};
+  return planeY(top, height);
 }
 
 function cap(s, head, [crown, panel, brim]) {
   // Backwards baseball cap with a short strap and a rear-facing visor.
   const top = head.offset(0, 14, 0, -0.52, -0.09, 0.08);
-  const sc = top.scale ?? 1;
   const plane = brimPlane(top, -2.2);
-  addOval(s, top.origin, top.axes, 20.8 * sc, 12.7 * sc, 18.7 * sc, crown, null, plane);
-  addOval(s, top.at(0, 1.3, 6), top.axes, 16 * sc, 11.55 * sc, 13.6 * sc, panel, null, plane);
+  oval(s, crown, top, 0, 0, 0, 20.8, 12.7, 18.7, plane);
+  oval(s, panel, top, 0, 1.3, 6, 16, 11.55, 13.6, plane);
   oval(s, brim, top, 0, -2.2, 0, 21.7, 1.85, 20.1);
   oval(s, brim, top.offset(0, -3.2, -16, 0, -0.13), 0, 0, 0, 18.6, 1.95, 15.2);
   oval(s, brim, top, 0, 0.6, 19, 6.6, 3.9, 1.25);
@@ -37,9 +39,8 @@ function cap(s, head, [crown, panel, brim]) {
 
 function straw(s, head, [straw, ribbon, petals, center], roll = 0.17) {
   const top = head.offset(0, 12.8, 0, 0, -0.21, roll);
-  const sc = top.scale ?? 1;
   oval(s, straw, top, 0, 0, 0, 27.1, 2.4, 25.2);
-  addOval(s, top.at(0, 3.2, 0), top.axes, 19.9 * sc, 11 * sc, 18.8 * sc, straw, null, brimPlane(top, 0));
+  oval(s, straw, top, 0, 3.2, 0, 19.9, 11, 18.8, brimPlane(top, 0));
   oval(s, ribbon, top, 0, 4.2, 0, 20.85, 3.5, 19.75);
   flower(s, top.offset(12, 4.4, 17.2, 0.48, -0.26), [petals, center], 5.75);
 }
@@ -72,11 +73,8 @@ function topHat(s, head, [body, ribbon], species, roll = 0.14) {
   const cat = species === '猫', frog = species === '青蛙', hamster = species === '仓鼠';
   const sc = cat ? 0.72 : hamster ? 0.78 : 1;
   const top = head.offset(0, frog ? 16.0 : hamster ? 14.2 : cat ? 19.2 : 13.6, frog ? -1.4 : hamster ? -0.5 : 0, 0, cat ? -0.32 : -0.20, cat ? 0.10 : roll);
-  // Wide oval brim with slight upward curl at left/right edges
+  // Wide oval brim.
   oval(s, body, top, 0, 0, 0, (frog ? 29.5 : 31.5)*sc, 2.2*sc, (frog ? 25.0 : 28.8)*sc);
-  for (const sign of [-1, 1]) {
-    oval(s, body, top.offset(sign * (frog ? 20.0 : 21.5) * sc, 1.6 * sc, 0, 0, 0, sign * 0.20), 0, 0, 0, 11.2*sc, 2.0*sc, (frog ? 19.5 : 22)*sc);
-  }
   // Contrasting ribbon band hugging the lower crown
   oval(s, ribbon, top, 0, 4.4*sc, 0, 18.6*sc, 3.4*sc, 17.6*sc);
   // Tall slightly flared cylinder built from stacked smooth ovals
@@ -140,9 +138,8 @@ function cowboyHat(s, head, [body, band], species, roll = 0.08) {
   // Dark leather hatband wrapping cleanly around crown base
   oval(s, band, top, 0, 3.8*sc, -0.4*sc, 17.8*sc, 2.8*sc, 18.0*sc);
   // Tall tapered Western crown with smooth center crease
-  const fsc = top.scale ?? 1;
   const plane = brimPlane(top, 1.8 * sc);
-  addOval(s, top.at(0, 8.8*sc, -0.5*sc), top.axes, 16.5*sc*fsc, 13.8*sc*fsc, 17.0*sc*fsc, body, null, plane);
+  oval(s, body, top, 0, 8.8*sc, -0.5*sc, 16.5*sc, 13.8*sc, 17.0*sc, plane);
   for (const sign of [-1, 1]) {
     const ridge = top.offset(sign * 4.8 * sc, 15.2 * sc, -0.8 * sc, 0, -0.06, sign * 0.16);
     oval(s, body, ridge, 0, 0, 0, 9.2*sc, 7.6*sc, 13.0*sc);
@@ -186,19 +183,22 @@ export function buildHead(s, rig, choice, colors, pet, fit) {
   if (Object.hasOwn(hats,choice)) return noveltyHat(s,rig,choice,colors,pet,fit);
   const mount = rig.hat;
   const head = mount ? frame(mount.origin, mount.axes) : frame(rig.joints.head, rig.axes.head);
+  const cat = pet.species === '猫', frog = pet.species === '青蛙', hamster = pet.species === '仓鼠';
   if (choice === 'crown') {
     const baseCrown = pet.species === '青蛙'
       ? applyFit(frame(rig.joints.head, rig.axes.head), FROG_HEAD_FITS.crown)
       : frame(rig.joints.head, rig.axes.head);
-    return crown(s, applyFit(baseCrown, fit), colors, pet.species);
+    const center = frog ? [0, 18, 1] : hamster ? [0, 17, 0.5] : [0, 22, 0];
+    return crown(s, applyCenteredFit(baseCrown, fit, center), colors, pet.species);
   }
   if (choice === 'headphones') {
     if (pet.species === '青蛙') {
       // Place earcups on the cheeks at the right height, then tilt the headband slightly backward (~21°) around the earcups.
-      return headphones(s, applyFit(frame(rig.joints.head, rig.axes.head).offset(0, -1.5, 6.5, 0, 0.36).offset(0, 8, 0, 0, -0.36), fit), colors, 24.0, 23.5);
+      const basePhones = frame(rig.joints.head, rig.axes.head).offset(0, -1.5, 6.5, 0, 0.36).offset(0, 8, 0, 0, -0.36);
+      return headphones(s, applyCenteredFit(basePhones, fit, [0, 5, 1]), colors, 24.0, 23.5);
     }
     const basePhones = pet.species === '仓鼠' ? head.offset(0, 0, 0, 0, -32 * DEG, 0) : head;
-    return headphones(s, applyFit(basePhones, fit), colors, mount?.width);
+    return headphones(s, applyCenteredFit(basePhones, fit, [0, 5, 1]), colors, mount?.width);
   }
   let baseHat = mount ? head.offset(0, mount.brimRise, mount.brimForward, 0, mount.brimPitch) : head;
   if (pet.species === '仓鼠') {
@@ -206,9 +206,14 @@ export function buildHead(s, rig, choice, colors, pet, fit) {
   } else if (pet.species === '青蛙') {
     baseHat = applyFit(baseHat, FROG_HEAD_FITS[choice]);
   }
-  const hat = applyFit(baseHat, fit);
-  if (choice === 'cap') cap(s, hat, colors);
-  if (choice === 'straw') straw(s, hat, colors, mount?.strawRoll);
-  if (choice === 'topHat') topHat(s, pet.species === '猫' ? applyFit(frame(rig.joints.head, rig.axes.head), fit) : hat, colors, pet.species, mount?.strawRoll);
-  if (choice === 'cowboyHat') cowboyHat(s, pet.species === '猫' ? applyFit(frame(rig.joints.head, rig.axes.head), fit) : hat, colors, pet.species, mount?.strawRoll);
+  if (choice === 'cap') cap(s, applyCenteredFit(baseHat, fit, [0, 16, -4]), colors);
+  if (choice === 'straw') straw(s, applyCenteredFit(baseHat, fit, [0, 18, 0]), colors, mount?.strawRoll);
+  if (choice === 'topHat' || choice === 'cowboyHat') {
+    const base = cat ? frame(rig.joints.head, rig.axes.head) : baseHat;
+    const center = choice === 'topHat'
+      ? [0, cat ? 29 : frog ? 29 : hamster ? 24 : 27, 0]
+      : [0, cat ? 27 : frog ? 25 : hamster ? 22 : 23, 0];
+    const build = choice === 'topHat' ? topHat : cowboyHat;
+    build(s, applyCenteredFit(base, fit, center), colors, pet.species, mount?.strawRoll);
+  }
 }

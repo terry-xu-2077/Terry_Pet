@@ -1,4 +1,3 @@
-import {drawBicycle} from '../../engine/render/bicycle.js';
 import { PAL } from './palette.js';
 import { drawSleepEffect } from '../../engine/render/sleep.js';
 import { drawPetCall } from '../../engine/render/pet-call.js';
@@ -7,10 +6,6 @@ import { TAU, clamp, smoothstep, frac, dot3, SE, CAM_AXES } from '../../engine/m
 const {sin, cos, abs, min, max, PI, round} = Math;
 
 export function drawGroundShadow(c, rig, pose) {
-  if (pose.fx.bicycle) {
-    drawBicycle(c,pose.root.yaw,pose.fx.bicycle);
-    return;
-  }
   const sh = pose.shadow || {alpha: 1, scale: 1};
   if (sh.alpha <= 0.02) return;
   const a = rig.hips, b = rig.chest;

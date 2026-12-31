@@ -5,6 +5,7 @@ import {rollPose} from '../../animals/hamster/clips.js';
 
 const {sin,cos,atan2,abs} = Math;
 export const swallowAt = 0.6;
+export const sootDurationRange = [30,60];
 const fireRange = 176;
 const progress = (a,b,t) => clamp((t-a)/(b-a));
 const pulse = (a,b,c,d,t) => ease(a,b,t)*(1-ease(c,d,t));
@@ -40,6 +41,21 @@ export function fireExposure(a,p) {
   return {hit:0.74+0.44*reach, heat:clamp(1.18-0.78*reach-0.52*edge,0.22,1)};
 }
 
+function sootAmount(age, duration) {
+  return age < 0 ? 0 : 1-ease(duration*0.8,duration,age);
+}
+
+export function applySinged(p, species, age, heat, duration) {
+  const soot = sootAmount(age,duration);
+  if (soot > 0) {
+    Object.assign(p.fx,{eyeLift:species==='小恐龙'?5.6:0,soot,heat,age});
+    const startled = soot * (1-ease(1.4,2.4,age));
+    p.head.roll+=0.12*startled;
+    p.head.yaw*=1-startled;
+  }
+  return p;
+}
+
 export function surpriseMotion(scene,i,r) {
   const {id,cast:[a,b],t}=scene;
   if (id==='fireYawn') {
@@ -54,7 +70,8 @@ export function surpriseMotion(scene,i,r) {
       const side=(r.x-a.x)*cos(a.yaw)-(r.y-a.y)*sin(a.yaw);
       const yaw=a.yaw+0.42*Math.sign(side || (i%2 ? 1 : -1));
       const escape=ease(0.2,1.33,age)*mix(88,124,heat)*(scene.escape_scale ?? 1);
-      r.soot=age<0 ? 0 : 1-ease(2,5,age);
+      r.sootDuration=scene.cast[i].sootDuration ?? sootDurationRange[0];
+      r.soot=sootAmount(age,r.sootDuration);
       r.heat=heat;
       r.since=age;
       r.lift=9*startled;
@@ -128,11 +145,11 @@ export function surprisePose(p,r) {
     p.fx.jetTime=r.since;
   }
   if (r.soot) {
-    Object.assign(p.fx,{eyeLift:r.species==='小恐龙'?5.6:0,soot:r.soot,heat:r.heat,age:r.since});
-    p.head.roll+=0.12*r.soot;
-    p.head.yaw*=1-r.soot;
-    if (p.eyes) p.eyes.open=1;
-    if (p.face) p.face.blink=0;
+    applySinged(p,r.species,r.since,r.heat,r.sootDuration);
+    if (r.since < 2.4) {
+      if (p.eyes) p.eyes.open=1;
+      if (p.face) p.face.blink=0;
+    }
   }
   if (r.size!=null) p.fx.size=r.size;
   return p;

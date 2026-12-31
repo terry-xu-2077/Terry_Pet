@@ -1,7 +1,7 @@
 import {masks} from './collection.js';
 import {facePiece} from './novelty.js';
-import {frame, applyFit, ball} from './geometry.js';
-import {addBall, addOval} from '../engine/render/surface.js';
+import {frame, applyFit, applyCenteredFit, oval, ball} from './geometry.js';
+import {addOval} from '../engine/render/surface.js';
 import {lerp3, sub3, nrm3, cross3, len3, TAU, DEG} from '../engine/math.js';
 
 // The same rigid pair turns with every head. Only the seat and temple length vary.
@@ -48,8 +48,8 @@ function sunglasses(s, base, {y, z, width}, [frameCol, shine], species) {
     // Wing corners extending slightly past the temples
     ball(s, base, d * wide, browY, frontZ, 2.3, frameCol);
     // Bold rounded-trapezoid dark lens (slightly wider at top, gently tapered at bottom)
-    addOval(s, base.at(d * lensX, sy + 1.4, frontZ), base.axes, lensW * sc, lensH * 0.76 * sc, 2.0 * sc, frameCol);
-    addOval(s, base.at(d * (lensX * 0.96), sy - 2.6, frontZ), base.axes, lensW * 0.82 * sc, lensH * 0.62 * sc, 1.9 * sc, frameCol);
+    oval(s, frameCol, base, d * lensX, sy + 1.4, frontZ, lensW, lensH * 0.76, 2.0);
+    oval(s, frameCol, base, d * (lensX * 0.96), sy - 2.6, frontZ, lensW * 0.82, lensH * 0.62, 1.9);
     // Diagonal white reflection streak on the front of each lens
     const glintTop = base.at(d * lensX + 1.8, sy + 4.4, frontZ + 1.35);
     const glintBot = base.at(d * lensX - 2.2, sy - 4.0, frontZ + 1.35);
@@ -60,8 +60,8 @@ function sunglasses(s, base, {y, z, width}, [frameCol, shine], species) {
     const end = base.at(d * width, browY - 5.2, -4.0);
     rod(s, outer, corner, base.axes.up, 1.9 * sc, frameCol);
     rod(s, corner, end, base.axes.up, 1.7 * sc, frameCol);
-    addBall(s, outer, 2.0 * sc, frameCol);
-    addBall(s, corner, 1.85 * sc, frameCol);
+    ball(s, base, d * (wide - 1.6), browY - 0.2, frontZ, 2.0, frameCol);
+    ball(s, base, d * (width - 0.2), browY - 0.5, 6.5, 1.85, frameCol);
   }
 }
 
@@ -87,7 +87,15 @@ export function buildGlasses(s, rig, choice, colors, pet, fit) {
   }
   let base = frame(rig.joints.head, rig.faceAxes ?? rig.axes.head);
   base = applyFit(base, SPECIES_FACE_FITS[pet.species]?.[choice]);
-  base = applyFit(base, fit);
+  const {y, z, width} = fitSpec;
+  const pivot = {
+    patch: [10, y, z],
+    blush: [0, y - 7, z - 6],
+    moustache: [0, y - 7, z + 4],
+    visor: [0, y, z],
+    sunglasses: [0, y + 5, (z + 1) / 2]
+  }[choice] ?? [0, y, (z + 3) / 2];
+  base = applyCenteredFit(base, fit, pivot);
   rig.glassesAxes = base.axes;
   if (Object.hasOwn(masks,choice)) return facePiece(s,base,choice,colors,fitSpec);
   if (choice === 'sunglasses') {
@@ -95,7 +103,6 @@ export function buildGlasses(s, rig, choice, colors, pet, fit) {
     return;
   }
   const [rim, hinge] = colors;
-  const {y, z, width} = fitSpec;
   const sc = base.scale ?? 1;
   const bridge = base.at(0, y + 1.45, z);
   for (const d of [-1, 1]) {
@@ -109,8 +116,8 @@ export function buildGlasses(s, rig, choice, colors, pet, fit) {
     const end = base.at(d * width, y - 0.5, -3);
     rod(s, outer, corner, base.axes.up, 1.14 * sc, rim);
     rod(s, corner, end, base.axes.up, 1.14 * sc, rim);
-    addBall(s, corner, 1.05 * sc, rim);
-    addBall(s, outer, 1.42 * sc, hinge);
+    ball(s, base, d * (width - 0.8), y + 5.4, 9, 1.05, rim);
+    ball(s, base, d * ring[3].x, y + ring[3].y, z, 1.42, hinge);
   }
-  addBall(s, bridge, 0.96 * sc, rim);
+  ball(s, base, 0, y + 1.45, z, 0.96, rim);
 }

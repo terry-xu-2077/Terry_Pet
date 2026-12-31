@@ -1,3 +1,8 @@
+import savedFits from './saved-fits.json' with {type: 'json'};
+import legacyFits from './legacy-fits.json' with {type: 'json'};
+
+const dinoCollarFit = {y: 0.6, pitch: 9, z: 0.8, scale: 1.16};
+
 const dinoFits = {
   'head:cowboyHat': {y: 5, pitch: -7, z: -6},
   'head:topHat': {z: -4, y: 4.2, pitch: -7},
@@ -14,15 +19,15 @@ const dinoFits = {
   'head:horns': {z: -8.2, pitch: -10, y: -3},
   'head:antenna': {z: -4.8},
   'head:propeller': {z: -3.6, y: 3},
-  'neck:bow': {y: -6.6},
-  'neck:bell': {y: -6},
-  'neck:clover': {y: -6},
-  'neck:tie': {y: -6.2},
-  'neck:fish': {y: -5.6},
-  'neck:medal': {y: -6.2},
-  'neck:scarf': {y: -6},
+  'neck:bow': dinoCollarFit,
+  'neck:bell': dinoCollarFit,
+  'neck:clover': dinoCollarFit,
+  'neck:tie': dinoCollarFit,
+  'neck:fish': dinoCollarFit,
+  'neck:medal': dinoCollarFit,
+  'neck:scarf': dinoCollarFit,
   'neck:jersey': {y: 6.6},
-  'neck:carrot': {y: -5.4},
+  'neck:carrot': dinoCollarFit,
   'face:glasses': {pitch: -17, z: 6, y: 2},
   'face:sunglasses': {z: 3.6, pitch: -11, y: -0.8},
   'face:patch': {pitch: -16, y: -2.4},
@@ -32,5 +37,18 @@ const dinoFits = {
 };
 
 export function presetFit(petId, key) {
-  return petId === 'dino' ? dinoFits[key] : undefined;
+  const base = petId === 'dino' ? dinoFits[key] : undefined;
+  const saved = savedFits[petId]?.[key];
+  return saved ? {...base, ...saved} : base;
+}
+
+// Snapshot of the fits authored before the accessory pivots moved.
+export function legacyPresetFit(petId, key) {
+  const base = petId === 'dino' ? dinoFits[key] : undefined;
+  const saved = legacyFits[petId]?.[key];
+  return saved ? {...base, ...saved} : base;
+}
+
+export function updateSavedFits(fits) {
+  Object.assign(savedFits, fits);
 }

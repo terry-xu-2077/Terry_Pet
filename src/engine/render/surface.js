@@ -1,4 +1,4 @@
-import { CAM_AXES, dot3, clamp, add3, mul3, lerp3, bez3, mix } from '../math.js';
+import { CAM_AXES, dot3, cross3, clamp, add3, mul3, lerp3, bez3, mix } from '../math.js';
 const {sqrt, min, max, hypot, floor, ceil, round} = Math;
 
 export const MODEL_W = 216;
@@ -257,6 +257,40 @@ export function addOval(s, center, axes, a, b, c, part, fusion = null, clip = nu
   const yz = uy * uz + vy * vz + qy * qz;
   rasterSpan(
     s, center, max(a, b, c), part,
+    xx - xz * xz * izz,
+    yy - yz * yz * izz,
+    2 * (xy - xz * yz * izz),
+    -xz * izz, -yz * izz, izz,
+    fusion, clip
+  );
+}
+
+// General affine ellipsoid {center + a*basis.side*x + b*basis.up*y + c*basis.nose*z : |p| <= 1}.
+export function addTransformedOval(s, center, basis, a, b, c, part, fusion = null, clip = null) {
+  const e1 = mul3(basis.side, a), e2 = mul3(basis.up, b), e3 = mul3(basis.nose, c);
+  if (s.floor !== undefined) {
+    const {up} = CAM_AXES;
+    const radius = hypot(dot3(e1, up), dot3(e2, up), dot3(e3, up));
+    s.floor = min(s.floor, dot3(center, up) - radius);
+    return;
+  }
+  const c1 = cross3(e2, e3), c2 = cross3(e3, e1), c3 = cross3(e1, e2);
+  const det = dot3(e1, c1);
+  if (Math.abs(det) < 1e-12) return;
+  const inv = 1 / det;
+  const ux = c1.x * inv, uy = c1.y * inv, uz = c1.z * inv;
+  const vx = c2.x * inv, vy = c2.y * inv, vz = c2.z * inv;
+  const qx = c3.x * inv, qy = c3.y * inv, qz = c3.z * inv;
+  const xx = ux * ux + vx * vx + qx * qx;
+  const yy = uy * uy + vy * vy + qy * qy;
+  const zz = uz * uz + vz * vz + qz * qz;
+  const izz = 1 / zz;
+  const xy = ux * uy + vx * vy + qx * qy;
+  const xz = ux * uz + vx * vz + qx * qz;
+  const yz = uy * uz + vy * vz + qy * qz;
+  const r = max(hypot(e1.x, e2.x, e3.x), hypot(e1.y, e2.y, e3.y));
+  rasterSpan(
+    s, center, r, part,
     xx - xz * xz * izz,
     yy - yz * yz * izz,
     2 * (xy - xz * yz * izz),

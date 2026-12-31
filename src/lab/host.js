@@ -169,7 +169,6 @@ window.addEventListener('pointerdown',e=>{
   if (e.target === $('pet')) mouseClick = {x,y,serial:++serial};
 });
 window.addEventListener('keydown',e=>{
-  if ($('debugger').open) return;
   if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || ['Enter','Backspace'].includes(e.key))) {
     strokes.push(performance.now());
   }

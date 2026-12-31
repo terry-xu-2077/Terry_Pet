@@ -4,10 +4,10 @@ import {companions} from '../src/animals/companions/index.js';
 import {animals} from '../src/animals/catalog.js';
 import {frameProgress} from '../src/engine/runtime.js';
 import {roleMotion,rolePose} from '../src/behavior/antics/choreography.js';
-import {riders,pedal,grip} from '../src/behavior/antics/bicycle.js';
+import {riders,pedal,grip,standardBicycle} from '../src/behavior/antics/bicycle.js';
 import {planVisit} from '../src/behavior/antics/furniture.js';
 import {createFurnishings} from '../src/desktop/furnishings.js';
-import {invAxes,len3,sub3} from '../src/engine/math.js';
+import {add3,invAxes,len3,sub3} from '../src/engine/math.js';
 import {updateDogTail} from '../src/animals/companions/dog-tail.js';
 
 test('Every companion clip solves finite, complete skeletons at every frame and heading',()=>{
@@ -72,22 +72,42 @@ test('Turning sends a delayed impulse down a live dog tail',()=>{
 test('Riders maintain opposite pedal phases and stay on the handlebar at each turn',()=>{
   for(const a of animals.filter(a=>riders.has(a.species))) {
     const p={species:a.species,x:180,y:260,scale:1.35,yaw:0};
-    const station=planVisit(p,{x:400,y:260,scale:1.5,id:'bicycle'});
+    const station=planVisit(p,{x:400,y:260,scale:1.5,id:'bicycle'},undefined,{random:()=>0});
+    const motion=t=>roleMotion({id:'bicycle',station,t,cast:[p]},0);
+    const parked=rolePose(a,motion(station.arrive),station.arrive).fx.bicycle;
+    assert.deepEqual(parked.bike,standardBicycle);
+    assert.equal(parked.yaw,Math.PI/2);
+    assert.ok(Math.abs(parked.viewScale*a.bodyScale*p.scale-station.scale)<1e-6);
     let angle=0;
     for(let i=0;i<=60;i++) {
       const t=station.arrive+0.36+i*(station.ride.seconds-.04)/60;
-      const r=roleMotion({id:'bicycle',station,t,cast:[p]},0);
+      const r=motion(t);
       const pose=rolePose(a,r,t),rig=a.solve(pose),bike=pose.fx.bicycle;
       assert.ok(bike.angle>=angle && bike.weight===1);
       angle=bike.angle;
+      const local=point=>invAxes(rig.axes.root,sub3(point,rig.joints.root));
       for(const d of [-1,1]){
-        const side=d>0?'L':'R';
-        const hand=rig.footTargets[d>0?0:1],foot=rig.footTargets[d>0?2:3];
-        assert.equal(hand.x,grip(d).x);
-        assert.equal(hand.y,grip(d).y-2.4);
-        assert.ok(Math.abs(foot.y-pedal(d,bike.spin).y)<1e-6,a.id+side);
+        const lr=d>0?'L':'R',side=d>0?'left':'right';
+        const hand=rig.joints['arm'+lr+'Hand']??rig.joints['legF'+lr+'Paw']??
+          rig.joints[side+'Tip']??rig.joints[side+'Hand'];
+        const foot=rig.joints['legB'+lr+'Paw']??rig.joints[side+'Foot'];
+        const crank=pedal(d,bike.spin,bike.bike);
+        const target=pose['legB'+lr]??pose[side+'Foot'];
+        assert.ok(Math.abs(target.y-crank.y)<1e-6,a.id+' crank phase');
+        assert.ok(len3(sub3(local(hand),grip(d,bike.bike)))<4,a.id+' handlebar');
+        // The center of each paw has to stay above the platform throughout the stroke.
+        assert.ok(len3(sub3(local(foot),crank))<5.6,a.id+' pedal');
+        if(a.species==='犬') {
+          const {paw,floor}=rig.legs['legB'+lr];
+          assert.ok(Math.abs(local(paw).y-local(floor).y-4.5)<1e-6,a.id+' pedal height');
+        }
+        if(a.species==='青蛙') {
+          const hip=rig.joints[side+'Hip'],knee=rig.joints[side+'Knee'];
+          const ankle=add3(foot,rig.axes.root.up,3.6);
+          assert.ok(Math.abs(len3(sub3(hip,knee))-16.5)<1e-6,a.id+' thigh');
+          assert.ok(Math.abs(len3(sub3(knee,ankle))-19)<1e-6,a.id+' shin');
+        }
       }
-      assert.equal(Math.round(pose.legBL.y+pose.legBR.y),34);
     }
     const end=roleMotion({id:'bicycle',station,t:station.arrive+station.ride.seconds+.66,cast:[p]},0);
     assert.ok(Math.hypot(end.x-station.x,end.y-station.y)<0.001);

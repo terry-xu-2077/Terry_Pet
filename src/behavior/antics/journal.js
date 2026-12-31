@@ -7,7 +7,7 @@ const defaultChanceMultiplier = 10;
 export const antics = {
   ...furnitureAntics,
   cheekPouch:    {name:'嘴里藏了谁', chance:0.12, minutes:4, duration:hamsterHoldRange[1]+2.9},
-  fireYawn:      {name:'哈欠喷火了', chance:0.50/defaultChanceMultiplier, minutes:3, duration:6.3},
+  fireYawn:      {name:'哈欠喷火了', chance:0.50/defaultChanceMultiplier, minutes:3, duration:3.1},
   typingOverload:{name:'打字过载', chance:0.12, minutes:8, duration:2.45},
   rebound:       {name:'自食其果', chance:0.05, minutes:3, duration:1.28},
   yarnSnag:      {name:'毛线缠身', chance:0.03, minutes:8, duration:2.14},

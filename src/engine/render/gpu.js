@@ -524,6 +524,10 @@ vec3 projectedEye(vec3 q) {
 // Local-space companion markings, mirroring companionCoat.pattern.
 vec3 companionPattern(int v, vec3 d) {
   float x=dot(d,uBodyFrameSide), y=dot(d,uBodyFrameUp), z=dot(d,uBodyFrameNose);
+  if (v==18) {
+    float r=length(vec2(x/16.0,z/14.0));
+    return mix(uCoat[4],uCoat[6],smoothstep(0.69,0.82,r));
+  }
   if (v==27) {
     if (y<1.6) return uCoat[2];
     bool seam=abs(y-14.8)<1.12 || (y<15.0 && abs(sin(4.0*atan(x,z)))*length(vec2(x,z))<4.1);

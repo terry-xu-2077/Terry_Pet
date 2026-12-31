@@ -40,7 +40,7 @@ try {
   }
 
   const before = await hashes(pathToFileURL(previous).href);
-  const after = await hashes(new URL('../index.html#studio', import.meta.url).href);
+  const after = await hashes(new URL('../debug.html', import.meta.url).href);
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   const failures = [...keys].filter(k => before[k] !== after[k]);
   assert.ok(keys.size > 0);

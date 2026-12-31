@@ -1,4 +1,4 @@
-import {presetFit} from '../accessories/fit-presets.js';
+import {presetFit, updateSavedFits} from '../accessories/fit-presets.js';
 import {el} from '../app/dom.js';
 import {FIELDS, copyText} from '../app/fit-tuner.js';
 import {labelFor, readOutfit, slotFor} from '../accessories/catalog.js';
@@ -41,6 +41,24 @@ export function createFitPanel(animals, draw) {
   let pet, outfit, key, layer, feedback;
   const rows = [];
   const copy = el('fitCopy'), output = el('fitJSON');
+  const applyActions = el('fitApplyActions'), applyStatus = el('fitApplyStatus');
+  const applyCurrent = el('fitApplyCurrent'), applyCategory = el('fitApplyCategory');
+  const applyAll = el('fitApplyAll');
+  let canApply = false, applying = false;
+  if (location.protocol === 'http:' && location.hostname === '127.0.0.1') {
+    fetch('/api/accessory-fits').then(response => {
+      canApply = response.ok && response.headers.get('X-TerryPet-Debug') === '1';
+      applyActions.hidden = !canApply;
+      applyAll.hidden = !canApply;
+      syncApplyButtons();
+    }).catch(() => {});
+  }
+
+  function syncApplyButtons() {
+    const hasCurrent = Boolean(changes[pet?.id]?.[key]);
+    applyCurrent.disabled = applyCategory.disabled = applying || !hasCurrent;
+    applyAll.disabled = applying || !Object.keys(changes).length;
+  }
 
   function update() {
     layer = createDecoration(pet,outfit,changes[pet.id]);
@@ -50,6 +68,7 @@ export function createFitPanel(animals, draw) {
     output.value = JSON.stringify(changes,null,2);
     el('fitReset').disabled = !changes[pet.id]?.[key];
     copy.disabled = el('fitClear').disabled = !count;
+    syncApplyButtons();
     copy.textContent = '复制全部改动';
     clearTimeout(feedback);
     try {
@@ -139,7 +158,7 @@ export function createFitPanel(animals, draw) {
       if (number.value !== '') slider.value = number.value;
       commit();
     };
-    row.append(label.split(' ')[0]+(field==='scale'?' ×':step===1?' °':''),slider,number);
+    row.append(label.split(' ')[0]+(field.startsWith('scale')?' ×':step===1?' °':''),slider,number);
     rows.push({field,slider,number,def,row});
     el('fitFields').append(row);
   }
@@ -165,5 +184,53 @@ export function createFitPanel(animals, draw) {
     clearTimeout(feedback);
     feedback = setTimeout(()=>{ copy.textContent = '复制全部改动'; },1800);
   };
+  applyCurrent.onclick = () => {
+    const current = changes[pet.id]?.[key];
+    if (current) save({[pet.id]: {[key]: current}});
+  };
+  applyCategory.onclick = () => {
+    const current = changes[pet.id]?.[key];
+    if (!current) return;
+    const slot = active.get(pet.id);
+    const choices = slotFor(pet, slot).options.filter(choice =>
+      pet.id !== 'dino' || slot !== 'neck' || ((choice === 'jersey') === (outfit[slot] === 'jersey'))
+    );
+    save({[pet.id]: Object.fromEntries(choices.map(choice => [slot+':'+choice, current]))});
+  };
+  applyAll.onclick = () => save(changes);
+
+  async function save(fits) {
+    if (!canApply || applying || !Object.keys(fits).length) return;
+    const body = JSON.stringify(fits);
+    const submitted = JSON.parse(body);
+    applying = true;
+    syncApplyButtons();
+    applyStatus.value = '正在保存并重新构建…';
+    try {
+      const response = await fetch('/api/accessory-fits', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      for (const [id, items] of Object.entries(submitted)) {
+        for (const [item, fit] of Object.entries(items)) {
+          for (const [field, value] of Object.entries(fit)) {
+            if (changes[id]?.[item]?.[field] === value) setFit(changes,id,item,field,value,value);
+          }
+        }
+      }
+      updateSavedFits(result.fits);
+      sync();
+      const count = Object.values(submitted).reduce((total, items) => total + Object.keys(items).length, 0);
+      applyStatus.value = '已应用 '+count+' 件配饰。';
+    } catch (error) {
+      applyStatus.value = '应用失败。' + error.message;
+    } finally {
+      applying = false;
+      syncApplyButtons();
+    }
+  }
   return {select,get layer(){return layer;}};
 }

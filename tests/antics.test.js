@@ -283,10 +283,12 @@ test('All requested props summon the closest reachable pet even when it is busy'
     const journal=createJournal({percent:()=>0});
     const director=createEnsemble(journal,()=>0.5);
     const props=[{id,x:200,y:250,scale:1,requested:5}];
-    const scene=director.advance(0,{pets:[far,near,held],furnishings:props,blocked:true});
-    assert.equal(scene?.cast[0].pet_id,near.pet_id,id);
+    const closest=id==='runningWheel'?{...near,species:'仓鼠',pet_id:'hamster'}:near;
+    const frame={pets:[far,closest,held],furnishings:props,blocked:true};
+    const scene=director.advance(0,frame);
+    assert.equal(scene?.cast[0].pet_id,closest.pet_id,id);
     assert.equal(scene.invited,true);
-    assert.equal(director.advance(0.1,{pets:[far,near,held],furnishings:props,blocked:true}),scene,id);
+    assert.equal(director.advance(0.1,frame),scene,id);
   }
 });
 
@@ -348,13 +350,16 @@ test('Summoning another pet lets the hamster finish its timed hold', () => {
   assert.equal(journal.snapshot().events.fountain.count,1);
 });
 
-test('Fire fans out in front, hits multiple pets and fades from 2 to 5 seconds after each impact', () => {
+test('Fire hits multiple pets and rolls 30 to 60 seconds of soot independently for each', () => {
   const pets=[participant('小恐龙',0),participant('犬',84),participant('兔子',161,23),
     participant('青蛙',-80),participant('猫',110,95)];
-  const director=createEnsemble(createJournal({random:()=>0}));
+  const rolls=[0,1];
+  const director=createEnsemble(createJournal({random:()=>0}),()=>rolls.shift());
   const scene=director.advance(0,{pets});
   assert.equal(scene.id,'fireYawn');
   assert.equal(scene.cast.length,3);
+  assert.deepEqual(scene.cast.slice(1).map(p=>p.sootDuration),[30,60]);
+  assert.equal(rolls.length,0);
   const near=fireExposure(pets[0],pets[1]), far=fireExposure(pets[0],pets[2]);
   assert.ok(near.heat>far.heat && near.hit<far.hit);
   for (const [i,exposure] of [[1,near],[2,far]]) {
@@ -369,11 +374,29 @@ test('Fire fans out in front, hits multiple pets and fades from 2 to 5 seconds a
     const settled=roleMotion({...scene,t:exposure.hit+2},i);
     assert.ok(settled.x>escaping.x && settled.clip==='idle' && settled.sweat===0 && settled.soot===1);
   }
-  const soot = age => roleMotion({...scene,t:near.hit+age},1).soot;
-  assert.equal(soot(-0.01),0);
-  assert.equal(soot(2),1);
-  assert.ok(Math.abs(soot(3.5)-0.5)<1e-6);
-  assert.equal(soot(5),0);
+  const nearSoot = age => roleMotion({...scene,t:near.hit+age},1).soot;
+  const farSoot = age => roleMotion({...scene,t:far.hit+age},2).soot;
+  assert.equal(nearSoot(-0.01),0);
+  assert.equal(nearSoot(24),1);
+  assert.ok(Math.abs(nearSoot(27)-0.5)<1e-6);
+  assert.equal(nearSoot(30),0);
+  assert.equal(farSoot(48),1);
+  assert.ok(Math.abs(farSoot(54)-0.5)<1e-6);
+  assert.equal(farSoot(60),0);
+  assert.equal(director.advance(sceneDuration(scene),{pets}),null);
+});
+
+test('Fire preview keeps the soot after the escape scene and clears it at the rolled time', () => {
+  const preview=createPreview('fireYawn');
+  let state;
+  for (let i=0;i<40;i++) state=preview.advance(0.1);
+  assert.equal(state.scene,null);
+  assert.equal(state.actors[1].pose.fx.soot,1);
+  assert.equal(state.aftermath,true);
+  state=preview.advance(25);
+  assert.ok(state.actors[1].pose.fx.soot > 0 && state.actors[1].pose.fx.soot < 1);
+  state=preview.advance(3);
+  assert.equal(state.aftermath,false);
 });
 
 test('Fire escape uses a shorter route when there is limited space', () => {

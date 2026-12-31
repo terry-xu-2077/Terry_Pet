@@ -2,13 +2,16 @@ import {presetFit} from '../accessories/fit-presets.js';
 import {labelFor, slotFor} from '../accessories/catalog.js';
 
 export const FIELDS = [
-  ['x', '左右 X', -20, 20, 0.2, 0, v => v.toFixed(1)],
-  ['y', '上下 Y', -20, 20, 0.2, 0, v => v.toFixed(1)],
-  ['z', '前后 Z', -20, 20, 0.2, 0, v => v.toFixed(1)],
+  ['x', '左右 X', -40, 40, 0.2, 0, v => v.toFixed(1)],
+  ['y', '上下 Y', -40, 40, 0.2, 0, v => v.toFixed(1)],
+  ['z', '前后 Z', -40, 40, 0.2, 0, v => v.toFixed(1)],
   ['pitch', '俯仰 Pitch', -45, 45, 1, 0, v => v + '°'],
   ['yaw', '偏航 Yaw', -45, 45, 1, 0, v => v + '°'],
   ['roll', '侧倾 Roll', -45, 45, 1, 0, v => v + '°'],
-  ['scale', '缩放 Scale', 0.6, 1.4, 0.02, 1, v => v.toFixed(2) + '×']
+  ['scale', '缩放 Scale', 0.6, 3, 0.02, 1, v => v.toFixed(2) + '×'],
+  ['scaleX', 'X比例 ScaleX', 0.4, 3, 0.02, 1, v => v.toFixed(2) + '×'],
+  ['scaleY', 'Y比例 ScaleY', 0.4, 3, 0.02, 1, v => v.toFixed(2) + '×'],
+  ['scaleZ', 'Z比例 ScaleZ', 0.4, 3, 0.02, 1, v => v.toFixed(2) + '×']
 ];
 
 function roundFit(f) {
@@ -19,7 +22,10 @@ function roundFit(f) {
     pitch: Math.round(f.pitch || 0),
     yaw: Math.round(f.yaw || 0),
     roll: Math.round(f.roll || 0),
-    scale: Number((f.scale ?? 1).toFixed(2))
+    scale: Number((f.scale ?? 1).toFixed(2)),
+    scaleX: Number((f.scaleX ?? 1).toFixed(2)),
+    scaleY: Number((f.scaleY ?? 1).toFixed(2)),
+    scaleZ: Number((f.scaleZ ?? 1).toFixed(2))
   };
 }
 

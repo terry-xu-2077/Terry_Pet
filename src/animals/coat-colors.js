@@ -26,7 +26,7 @@ export const coats = {
   poodle: coat('底毛 卷毛 口鼻', 'be7347 aa583b e7a874','dbb48d bf8d6b f6d6af','ebddd0 d7c0ab fff7ee'),
   borderCollie: coat('背毛 耳尖 白斑', '484750 34313e fffbf0','886653 5b403c ffeee0','71777e 464956 f9faff'),
   dachshund: coat('底毛 耳朵 棕斑', '614238 442e2d e89d57','ad5d30 763724 ecaf6a','454148 302a2e d99450'),
-  dino: coat('皮肤 背棘 肚皮', '74c599 f69a56 fff1b0','8bbadc f5c759 fff7d7','8ece77 e87e58 fff4bc'),
+  dino: coat('皮肤 背棘 肚皮', '9cda70 549f55 fff1b9','8bbadc f5c759 fff7d7','8ece77 e87e58 fff4bc'),
   cornSnake: coat('鳞片 鞍斑 腹部', 'ffb061 c34930 fff0c6','e8866a 9f3224 ffd9ad','ffce8a e67241 fff9dc'),
   lamb: coat('羊毛 面部 羊角', 'fff8ef eacaa9 b68a68','e6ddd4 b89483 89634b','fff9df f7dea9 dbaa6d'),
   rabbit: coat('底毛 耳内 腹毛', 'fffcf8 f5b1b3 fff5eb','c79e7a e9a39b fff2de','a1a6ad edb6b5 f6f8fa'),

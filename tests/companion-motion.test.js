@@ -71,7 +71,7 @@ test('Companion previews and live players stay independent of cat actions',()=>{
     for(const [key,speed] of [['walk',0],['run',1]]) {
       assert.deepEqual(a.sample(key,0.41),a.gaitPose(0.41,speed));
     }
-    const brain=a.createBehavior(a,scene.world,()=>0.45);
+    const brain=a.createBehavior(a,scene.world,()=>0.55);
     for(const key of ['walk','run','pet','sleep','groom','greet','eat']) {
       brain.playAction(key);
       Object.assign(brain.actor,{blend:1,clipTime:a.clips[key].duration*0.37,gaitPhase:0.37,gaitMix:key==='run'?1:0});

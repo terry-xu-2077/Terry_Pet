@@ -74,15 +74,18 @@ export function socialCuriosity(personality, petId, animalId) {
     0.12 * personality.talkative + 0.18 * ((character % 101) / 100), 0, 1);
 }
 
+const greetingRange = (scale, peer) => petClearance(scale, peer) + 32 * scale;
+const peerDistance = (actor, peer) => Math.hypot(actor.x - peer.x, actor.y - peer.y);
+
 // Preview, execution and the arena must rank the same eligible peer.
-export function socialCandidate(actor, peers, {scale, curiosity, preferCat}) {
+export function socialCandidate(actor, peers, {scale, curiosity, preferCat, met}) {
   let candidate = null, preferred = false, nearest = Infinity;
   for (const peer of peers) {
     const cat = Boolean(preferCat) && peer.species === '猫';
-    if (peer.hidden || !peer.available || peer.airborne || (!peer.moving && !cat)) continue;
+    if (peer.hidden || !peer.available || peer.airborne || (!peer.moving && !cat) || met?.has(peerId(peer))) continue;
     const distance = Math.hypot(actor.x - peer.x, actor.y - peer.y);
     if (distance > (250 + 270 * curiosity + (cat ? 135 : 0)) * scale ||
-        distance <= petClearance(scale, peer) * (cat ? 0.72 : 1)) continue;
+        distance <= greetingRange(scale, peer)) continue;
     if (!candidate || cat && !preferred || cat === preferred &&
         (distance < nearest || distance === nearest && comparePeers(peer, candidate) < 0)) {
       candidate = peer;
@@ -91,6 +94,31 @@ export function socialCandidate(actor, peers, {scale, curiosity, preferCat}) {
     }
   }
   return {candidate, preferred};
+}
+
+function encounterCandidate(slot, actor, peers, scale, met) {
+  let candidate = null;
+  let nearest = Infinity;
+  for (const peer of peers) {
+    // Give an unplanned encounter a single initiator, even with delayed peer snapshots.
+    if (!peer.available || peer.hidden || peer.airborne || peer.slot == null ||
+        (!peer.moving && (actor.speed ?? 0) <= 10 * scale) ||
+        !(slot < peer.slot) || peer.approaching === slot || peer.greeting_to != null ||
+        met.has(peerId(peer))) continue;
+    const distance = peerDistance(actor, peer);
+    if (distance <= greetingRange(scale, peer) && (distance < nearest ||
+        distance === nearest && comparePeers(peer, candidate) < 0)) {
+      candidate = peer;
+      nearest = distance;
+    }
+  }
+  return candidate;
+}
+
+function pendingInvitation(slot, actor, peers, scale, answered, replyId) {
+  return peers.find(peer => peer.greeting_to === slot && !peer.hidden && !peer.airborne &&
+    (replyId === peerId(peer) || !answered.has(peerId(peer))) &&
+    peerDistance(actor, peer) <= petClearance(scale, peer) + 70 * scale);
 }
 
 export function createPetSocial(slot, random = Math.random) {
@@ -102,16 +130,31 @@ export function createPetSocial(slot, random = Math.random) {
   let nextAttempt = 2 + (typeof slot === 'number' ? slot : slot.charCodeAt(0) % 6) * 0.6;
   let time = 0;
   const answered = new Set();
+  const met = new Set();
 
-  function advance(dt, actor, peers, {available, interrupt, ready, scale, curiosity, preferCat = false}) {
+  function advance(dt, actor, peers, {available, interrupt, ready, scale, curiosity, interest = 0.5,
+    preferCat = false, encounterPeers = peers}) {
     time += dt;
-    const distance = peer => Math.hypot(peer.x - actor.x, peer.y - actor.y);
+    const distance = peer => peerDistance(actor, peer);
     for (const id of answered) {
-      if (!peers.some(peer => peer.slot === id && peer.greeting_to === slot)) answered.delete(id);
+      if (!encounterPeers.some(peer => peerId(peer) === id && peer.greeting_to === slot)) answered.delete(id);
+    }
+    for (const id of met) {
+      if (!encounterPeers.some(peer => peerId(peer) === id &&
+          distance(peer) <= greetingRange(scale, peer) + 24 * scale)) met.delete(id);
+    }
+    // An already approaching peer gets the first move when the pair comes into range.
+    for (const peer of encounterPeers) {
+      if ((peer.greeting_to === slot ||
+          (peer.approaching === slot && (approach?.slot !== peer.slot || peer.slot < slot))) &&
+          distance(peer) <= greetingRange(scale, peer)) met.add(peerId(peer));
     }
     if (hold > 0) {
       hold -= dt;
-      if (!interrupt && hold > 0) return {active: true, greetingTo, face: peers.find(peer => peer.slot === facingSlot)};
+      if (!interrupt && hold > 0) {
+        const face = encounterPeers.find(peer => peer.slot === facingSlot && Number.isFinite(distance(peer)));
+        return {active:true, greetingTo, face};
+      }
       hold = 0;
       greetingTo = null;
       return {finished: true};
@@ -121,15 +164,19 @@ export function createPetSocial(slot, random = Math.random) {
       return {};
     }
 
-    const invitation = peers.find(peer => peer.greeting_to === slot && !answered.has(peer.slot) &&
-      distance(peer) <= petClearance(scale, peer) + 70 * scale);
-    if (invitation && reply?.slot !== invitation.slot) {
-      reply = {slot: invitation.slot, time: time + 0.75};
+    const invitation = pendingInvitation(slot, actor, encounterPeers, scale, answered, reply?.id);
+    if (invitation && reply?.id !== peerId(invitation)) {
+      const id = peerId(invitation);
       approach = null;
+      answered.add(id);
+      if (random() >= clamp(interest)) {
+        reply = null;
+        return {};
+      }
+      reply = {id, time: time + 0.75};
     }
     if (reply && invitation) {
       if (!ready || time < reply.time) return {active: true, face: invitation};
-      answered.add(invitation.slot);
       reply = null;
       facingSlot = invitation.slot;
       hold = 1.45;
@@ -138,16 +185,20 @@ export function createPetSocial(slot, random = Math.random) {
     }
     reply = null;
 
+    if (!approach) {
+      const peer = encounterCandidate(slot, actor, encounterPeers, scale, met);
+      if (peer) approach = {slot:peer.slot, id:peerId(peer), until:time + 7};
+    }
     if (!approach && time >= nextAttempt) {
       nextAttempt = time + 1.3 + (1 - curiosity) * 3;
-      const {candidate: peer, preferred} = socialCandidate(actor, peers, {scale, curiosity, preferCat});
+      const {candidate: peer, preferred} = socialCandidate(actor, peers, {scale, curiosity, preferCat, met});
       if (peer && random() < (preferred ? Math.max(0.72, curiosity) : curiosity)) {
         approach = {slot: peer.slot, id:peerId(peer), until: time + 7};
       }
     }
     if (!approach) return {};
-    const peer = peers.find(other => other.slot === approach.slot && peerId(other) === approach.id);
-    if (!peer?.available || peer.airborne || approach.until < time ||
+    const peer = encounterPeers.find(other => other.slot === approach.slot && peerId(other) === approach.id);
+    if (!peer?.available || peer.hidden || peer.airborne || approach.until < time ||
         (peer.approaching === slot && peer.slot < slot)) {
       approach = null;
       nextAttempt = time + 3;
@@ -156,7 +207,18 @@ export function createPetSocial(slot, random = Math.random) {
 
     const range = distance(peer);
     const reach = petClearance(scale, peer) + 22 * scale;
-    if (range <= reach + 10 * scale) {
+    if (range <= greetingRange(scale, peer)) {
+      if (!approach.accepted) {
+        const id = peerId(peer);
+        const firstMeeting = !met.has(id);
+        met.add(id);
+        if (!firstMeeting || random() >= 0.4 + 0.6 * clamp(curiosity)) {
+          approach = null;
+          nextAttempt = time + 3;
+          return {};
+        }
+        approach.accepted = true;
+      }
       if (!ready) return {active: true, face: peer, approaching: peer.slot};
       approach = null;
       facingSlot = peer.slot;
@@ -170,20 +232,14 @@ export function createPetSocial(slot, random = Math.random) {
       target: {x: actor.x + (peer.x - actor.x) * step, y: actor.y + (peer.y - actor.y) * step}};
   }
 
-  function peek(actor, peers, {scale, curiosity, preferCat = false}) {
-    const distance = peer => Math.hypot(peer.x - actor.x, peer.y - actor.y);
-    const invited = peers.some(peer => peer.greeting_to === slot && !answered.has(peer.slot) &&
-      distance(peer) <= petClearance(scale, peer) + 70 * scale);
+  function peek(actor, peers, {scale, curiosity, preferCat = false, encounterPeers = peers}) {
+    const invited = Boolean(pendingInvitation(slot, actor, encounterPeers, scale, answered, reply?.id));
+    const meeting = Boolean(hold > 0 || approach?.accepted || encounterCandidate(slot, actor, encounterPeers, scale, met));
     const active = hold > 0 || Boolean(reply && invited) ||
-      Boolean(approach && peers.some(other => other.slot === approach.slot && peerId(other) === approach.id && other.available && !other.airborne));
-    const {candidate, preferred} = socialCandidate(actor, peers, {scale, curiosity, preferCat});
-    return {
-      active,
-      invited,
-      candidate: Boolean(candidate),
-      preferred
-    };
+      Boolean(approach && encounterPeers.some(other => other.slot === approach.slot && peerId(other) === approach.id && other.available && !other.airborne));
+    const {candidate, preferred} = socialCandidate(actor, peers, {scale, curiosity, preferCat, met});
+    return {active, invited, meeting, candidate:Boolean(candidate), preferred};
   }
 
-  return {advance, peek};
+  return {advance, peek, get holding() { return hold > 0; }};
 }

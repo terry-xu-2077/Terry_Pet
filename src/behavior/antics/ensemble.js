@@ -1,7 +1,7 @@
 import {rideKinds} from './ride-route.js';
-import {bedSettleTime,riders} from './bicycle.js';
-import {planVisit} from './furniture.js';
-import {fireExposure, swallowAt, sceneDuration} from './surprises.js';
+import {bedSettleTime} from './bicycle.js';
+import {canUseFurniture,planVisit} from './furniture.js';
+import {fireExposure, sootDurationRange, swallowAt, sceneDuration} from './surprises.js';
 import {hamsterHoldRange} from './journal.js';
 import {mix} from '../../engine/math.js';
 
@@ -92,7 +92,7 @@ export function createEnsemble(journal, random = Math.random) {
         if (item.moving || Boolean(item.requested)!==invited || bedVisit?.id===item.id || scene?.id===item.id) continue;
         const candidates=(invited?pets.filter(canVisit):free).filter(p =>
           p.pet_id!==pouch?.cast[1].pet_id &&
-          (item.id!=='bicycle'||riders.has(p.species)) && (invited || gap(p,item)<156));
+          canUseFurniture(item.id,p.species) && (invited || gap(p,item)<156));
         const distance=p=>invited?hypot(p.x-item.x,p.y-item.y):gap(p,item);
         candidates.sort((a,b)=>distance(a)-distance(b));
         for (const p of candidates) {
@@ -161,6 +161,9 @@ export function createEnsemble(journal, random = Math.random) {
       }
       ticket = journal.begin(id,cast,id==='cheekPouch'?{duration:sceneDuration(proposal)}:undefined);
       if (!ticket) return false;
+      if (id === 'fireYawn') {
+        for (const target of proposal.cast.slice(1)) target.sootDuration=mix(...sootDurationRange,random());
+      }
       scene = proposal;
       return true;
     };

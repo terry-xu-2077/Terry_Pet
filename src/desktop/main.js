@@ -83,7 +83,7 @@ function pointerPosition(event) {
 canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !lastPosition) return;
   const {x, y} = pointerPosition(event);
-  const action = pet.pointerDown(x, y, event.pointerId);
+  const action = pet.pointerDown(x, y, event.pointerId, event.timeStamp);
   if (!action) return;
   event.preventDefault();
   if (action === 'spit') return;
@@ -93,11 +93,20 @@ canvas.addEventListener('pointerdown', event => {
 
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(type, event => {
-    if (event.pointerId === pet.grabId) pet.releaseGrab();
+    if (event.pointerId !== pet.grabId) return;
+    if (type === 'pointerup') {
+      const {x, y} = pointerPosition(event);
+      pet.releaseGrab(x, y, event.timeStamp);
+    } else pet.releaseGrab();
   });
 }
 canvas.addEventListener('pointermove', event => {
-  if (event.pointerId === pet.grabId && (event.buttons & 1) === 0) pet.releaseGrab();
+  if (event.pointerId !== pet.grabId) return;
+  if ((event.buttons & 1) === 0) pet.releaseGrab();
+  else {
+    const {x, y} = pointerPosition(event);
+    pet.pointerDrag(x, y, event.timeStamp);
+  }
 });
 canvas.addEventListener('pointerup', event => {
   if (event.button !== 2 || !lastPosition) return;

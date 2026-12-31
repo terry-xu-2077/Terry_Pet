@@ -32,7 +32,9 @@ export function scoreActivities(scores, {actor, traits = {}, rest, social, explo
   if (!social?.available) {
     scores.social = 0;
   } else if (social.invited) {
-    scores.social = clamp(0.52 + 0.16 * talkative + 0.12 * curiosity - 0.12 * shy);
+    scores.social = clamp(0.52 + 0.16 * talkative + 0.12 * curiosity - 0.12 * shy, 0.58, 1);
+  } else if (social.meeting) {
+    scores.social = 0.58;
   } else if (social.active) {
     scores.social = clamp(0.44 + 0.16 * curiosity + 0.10 * talkative - 0.08 * shy);
   } else if (social.candidate) {

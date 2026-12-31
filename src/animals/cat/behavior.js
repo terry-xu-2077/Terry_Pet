@@ -1,4 +1,5 @@
 import {playsBall} from '../ball-play.js';
+import {armLandingRoll, landWithRoll} from '../roll.js';
 import {advanceRunFatigue, ballIsApproaching, ballReactionDelay} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
 import { updateDynamics, applyDynamics } from './dynamics.js';
@@ -39,6 +40,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
       if (!dynamics && name === 'pet') return clipPet(progress, cat.petLean, cat.petWasSitting);
     },
     onEnd(finished) {
+      if (cat.throwRoll?.clip === finished) cat.throwRoll = null;
       if (cat.mode === 'paw' || cat.mode === 'meow' || cat.mode === 'perform') cat.mode = 'follow';
       if (finished === 'wake') {
         cat.justWoke = true;
@@ -100,6 +102,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
   }
 
   function grab(x, y) {
+    cat.throwRoll = null;
     cat.grabbed = true;
     cat.mode = 'follow';
     cat.following = false;
@@ -126,13 +129,14 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     placeGrab(x, y);
   }
 
-  function drop() {
+  function drop(fling) {
     if (!cat.grabbed) return;
     cat.grabbed = false;
     cat.liftTarget = 0;
     cat.liftVel = 0;
-    cat.throwVx = clamp(cat.travelVx * 0.48, -420, 420);
-    cat.throwVz = clamp(cat.travelVz * 0.42, -320, 320);
+    armLandingRoll(cat, fling);
+    cat.throwVx = clamp((fling ? fling.vx / world.scale : cat.travelVx) * 0.48, -420, 420);
+    cat.throwVz = clamp((fling ? fling.vy / world.scale : cat.travelVz) * 0.42, -320, 320);
     cat.restTime = 0;
   }
 
@@ -252,6 +256,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
       cat.yaw = wrapAngle(cat.yaw + cat.turnRate * dt);
       if (cat.lift === 0) {
         cat.liftVel = 0; cat.throwVx = 0; cat.throwVz = 0; cat.restTime = 0;
+        landWithRoll(cat, selectMode);
       }
       advanceDynamics(cat, dt, {
         prevSpeed: 0, maxWalk: motion.walk, maxTurn: motion.maxTurn, yawErr: 0,

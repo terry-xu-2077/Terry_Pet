@@ -127,33 +127,34 @@ function dinoAction(key,q) {
 // The next foot to unload depends on the incoming support phase. Aim the
 // final running step at that foot's toe-off, then commit to one side until
 // recovery. The signed kick channel also drives the ankle and toe rotation.
-export const kickPlant=.535;
+export const kickLoadStart=.44;
+export const kickPlant=.59;
 export function dinoKick(q,phase=.5,yaw=0) {
   phase=frac(phase);
   const left=phase>=.38&&phase<.88,sign=left?1:-1;
   const last=left?.46:.96;
   const steps=last+Math.round(phase+1.4-last)-phase;
-  const stride=dinoGait(dinoPhase(phase+steps*clamp(q/.46)),1);
-  const weight=smoothstep(0,.09,q)*(1-smoothstep(.405,.54,q));
+  const stride=dinoGait(dinoPhase(phase+steps*clamp(q/.485)),1);
+  const weight=smoothstep(0,.09,q)*(1-smoothstep(.43,.55,q));
   const p=Pose.lerp(dinoAction('idle',q),stride,weight);
-  const load=smoothstep(.397,kickPlant,q);
-  const swing=smoothstep(.573,pouncePhase,q);
+  const load=smoothstep(kickLoadStart,kickPlant,q);
+  const swing=smoothstep(kickPlant,pouncePhase,q);
   const recover=1-smoothstep(.758,.975,q);
   const back=load*(1-swing),kick=swing*recover,plant=load*recover;
   const foot=left?p.legBL:p.legBR,brace=left?p.legBR:p.legBL;
-  foot.z=mix(foot.z,mix(-48,26,swing),plant);
+  foot.z=mix(foot.z,mix(-33,26,swing),plant);
   foot.y=mix(foot.y,4*back+6*kick+6*bump(q,.646,.087),load);
   foot.x+=sign*(3*back-5*kick);
-  foot.curl=mix(foot.curl,.28*back,load);
+  foot.curl=mix(foot.curl,.22*back,load);
   brace.z=mix(brace.z,-19,plant);
   brace.y*=1-load;brace.curl*=1-load;
   p.fx.kick=sign*kick;
   p.pelvis.x-=sign*5*plant;p.chest.x-=sign*6*plant;
   p.pelvis.y-=3.4*back;p.pelvis.z+=8*kick;
-  p.chest.z+=7*back-12*kick;p.head.z+=6*back-13*kick;
+  p.chest.z+=5*back-12*kick;p.head.z+=4*back-13*kick;
   p.head.pitch+=.13*back-.15*kick;
   p.tail.side-=sign*(.56*back+.61*kick);
-  p.tail.lift+=back*.91;
+  p.tail.lift+=back*.72;
   p[left?'legFR':'legFL'].y+=13*kick;
   p[left?'legFL':'legFR'].y+=9*back;
   p.root.yaw=yaw;
@@ -229,7 +230,7 @@ export function companionDynamics(animal) {
   const ground=groundPace(id,animal.bodyScale);
   let runSeconds=0;
   return {
-    alternateGreeting: id==='dino' ? {clip:'yawn', chance:0.30} : null,
+    alternateGreeting: id==='dino' ? {clip:'yawn', chance:0.50} : null,
     rollDodge:id==='dino',
     dodgeDistance:TAU*radiusFor(id)*animal.bodyScale,
     startle:({turtle:'trick',snail:'trick',bee:'stretch'})[id],

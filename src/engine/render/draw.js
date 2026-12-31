@@ -4,6 +4,7 @@ import { shadeSurfaceAndOutline } from './lighting.js';
 import { MODEL_W, MODEL_H, MODEL_X0, MODEL_Y0, OUTLINE_R_MODEL, getSurface, clearSurface, softenSurface } from './surface.js';
 import { getGpuRenderer } from './gpu.js';
 import { TAU } from '../math.js';
+import {drawBicycle,drawBicycleHandlebar} from './bicycle.js';
 const {min, max, floor, ceil, cos} = Math;
 
 function drawSkeletonOverlay(c, rig) {
@@ -51,18 +52,21 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   const samples = isCoarse
     ? (eff < 1.85 ? 1 : 2)
     : (eff < 1.05 ? 1 : 2);
+  function drawUnderlay() {
+    c.save();
+    c.translate(x,groundY);
+    c.scale(scale,scale);
+    if (pose.fx?.bicycle) drawBicycle(c,pose.root.yaw,pose.fx.bicycle);
+    else skin.shadow?.(c,rig,pose);
+    c.restore();
+  }
   // Default to WebGL2 GPU acceleration when supported; fall back transparently to CPU otherwise
   const gpu = skin.gpuSpec ? getGpuRenderer(owner) : null;
   if (gpu) {
     const rec = gpu.beginRecord();
     skin.build(rec, rig);
     if (decorate) decorate(rec, rig, skin.material);
-
-    c.save();
-    c.translate(x, groundY);
-    c.scale(scale, scale);
-    skin.shadow?.(c, rig, pose);
-    c.restore();
+    drawUnderlay();
 
     const rect = gpu.render(max(samples, gpuSamples), rig, skin.gpuSpec, decorate?.palette, outlineRadius);
     if (rect) {
@@ -95,12 +99,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   skin.build(s, rig);
   // Optional attachments share the animal's depth buffer, lighting and outline.
   const material = decorate ? decorate(s, rig, skin.material) : skin.material;
-
-  c.save();
-  c.translate(x, groundY);
-  c.scale(scale, scale);
-  skin.shadow?.(c, rig, pose);
-  c.restore();
+  if (!gpu) drawUnderlay();
 
   if (rearJet) drawRearJet(c, x, y, scale, rig);
   if (s.xMin <= s.xMax && s.yMin <= s.yMax) {
@@ -154,6 +153,7 @@ function drawRearJet(c, x, y, scale, rig) {
 }
 
 function drawEffects(c, skin, rig, pose, debug, rearJet) {
+  if (pose.fx?.bicycle) drawBicycleHandlebar(c,pose.root.yaw,pose.fx.bicycle);
   if (pose.fx?.jet > 0 && !rearJet) drawFireJet(c, rig, pose.fx);
   if (pose.fx?.soot) drawSinged(c, rig, pose.fx);
   skin.effects?.(c, rig, pose);

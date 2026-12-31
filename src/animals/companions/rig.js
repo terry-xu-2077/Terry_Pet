@@ -1,23 +1,12 @@
 import {fold} from '../roll.js';
 import {Pose} from './pose.js';
 import {frame} from '../../accessories/geometry.js';
-import {TAU,V3,CAM_AXES,add3,sub3,mul3,dot3,len3,nrm3,reject3,turnAxes,lerp3,clamp,mix,smoothstep} from '../../engine/math.js';
+import {TAU,V3,CAM_AXES,add3,sub3,mul3,dot3,len3,nrm3,turnAxes,lerp3,clamp,mix,smoothstep} from '../../engine/math.js';
+import {jointBetween} from '../../engine/skeleton.js';
 import {canine,paws} from './locomotion.js';
 import {dogTailSegments,solveDogTail} from './dog-tail.js';
 
-const {sin,cos,sqrt,max}=Math;
-
-// An unscaled, two-link chain. The pole is the anatomical bend direction.
-export function jointBetween(start,end,pole,upper,lower) {
-  const axis=nrm3(sub3(end,start),CAM_AXES.up);
-  const reach=clamp(len3(sub3(end,start)),Math.abs(upper-lower)+.01,upper+lower-.01);
-  const along=(upper*upper-lower*lower+reach*reach)/(2*reach);
-  const perpendicular=nrm3(reject3(pole,axis),CAM_AXES.side);
-  return {
-    bend:add3(add3(start,axis,along),perpendicular,sqrt(max(0,upper*upper-along*along))),
-    end:add3(start,axis,reach)
-  };
-}
+const {sin,cos,max}=Math;
 
 const terrestrial={turtle:[20,23,12,15,12],chameleon:[20,21,14,17,12],gecko:[14,21,13,17,13]};
 const sides=[-1,1];
@@ -38,6 +27,7 @@ function proportions(id) {
 function mammalLeg(p,rig,name,index,id) {
   const front=index<2,d=index%2?-1:1;
   const [height,length]=canine[id]??[1,1];
+  const dog=Boolean(canine[id]);
   const rabbit=id==='rabbit',lamb=id==='lamb',raccoon=id==='raccoon';
   const body=front?rig.chest:rig.pelvis,local=front?p.chest:p.pelvis;
   const mount=frame(body,turnAxes(rig.bodyAxes,0,0,local.roll));
@@ -62,7 +52,8 @@ function mammalLeg(p,rig,name,index,id) {
   // Outward fold on the seated haunch keeps the bend plane stable when
   // the ankle and hip come level. In stance the joints track fore and aft.
   const out=raccoon?.28:.12;
-  const pole=add3(add3(mul3(nose,front?-1:1),side,d*(out+fold*.77)),up,fold*.48);
+  const outwardFlex=dog?(front?.38:.54):.77;
+  const pole=add3(add3(mul3(nose,front?-1:1),side,d*(out+fold*outwardFlex)),up,fold*.48);
   // The girdle yields on an extended step before the limb reaches lockout.
   // Keep a small amount of flexion and leave the planted pad at its target.
   const reach=len3(sub3(ankleTarget,hip));
@@ -90,16 +81,17 @@ function crawlerLeg(p,rig,name,index,id) {
 function bodyTargets(p,id) {
   const h=p.head, y=h.y-45.5,z=h.z-20.2;
   if(mammal(id)) {
-    if(p.fx.bicycle) return;
+    const land=1-(p.fx.bicycle?.weight??0);
+    if (!land) return;
     const [height,length]=canine[id]??[1,1];
     const shape=proportions(id);
     const rest=(y,base,standing,down)=>standing+(y-base)*mix(1,(standing-14)/down,smoothstep(2,down,base-y));
-    p.chest.y=rest(p.chest.y,24.5,shape.chest,11);
-    p.pelvis.y=rest(p.pelvis.y,23,shape.pelvis,id==='lamb'?10:13);
-    p.chest.z*=length;p.pelvis.z*=length;
+    p.chest.y=mix(p.chest.y,rest(p.chest.y,24.5,shape.chest,11),land);
+    p.pelvis.y=mix(p.pelvis.y,rest(p.pelvis.y,23,shape.pelvis,id==='lamb'?10:13),land);
+    p.chest.z*=mix(1,length,land);p.pelvis.z*=mix(1,length,land);
     const headLift=canine[id]?4+17*(height-1):id==='lamb'?7:id==='raccoon'?1:0;
-    h.y+=headLift*smoothstep(20,44,h.y);
-    h.z+=15*(length-1)+(canine[id]?3:id==='lamb'?4:0);
+    h.y+=land*headLift*smoothstep(20,44,h.y);
+    h.z+=land*(15*(length-1)+(canine[id]?3:id==='lamb'?4:0));
     return;
   }
   if(terrestrial[id]) {
@@ -173,7 +165,7 @@ function solve(p,{rt,bodyAxes,place0},id) {
   const tuck=p.fx.tuck??0;
   if(tuck)foldBody(p,id,tuck);
   const center=place0(V3()), yawAxes=turnAxes(CAM_AXES,rt.yaw,0,0);
-  const freeFoot=tuck>0||Math.abs(rt.roll)>.5||p.fx.bicycle;
+  const freeFoot=tuck>0||Math.abs(rt.roll)>.5||(p.fx.bicycle?.weight??0)>0;
   const footFrame=freeFoot?frame(center,bodyAxes):frame(add3(center,CAM_AXES.up,rt.y-vertical(center,V3())),yawAxes);
   const chest=place0(p.chest),pelvis=place0(p.pelvis);
   const headSize=id==='snail'?.86:1.06;

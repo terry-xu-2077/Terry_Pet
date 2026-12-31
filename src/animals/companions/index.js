@@ -32,7 +32,7 @@ const breeds = [
   [15,'poodle','泰迪贵宾犬','犬',0.86,'whiteCat'],
   [16,'borderCollie','边境牧羊犬','犬',0.98,'silver'],
   [17,'dachshund','腊肠犬','犬',0.86,'ginger'],
-  [18,'dino','小恐龙','小恐龙',0.99,'ginger'],
+  [18,'dino','小恐龙','小恐龙',0.693,'ginger'],
   [19,'cornSnake','玉米蛇','玉米蛇',0.77,'british'],
   [20,'lamb','小羊','小羊',0.8,'ragdoll'],
   [21,'rabbit','兔子','兔子',0.73,'whiteCat'],
@@ -76,8 +76,10 @@ function companion([variant,id,label,species,bodyScale,temper]) {
   const special=clips.trick;
   function createSkin(colors) {
     if(isBird(id)) return birdSkin(id,colors);
-    const rim = id==='dino' ? '#253e36' : id==='gecko' ? '#ffe7ab' : '#fff7e6';
-    const palette = [...coatPalette(id,colors), ...['#282029','#f48992',rim,'#843f40'].map(packedColor)];
+    const rim = id==='gecko' ? '#ffe7ab' : '#fff7e6';
+    const pink = id==='dino' ? '#eea091' : '#f48992';
+    const mouth = id==='dino' ? '#c63748' : '#843f40';
+    const palette = [...coatPalette(id,colors), ...['#282029',pink,rim,mouth].map(packedColor)];
     const coat = companionCoat(id,palette,dog,Boolean(garden[id]));
     const tailCols = new Uint32Array(TAIL_SEGS+1).fill(palette[0]);
     return {

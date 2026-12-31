@@ -1,5 +1,6 @@
 import {planRide} from './ride-route.js';
-import {bedSettleTime,bicycleMotion,stationTime} from './bicycle.js';
+import {bedSettleTime,bicycleMotion,riders,stationTime} from './bicycle.js';
+import {wheelDuration,wheelMotion} from './running-wheel.js';
 import {clamp,mix,smoothstep as ease,wrapAngle,TAU} from '../../engine/math.js';
 
 // Coordinates are the centre of the item's footprint in physical screen pixels.
@@ -10,19 +11,28 @@ export const furniture = {
   fountain:{label:'饮水盆',name:'喝水打嗝',chance:0.17,minutes:3,rx:32,ry:23,cy:-8},
   bounceMat:{label:'蹦床',name:'弹簧起飞',chance:0.09,minutes:5,rx:53,ry:25,cy:-9},
   bicycle:{label:'单车',name:'骑车兜风',chance:0.13,minutes:5,rx:49,ry:29,cy:-20},
-  bubbleTub:{label:'浴盆',name:'泡泡头套',chance:0.11,minutes:5,rx:49,ry:32,cy:-16}
+  bubbleTub:{label:'浴盆',name:'泡泡头套',chance:0.11,minutes:5,rx:49,ry:32,cy:-16},
+  runningWheel:{label:'仓鼠滚轮',name:'跑轮点灯',chance:0.13,minutes:5,rx:51,ry:53,cy:-47}
 };
 export const furnitureAntics=Object.fromEntries(Object.entries(furniture).map(([id,{name,chance,minutes}])=>
-  [id,{name,chance,minutes,duration:id==='bicycle'?60:9}]));
+  [id,{name,chance,minutes,duration:id==='bicycle'?60:id==='runningWheel'?13:9}]));
+
+export function canUseFurniture(id, species) {
+  if (id==='bicycle') return riders.has(species);
+  if (id==='runningWheel') return species==='仓鼠';
+  return true;
+}
+
 export function planVisit(p,item,side=p.x<item.x?-1:1,options) {
   const {id,x,y,scale}=item;
   const bowl=id==='kibble'||id==='fountain';
   const reach=({螃蟹:16,蜗牛:31,蜜蜂:20,乌龟:35,守宫:34,变色龙:32,仓鼠:22,小鸡:23,玄凤鹦鹉:25,兔子:32,小羊:33,青蛙:30,鸭:28})[p.species] ?? 41;
   const targetX=bowl?x+side*reach*p.scale:x;
-  const targetY=bowl?y+3*scale:y;
+  const targetY=y+(id==='runningWheel'?24:bowl?3:0)*scale;
   const distance=Math.hypot(targetX-p.x,targetY-p.y)/p.scale;
   const arrive=clamp(distance/198,0.42,4.8);
   const station={id,x,y,scale,arrive,side,targetX,targetY};
+  if (id==='runningWheel') Object.assign(station,{activitySeconds:wheelDuration,wheelRatio:p.scale/scale});
   return id==='bicycle'?planRide(station,p,options):station;
 }
 
@@ -47,12 +57,16 @@ export function visitMotion({station:s,cast:[p],t},r) {
     bicycleMotion(s,u,r);
     if (r.bike) return;
   }
+  if (s.id==='runningWheel' && u>=0 && u<end) {
+    wheelMotion(s,u,r);
+    return;
+  }
   if (u<0 || u>=end) {
     const approaching=u<0;
     r.clip=approaching?'run':'walk';
     r.weight=approaching?ease(0,0.15,t)*(1-settle):Math.sin(Math.PI*leave);
     r.q=approaching?(t*2.8)%1:(leave*2)%1;
-    if (!bowl) r.lift=12*Math.sin(Math.PI*(approaching?ease(-0.38,0,u):leave));
+    if (!bowl && s.id!=='runningWheel') r.lift=12*Math.sin(Math.PI*(approaching?ease(-0.38,0,u):leave));
     return;
   }
   r.weight=work;

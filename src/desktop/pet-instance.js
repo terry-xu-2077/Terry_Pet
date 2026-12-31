@@ -1,4 +1,5 @@
 import {playsBall} from '../animals/ball-play.js';
+import {isThrowing} from '../animals/roll.js';
 import {chasePose} from '../behavior/cat-mouse.js';
 import {preferredCorner} from '../ecology/territory.js';
 import {activityRate} from '../ecology/rhythm.js';
@@ -10,6 +11,7 @@ import {drawFoodBubble} from '../engine/render/treat.js';
 import {clinginess} from '../engine/clingy.js';
 import {animals} from '../animals/catalog.js';
 import {createPoseLayer} from '../engine/runtime.js';
+import {createPetThrow} from '../engine/pet-throw.js';
 import {readOutfit} from '../accessories/catalog.js';
 import {camouflage} from './camouflage.js';
 import {createDecoration} from '../accessories/render.js';
@@ -21,6 +23,7 @@ import {inPetGrabArea, petGrabArea, userFacingYaw} from '../playground/pet-grab.
 import {sceneDuration,swallowAt} from '../behavior/antics/surprises.js';
 import {createEnsemble} from '../behavior/antics/ensemble.js';
 import {roleMotion, rolePose, propPosition, drawEventFx} from '../behavior/antics/choreography.js';
+import {applySinged} from '../behavior/antics/surprises.js';
 import {createTypingLoad, tiredTyping} from '../behavior/antics/overload.js';
 import {antics, createJournal} from '../behavior/antics/journal.js';
 import {createHunt, startled, tailTip} from '../behavior/antics/hunt.js';
@@ -116,6 +119,7 @@ export function createPet(host, slot) {
   const journal = createJournal({storage, random:host.anticRandom, percent:() => roster.anticPercent});
   const ensemble = primary ? createEnsemble(journal) : null;
   let performanceRole, performanceEvent, groupEvent, bedEvent, pouchEvent, menuOpen = false, requestSpit = false;
+  let singed = null;
   const typingLoad = createTypingLoad(journal);
   const yarnPlay = createDesktopYarnPlay(Math.random, journal);
   let hunt, anticsBlocked = false;
@@ -128,6 +132,7 @@ export function createPet(host, slot) {
   let frame;
   let pose;
   let grabId = null;
+  const petThrow = createPetThrow();
   let activity = 'rest';
   let wanderTarget = null, wanderPath;
   let lastInterestPoint;
@@ -161,6 +166,7 @@ export function createPet(host, slot) {
   function resetSocial(id) {
     ensemble?.cancel();
     groupEvent = bedEvent = pouchEvent = performanceEvent = performanceRole = null;
+    singed = null;
     requestSpit = false;
     typingLoad.reset();
     hunt?.cancel();
@@ -718,17 +724,28 @@ export function createPet(host, slot) {
     socialAvailable = playAvailable = wantsYarn = keepsYarn = runningFast = false;
     anticsBlocked = false;
     const r = roleMotion(event,index);
+    if (r.soot && !performanceRole?.soot) {
+      singed = {since:world.simTime-r.since,heat:r.heat,duration:r.sootDuration};
+    }
     performanceEvent = event;
     performanceRole = r;
     if (!r.holding) requestSpit = false;
     Object.assign(actor,world.bounds(r.x,r.y),{yaw:r.yaw,speed:0,turnRate:0});
     pose = rolePose(animal,r,event.t);
+    if (!r.soot) updateSingedPose();
     if (r.visitTime>=0 && r.visitTime<3.1) {
       if (r.visit==='kibble') care.eatFromBowl(dt/3.1);
       if (r.visit==='fountain' || r.visit==='bubbleTub') care.pet(dt);
     }
     care.advance(dt,{resting:Boolean(r.resting && r.visitTime>=0 && r.weight>0),playing:!r.resting,active:true});
     return true;
+  }
+
+  function updateSingedPose() {
+    if (!singed) return;
+    const age = world.simTime-singed.since;
+    if (age >= singed.duration) singed = null;
+    else applySinged(pose,animal.species,age,singed.heat,singed.duration);
   }
 
   function advance(dt) {
@@ -776,6 +793,17 @@ export function createPet(host, slot) {
     previousYarn = {x: toy.x, y: toy.y};
     const speed = Math.hypot(toy.vx, toy.vy) / yarnDisplay.scale;
     const yarnHeld = world.dragId !== null || sharedYarn?.held === true;
+    if (isThrowing(actor)) {
+      socialAvailable = playAvailable = wantsYarn = keepsYarn = runningFast = false;
+      anticsBlocked = true;
+      passThrough = false;
+      inPlayZone = Boolean(playZone && actor.lift <= 0 && pointInPolygon(actor.x, actor.y, playZone));
+      behavior.update(dt);
+      pose = behavior.evaluate(dt);
+      updateSingedPose();
+      care.advance(dt, {active:actor.lift <= 0});
+      return;
+    }
     const yawBefore = actor.yaw;
     const keyboardRate = frame.typing_rate;
     const stay = behaviorMode.stayInPlace;
@@ -954,10 +982,9 @@ export function createPet(host, slot) {
       shelter:frame.shelter,
       available:socialCanRun && !feedingUntil && !extraAction && !mouseTapUntil});
     const avoidPlay = companionsAI.cautious || Boolean(companions.scores.retreat && animal.species === '仓鼠');
-    const socialPeek = companions.socialPeers.length
-      ? social.peek(actor, companions.socialPeers, {scale, curiosity, preferCat: animal.species === '鸭'})
-      : null;
-    const socialFacts = socialPeek ? {available: socialCanRun, ...socialPeek} : null;
+    const socialOptions = {scale, curiosity, preferCat:animal.species === '鸭', encounterPeers:frame.peers};
+    const socialPeek = social.peek(actor, companions.socialPeers, socialOptions);
+    const socialFacts = {available: socialCanRun || social.holding, ...socialPeek};
     const exploreAvailable = !stay && !outsideZone && !seekingTreat && !napping && !typing && !inputCovered &&
       grabId === null && actor.lift <= 0 && !pendingDizzy && actor.mode !== 'fly' &&
       !actions.playing && !screenToyBusy && !wasBeingPetted;
@@ -1105,7 +1132,7 @@ export function createPet(host, slot) {
     const interaction = companionsAI.advance(choice.intent, actor, socialAvailable);
     const greetingPlan = social.advance(dt, actor, companions.socialPeers, {
       available: socialAvailable && socialChosen, interrupt: socialInterrupted || !socialChosen, ready: isDesktopIdle(actor),
-      scale: world.scale, curiosity, preferCat: animal.species === '鸭'
+      ...socialOptions, interest:world.petPersonality.ballDrive
     });
     encounter = hunt.advance(choice.intent === 'antic' && socialAvailable, actor, scale) ?? interaction ?? greetingPlan;
     if (interaction) world.pursuit = interaction.pursuit;
@@ -1455,6 +1482,7 @@ export function createPet(host, slot) {
     pose = stuntPose(animal, pose, ownPlay ?? extraAction, actor, extraAction ? targetExtraBall : toy, scale, 15.5 / drawScale);
     hunt.apply(pose, actor, scale);
     if (!anticsBlocked) startled(pose, animal.species, profileId, frame.peers);
+    updateSingedPose();
   }
 
   function yarnMotion() {
@@ -1491,12 +1519,29 @@ export function createPet(host, slot) {
     };
   }
 
-  function releaseGrab() {
+  function pointerDrag(x, y, time) {
+    if (grabId !== null) petThrow.sample(x, y, time);
+  }
+
+  function releaseGrab(x, y, time) {
     if (grabId === null) return;
+    let fling = null;
+    if (Number.isFinite(time)) {
+      pointerDrag(x, y, time);
+      fling = petThrow.release(time, nearestDisplay(x, y).scale);
+      if (fling) behavior.drag(x, y);
+    }
+    petThrow.reset();
     const id = grabId;
     grabId = null;
-    pendingDizzy = animal.species === '猫' && Math.abs(grabSpin) >= TAU * 1.25;
-    behavior.drop();
+    pendingDizzy = !fling && animal.species === '猫' && Math.abs(grabSpin) >= TAU * 1.25;
+    behavior.drop(fling);
+    if (fling) {
+      stopExtra();
+      encounter = {};
+      performanceRole = performanceEvent = null;
+      typing = false;
+    }
     routine.setDown();
     activity = 'rest';
     actions.reset();
@@ -1505,7 +1550,7 @@ export function createPet(host, slot) {
     host.releaseCapture(id);
   }
 
-  function pointerDown(x, y, id) {
+  function pointerDown(x, y, id, time = performance.now()) {
     if (passThrough || encounter.hidden || performanceRole?.hidden || grabId !== null || !frame?.visible || frame.paused || coversInput(actor, inputZone)) return false;
     if (!inPetGrabArea(x, y, grabArea())) return false;
     if (performanceRole?.holding) {
@@ -1513,6 +1558,8 @@ export function createPet(host, slot) {
       return 'spit';
     }
     grabId = id;
+    petThrow.reset();
+    petThrow.sample(x, y, time);
     grabSpin = 0;
     actions.reset();
     napping = false;
@@ -1835,7 +1882,7 @@ export function createPet(host, slot) {
 
   return {
     slot, primary, screenToy, init, update, canRender, render, renderInterval, region, areas, petPoint, wantsForeground, receiveForeground,
-    pointerDown, contextAt, releaseGrab, onStorage, playVoice, yarnMotion, yarnIsCarried, yarnHitArea, handleYarnEvent,
+    pointerDown, pointerDrag, contextAt, releaseGrab, onStorage, playVoice, yarnMotion, yarnIsCarried, yarnHitArea, handleYarnEvent,
     getBehaviorMode, setBehaviorMode, setBallSpec, setPlayZone, feed, spawnBall, removeBall, saveSessionState, consumeExtraBallHit,
     get ecology() { return companionsAI?.snapshot(); },
     get anticsHistory() { return journal.snapshot(); },

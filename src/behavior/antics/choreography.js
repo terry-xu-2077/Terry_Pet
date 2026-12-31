@@ -2,6 +2,7 @@ import {clamp, mix, smoothstep as ease, wrapAngle} from '../../engine/math.js';
 import {aimTongue} from '../../animals/frog/tongue.js';
 import {ridePose} from './bicycle.js';
 import {visitMotion} from './furniture.js';
+import {applyWheelTread} from './running-wheel.js';
 import {surpriseMotion,surprisePose} from './surprises.js';
 import {antics} from './journal.js';
 
@@ -168,7 +169,8 @@ export function rolePose(animal,r,t) {
   const pose = r.clip === 'idle' ? idle : animal.pose.lerp(idle,animal.sample(r.clip,q,r.yaw),r.weight);
   // Leave headroom for tall hats in the model surface at the top of a bounce.
   if (r.visit==='bounceMat') pose.fx.rise=Math.max(0,r.lift-26);
-  pose.root.y = r.lift-(pose.fx.rise??0)+(r.escapeDistance == null ? 0 : pose.root.y);
+  pose.root.y = r.lift-(pose.fx.rise??0)+(r.escapeDistance != null || r.wheelTread ? pose.root.y : 0);
+  applyWheelTread(pose,r);
   pose.root.pitch -= 0.18*r.shock;
   pose.root.roll += 0.33*r.wobble;
   pose.head.roll -= 0.17*r.wobble;

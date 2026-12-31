@@ -3,6 +3,7 @@ import {drawFurniture} from '../desktop/furniture-draw.js';
 import {animals} from '../animals/catalog.js';
 import {createEnsemble} from '../behavior/antics/ensemble.js';
 import {roleMotion, rolePose, propPosition, drawEventFx} from '../behavior/antics/choreography.js';
+import {applySinged} from '../behavior/antics/surprises.js';
 import {createTypingLoad,tiredTyping} from '../behavior/antics/overload.js';
 import {stationTime} from '../behavior/antics/bicycle.js';
 import {desktopTypingPose,drawDesktopKeyboard} from '../desktop/typing.js';
@@ -15,7 +16,7 @@ const running = {speed:135,clip:'run',running:true};
 const goal = {goal_ball:'primary',want_yarn:true};
 const spring = {...goal,windup:'pounce'};
 const fixtures = {
-  ...Object.fromEntries(Object.keys(furniture).map(id=>[id,[[id==='bubbleTub'?'小鸡':id==='bicycle'?'浣熊':'猫',113,146]]])),
+  ...Object.fromEntries(Object.keys(furniture).map(id=>[id,[[id==='bubbleTub'?'小鸡':id==='bicycle'?'浣熊':id==='runningWheel'?'仓鼠':'猫',113,146]]])),
   cheekPouch:[['猫',108,136],['仓鼠',217,136]],
   fireYawn:[['小恐龙',135,133],['犬',234,135],['兔子',304,150]],
   rebound:[['猫',261,132]],
@@ -51,6 +52,7 @@ export function ensemblePreview(id,world,journal,pair) {
   const toy = world.toy = {...createBall(),id:'primary',ballType:id === 'yarnSnag' ? 'yarn' : 'tennis',
     x:hit ? cast[0].x+46 : id === 'duckRide' ? 276 : 230,y:134};
   world.ballMargin = 26;
+  const fireMarks = new Map();
   let scene,finished = false,launched = false,beat = 0;
   function advance(dt) {
     const t = world.simTime += dt;
@@ -66,7 +68,8 @@ export function ensemblePreview(id,world,journal,pair) {
       if (scene && !next) {
         finished = true;
         cast.forEach((p,i) => {
-          const {x,y,yaw}=roleMotion(scene,i);
+          const {x,y,yaw,soot,sootDuration,heat,since}=roleMotion(scene,i);
+          if (soot) fireMarks.set(i,{start:t-since,heat,duration:sootDuration});
           Object.assign(p,{x,y,yaw,clip:'idle'});
         });
       }
@@ -86,9 +89,12 @@ export function ensemblePreview(id,world,journal,pair) {
       } else if (scene) pose = rolePose(animal,actor,scene.t);
       else if (hit && !launched) pose = animal.sample('pawLeft',t*1.5,actor.yaw);
       else pose = animal.sample(actor.clip,t*2%1,actor.yaw);
+      const singed = fireMarks.get(i);
+      if (singed) applySinged(pose,animal.species,t-singed.start,singed.heat,singed.duration);
       return {actor,pose,animal};
     });
-    return {...actors[0],world,actors,scene,beat,typing,hasBall,furnishings};
+    return {...actors[0],world,actors,scene,beat,typing,hasBall,furnishings,
+      aftermath:actors.some(({pose}) => pose.fx.soot > 0)};
   }
   return {advance,journal,spit() { if (scene?.id === 'cheekPouch' && scene.t >= 0.6) cast[0].request_spit = true; }};
 }
@@ -99,7 +105,7 @@ export function drawEnsemble(ctx,{actors,scene,world,hasBall,typing,beat,furnish
     if (toy.ballType === 'yarn') drawYarnBall(ctx,toy.x,toy.y,0.77,toy.spin,false);
     else drawTennisBall(ctx,toy.x,toy.y,0.77,toy.spin);
   }
-  const props=front=>furnishings.forEach(f=>drawFurniture(ctx,f.id,f.x,f.y,f.scale,scene?.t-scene?.station?.arrive,front,stationTime(scene?.station)));
+  const props=front=>furnishings.forEach(f=>drawFurniture(ctx,f.id,f.x,f.y,f.scale,scene?.t-scene?.station?.arrive,front,stationTime(scene?.station),scene?.station));
   if(scene?.station?.ride && world.rideArea) {
     ctx.save();
     ctx.strokeStyle='#43857b99';

@@ -237,7 +237,7 @@ test('Hamsters share the cat eye sheen through head turns and lose it when blink
   }
 });
 
-test('Reptiles have species-specific pupils inside a separate ring, including in profile', () => {
+test('Reptiles have species-specific pupils and eye rims, including in profile', () => {
   for (const id of ['frog','naiwaFrog','orangeFrog','gecko','dino','chameleon','cornSnake','turtle']) {
     const animal=animals.find(a=>a.id===id);
     for(const angle of [0,1.25]) {
@@ -245,13 +245,20 @@ test('Reptiles have species-specific pupils inside a separate ring, including in
       const rec={gpu:true,prims:new Float32Array(MAX_PRIMS*12),count:0};
       animal.createSkin().build(rec,rig);
       const parts=Array.from({length:rec.count},(_,i)=>rec.prims[12*i+10]);
-      assert.equal(parts.filter(p=>p===(animal.species==='青蛙'?5:65)).length,2,id);
+      const rings=parts.filter((p,i)=>{
+        if (p!==(animal.species==='青蛙'?5:65)) return false;
+        if (id!=='dino') return true;
+        const offset=i*12;
+        const center={x:rec.prims[offset],y:rec.prims[offset+1],z:rec.prims[offset+2]};
+        return invAxes(rig.faceAxes,sub3(center,rig.head)).y>0;
+      });
+      assert.equal(rings.length,id==='dino'?0:2,id);
       for (const i of [0,8]) {
         const planeLength=k=>Math.hypot(...rig.pupilPlanes.slice(i+k,i+k+3));
         const widthOverHeight=planeLength(4)/planeLength(0);
-        if (id==='gecko') assert.ok(widthOverHeight<0.5);
+        if (id==='dino') assert.ok(Math.abs(widthOverHeight-1)<0.001);
+        else if (id==='gecko') assert.ok(widthOverHeight<0.5);
         else if(id==='orangeFrog') assert.ok(widthOverHeight>2);
-        else if(id==='dino') assert.ok(widthOverHeight>0.6 && widthOverHeight<0.88);
         else assert.ok(Math.abs(widthOverHeight-1)<0.1);
       }
     }
@@ -415,13 +422,25 @@ test('Glasses have coplanar circular rims and fixed spacing on all heads at all 
       }
       assert.equal(hinges.length, 2);
       assert.equal(rims.length, 64);
-      const cy = (rims[0].y + rims[16].y) / 2;
-      for (const p of rims) {
-        assert.ok(Math.abs(p.z - hinges[0].z) < 0.001);
-        const radius = Math.hypot(Math.abs(p.x) - 12, p.y - cy);
-        assert.ok(Math.abs(radius - 10.1 * Math.cos(Math.PI / 32)) < 0.001);
+      // A per-head fit may uniformly scale the rigid pair, so derive the scale
+      // from the lens separation instead of assuming the unit-size frame.
+      const centers = [0, 1].map(lens => {
+        const group = rims.slice(lens * 32, lens * 32 + 32);
+        return {
+          x: group.reduce((sum, p) => sum + p.x, 0) / 32,
+          y: group.reduce((sum, p) => sum + p.y, 0) / 32
+        };
+      });
+      assert.ok(Math.abs(centers[0].y - centers[1].y) < 0.001, pet.id);
+      const scale = Math.abs(centers[0].x - centers[1].x) / 24;
+      const radius = 10.1 * Math.cos(Math.PI / 32) * scale;
+      for (let lens = 0; lens < 2; lens++) {
+        for (const p of rims.slice(lens * 32, lens * 32 + 32)) {
+          assert.ok(Math.abs(p.z - hinges[0].z) < 0.001);
+          assert.ok(Math.abs(Math.hypot(p.x - centers[lens].x, p.y - centers[lens].y) - radius) < 0.001);
+        }
       }
-      const gap = len3(sub3(...hinges));
+      const gap = len3(sub3(...hinges)) / scale;
       span ??= gap;
       assert.ok(Math.abs(gap - span) < 0.001, pet.id);
     }

@@ -44,6 +44,71 @@ test('Duck preview and execution prefer only an explicitly identified cat, indep
   }
 });
 
+test('A passing pair gets one greeting roll per encounter, with 40% at minimum curiosity', () => {
+  const actor = {x:0,y:0,speed:20};
+  const other = peer('犬',1,115,0);
+  const options = {scale:1, curiosity:0, available:true, ready:true};
+  let rolls = 0;
+  const first = createPetSocial(0, () => (++rolls === 1 ? 0.4 : 0.399));
+  const second = createPetSocial(1, () => assert.fail('Only one pet should initiate at close range'));
+  const firstPeer = peer('兔子',0,0,0,{moving:true});
+
+  assert.equal(first.peek(actor, [other], options).meeting, true);
+  assert.equal(first.advance(step, actor, [other], options).greet, undefined);
+  for (let i = 0; i < 600; i++) {
+    assert.equal(first.advance(step, actor, [other], options).greet, undefined);
+    assert.equal(second.advance(step, other, [firstPeer], options).greet, undefined);
+  }
+  assert.equal(rolls, 1);
+  first.advance(step, actor, [{...other,x:200}], {...options, available:false});
+  assert.equal(first.advance(step, actor, [other], options).greetingTo, 1);
+  assert.equal(rolls, 2);
+
+  const curious = createPetSocial(0, () => 0.65);
+  assert.equal(curious.advance(step, actor, [other], {...options, curiosity:0.5}).greet, true);
+});
+
+test('The recipient rolls once per invitation using its own interest', () => {
+  const actor = {x:115,y:0};
+  const invitation = peer('犬',0,0,0,{available:false,greeting_to:1});
+  for (const interest of [0.6, 0.7]) {
+    let rolls = 0;
+    const social = createPetSocial(1, () => { rolls++; return 0.6; });
+    const options = {scale:1, curiosity:1, interest, available:true, ready:true};
+    assert.equal(social.advance(step, actor, [invitation], options).greet, undefined);
+    const response = social.advance(0.8, actor, [invitation], options);
+    assert.equal(Boolean(response.greet), interest > 0.6);
+    assert.equal(response.greetingTo, undefined);
+    social.advance(2, actor, [invitation], options);
+    assert.equal(social.peek(actor, [invitation], options).invited, false);
+    social.advance(step, actor, [invitation], options);
+    assert.equal(rolls, 1);
+  }
+});
+
+test('Playground pets can exchange greetings without being eligible to play ball', () => {
+  const scenes = ['goldenHamster', 'frog'].map((id, slot) => {
+    const scene = createPlayground({autonomous:true, observerId:id, random:() => 0.2});
+    const animal = animals.find(entry => entry.id === id);
+    scene.switchAnimal(animal);
+    scene.resize(1000, 800, 1, 80, 700);
+    scene.setPersonality({...animal.personality, ballDrive:0.8});
+    scene.selectMode('follow');
+    Object.assign(scene.actor,{x:400 + slot * 115,y:400});
+    return scene;
+  });
+  const greetings = [];
+  for (let frame = 0; frame < 180; frame++) {
+    const snapshots = scenes.map((scene, slot) => scene.peerSnapshot(slot));
+    if (frame === 0) snapshots[1].moving = true;
+    scenes.forEach((scene,slot) => {
+      scene.advance(step,{slot,companions:[snapshots[1-slot]],socializing:true,allowBallPlay:false});
+      if (scene.encounter.greet) greetings.push({slot,to:scene.encounter.greetingTo});
+    });
+  }
+  assert.deepEqual(greetings,[{slot:0,to:1},{slot:1,to:undefined}]);
+});
+
 test('Vision excludes distant objects behind the pet and remembers only the last visible position', () => {
   const {tick} = simulate('猫');
   const mouse = peer('仓鼠','h',0,-240,{moving:true,speed:150});

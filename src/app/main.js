@@ -136,7 +136,7 @@ el('studioBtn').onclick = () => {
   el('behaviorControls').hidden = studioOpen;
   el('playgroundWorkspace').classList.toggle('workshop-open', studioOpen);
   el('stageTitle').textContent = studioOpen ? '动作工坊' : '游乐场';
-  scene.release(performance.now());
+  scene.release(performance.now(), undefined, false);
   resize();
 };
 
@@ -165,7 +165,7 @@ function resize() {
 }
 
 openArena.onclick = () => {
-  scene.release(performance.now());
+  scene.release(performance.now(), undefined, false);
   stopStudioDrag();
   previewApp.hidden = true;
   arenaFrame.hidden = false;
@@ -239,7 +239,13 @@ field.onpointerdown = e => {
 field.onpointerup = field.onpointercancel = e => {
   if (studioDrag && e.pointerId === studioDrag.id) stopStudioDrag();
   const releasedBall = world.dragId !== null && world.dragId === e.pointerId;
-  scene.release(performance.now(), e.pointerId);
+  const now = performance.now();
+  const releasedPet = e.type === 'pointerup' && world.grabId === e.pointerId;
+  if (releasedPet) {
+    const {left, top} = field.getBoundingClientRect();
+    scene.move(e.clientX - left, e.clientY - top, now, e.pointerId);
+  }
+  scene.release(now, e.pointerId, releasedPet);
   if (releasedBall) lab.record(Math.hypot(world.toy.vx, world.toy.vy) > 4 ? '手动丢球' : '放下球');
   syncCursor(e.clientX, e.clientY);
 };
@@ -250,7 +256,7 @@ el('bones').onchange = () => renderScene();
 el('showVectors').onchange = () => renderScene();
 
 function replay(change) {
-  scene.release(performance.now());
+  scene.release(performance.now(), undefined, false);
   const speedFactor = world.speedFactor;
   change();
   scene = lab.scene;

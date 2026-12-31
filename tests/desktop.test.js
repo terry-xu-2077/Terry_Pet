@@ -480,10 +480,10 @@ test('Desktop observation turns the gaze without moving the pet and releases it 
 
 test('A curious pet approaches a moving peer, greets first and receives one reply', () => {
   const first = createPetSocial(0, () => 0.1);
-  const second = createPetSocial(1, () => 1);
+  const second = createPetSocial(1, () => 0.45);
   const actor = {x:0,y:0};
   const peer = {slot:1,x:220,y:0,scale:1,moving:true,available:true};
-  const idle = {available:true, ready:true, scale:1, curiosity:0.8};
+  const idle = {available:true, ready:true, scale:1, curiosity:0.8, interest:0.46};
   assert.ok(first.advance(2.5, actor, [peer], idle).target.x > 0);
   actor.x = 108;
   assert.equal(first.advance(0.1, actor, [peer], {...idle, ready:false}).greet, undefined);

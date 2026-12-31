@@ -1,4 +1,5 @@
 import {playsBall} from '../animals/ball-play.js';
+import {isThrowing} from '../animals/roll.js';
 import {createForaging, foragePose} from '../behavior/forage.js';
 import {activityRate} from '../ecology/rhythm.js';
 import {createCompanionship, applyAttention} from '../behavior/companionship.js';
@@ -12,6 +13,7 @@ import {createBallPlay, moveAerial, ballPlayPose, pursuitSpeed} from '../behavio
 import {animals} from '../animals/catalog.js';
 import { createBall, updateBall, dragBall, throwBall } from '../toys/ball.js';
 import { clamp, wrapAngle } from '../engine/math.js';
+import {createPetThrow} from '../engine/pet-throw.js';
 import {inPetGrabArea, petGrabArea, userFacingYaw} from './pet-grab.js';
 import {createDuckPetting} from './duck-petting.js';
 import {createFrogPetting} from './frog-petting.js';
@@ -36,6 +38,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
   let lastPointTime = 0;
   let pose = behavior.evaluate(0);
   const nap = createPetNap(random);
+  const petThrow = createPetThrow();
   const duckPetting = createDuckPetting();
   const frogPetting = createFrogPetting();
   const hamsterPetting = createHamsterPetting();
@@ -54,7 +57,6 @@ export function createPlayground({random = Math.random, autonomous = false, memo
   let napping = false, localPlay, play, request, played = false;
   let ballPrevious;
   let investigation, lastLandmark, nextInvestigation = 7;
-  let curiosity = 0.5;
   let lastUserMove = -10;
   let wasBeingPetted = false;
   let companionsAI = createCompanionship(observerId);
@@ -103,7 +105,10 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     if (rawCursor.speed > 20) lastUserMove = world.simTime;
     rawCursor.x = x; rawCursor.y = y; lastPointTime = now;
     if (world.dragId !== null && id === world.dragId) dragBall(toy, world, x, y, now);
-    else if (world.grabId !== null && id === world.grabId) behavior.drag?.(x, y);
+    else if (world.grabId !== null && id === world.grabId) {
+      petThrow.sample(x, y, now);
+      behavior.drag?.(x, y);
+    }
     else if (!napping && !play && !inPetHover(x, y)) behavior.point(x, y);
   }
 
@@ -122,6 +127,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       nap.reset();
       napping = false;
       world.grabId = id;
+      petThrow.reset();
+      petThrow.sample(x, y, now);
       behavior.grab?.(x, y);
       rawCursor.x = x; rawCursor.y = y; lastPointTime = now;
       return true;
@@ -138,10 +145,17 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     return false;
   }
 
-  function release(now, id = world.dragId ?? world.grabId) {
+  function release(now, id = world.dragId ?? world.grabId, allowPetThrow = true) {
     if (id !== null && id === world.grabId) {
       world.grabId = null;
-      behavior.drop?.();
+      const fling = allowPetThrow ? petThrow.release(now) : null;
+      petThrow.reset();
+      if (fling) {
+        stopBallPlay();
+        world.pointer = null;
+        encounter = {};
+      }
+      behavior.drop?.(fling);
       return;
     }
     if (id === null || id !== world.dragId) return;
@@ -176,6 +190,12 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     const bumped = ballGrounded && hypot(toy.x - last.x, toy.y - last.y) > 0.4 * scale &&
       yarnTouchesPet(last, toy, actor, scale);
     ballPrevious = {x: toy.x, y: toy.y};
+    if (isThrowing(actor)) {
+      played = false;
+      behavior.update(dt);
+      pose = behavior.evaluate(dt);
+      return;
+    }
     const napUpdate = facilitySleep ? {} : nap.advance(dt, actor, {cursor:rawCursor, scale, species:animal.species,
       canDoze: !play && inPetHover(rawCursor.x, rawCursor.y) &&
         ['idle','sit','pet','walk'].includes(actor.clip) && !actor.autoPlay,
@@ -190,10 +210,14 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       socialSlot = slot;
       social = createPetSocial(slot, random);
     }
+    const traits = world.petPersonality ?? animal.personality ?? {};
+    const curiosity = traits.curiosity ?? clamp((traits.playful ?? 0.55) * 0.7 + (1 - (traits.lazy ?? 0.5)) * 0.3);
+    const socialOptions = {scale, curiosity, preferCat:animal.species === '鸭', encounterPeers:companions};
+    const onFeet = !napping && !held && !facilitySleep && ['idle','sit','walk','jog','run'].includes(actor.clip);
     const self = {slot, pet_id:observerId, species:animal.species, x:actor.x,y:actor.y,yaw:actor.yaw,scale, airborne:held, is_duck:animal.species === '鸭',
       moving:actor.speed > 10 * scale, ball_reach:animal.ballReach, aerial_clear: Boolean(animal.intercept),
       ball_drive: world.petPersonality?.ballDrive ?? animal.personality?.ballDrive,
-      play_available: !napping && !held && !facilitySleep && ['idle','sit','walk','jog','run'].includes(actor.clip)};
+      play_available: onFeet};
     const managed = autonomous && !remotePlay;
     const signal = managed ? cue.read(world.simTime) : null;
     const parked = !world.pointer || hypot(world.pointer.x - actor.x, world.pointer.y - actor.y) < 52 * scale;
@@ -201,8 +225,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     let foraging = null;
     let brainChoice = null;
     let socialPeers = companions;
+    let socialEligible = onFeet;
     if (managed) {
-      const traits = world.petPersonality ?? animal.personality ?? {};
       const drive = traits.ballDrive ?? 0.6;
       const nearby = hypot(actor.x - toy.x, actor.y - toy.y) <= yarnNoticeRadius(drive) * scale;
       const rolling = hypot(toy.vx, toy.vy) / scale;
@@ -226,21 +250,20 @@ export function createPlayground({random = Math.random, autonomous = false, memo
         canRest: !held && !facilitySleep && world.dragId === null && !play &&
           ['idle','sit','walk','jog','run'].includes(actor.clip) && !actor.autoPlay
       };
-      const socialEligible = Boolean(socializing && !napping && !held && !facilitySleep &&
-        world.dragId === null && !play && !actor.autoPlay && actor.mode !== 'tennis' &&
-        ['idle','sit','walk','jog','run'].includes(actor.clip));
-      const available = socialEligible && actor.mode === 'follow' && !wasBeingPetted && !feedingUntil &&
+      const available = socializing && onFeet && world.dragId === null && !play && !actor.autoPlay &&
+        actor.mode === 'follow' && !wasBeingPetted && !feedingUntil &&
         !request && world.simTime - lastUserMove >= 1.2;
       const rate = climate ? activityRate(animal.species,climate.hour,climate.raining) : 1;
       foraging = forage.prepare(habitat, actor, animal.species, world, available);
       const facts = companionsAI.prepare({time:world.simTime, actor, peers:companions,
         species:animal.species, scale, traits, bounds, energy:careStore?.energy, available:available && !foraging?.hidden,
         shelter:foraging?.home, sheltered:foraging?.hidden, activityRate:rate});
-      socialPeers = available && !foraging?.hidden ? facts.socialPeers : [];
-      const socialPeek = socializing && socialPeers.length
-        ? social.peek(actor, socialPeers, {scale, curiosity, preferCat: animal.species === '鸭'})
+      socialEligible = available && !foraging?.hidden;
+      socialPeers = socialEligible ? facts.socialPeers : [];
+      const socialPeek = socializing && companions.length
+        ? social.peek(actor, socialPeers, socialOptions)
         : null;
-      const socialFacts = socialPeek ? {available: socialEligible, ...socialPeek} : null;
+      const socialFacts = socialPeek ? {available: socialEligible || social.holding, ...socialPeek} : null;
       const canExplore = Boolean(landmarks && !napping && !held && !facilitySleep &&
         world.dragId === null && !actor.autoPlay && world.simTime - lastUserMove >= 1.6);
       const exploreReady = Boolean(canExplore && !investigation && parked &&
@@ -262,8 +285,9 @@ export function createPlayground({random = Math.random, autonomous = false, memo
           !play && !actor.autoPlay && ['idle','sit','walk','jog','run','beg'].includes(actor.clip) &&
           foodRequest.available(world.simTime, careStore)
       } : null;
+      const greetingAnimation = social.holding && actor.mode === animal.call;
       const brainBlocked = held || facilitySleep || feeding || world.dragId !== null ||
-        (!napping && !napUpdate.enter && !['follow','sit','sleep','beg'].includes(actor.mode));
+        (!napping && !napUpdate.enter && !greetingAnimation && !['follow','sit','sleep','beg'].includes(actor.mode));
       const antic = animal.species === '青蛙' && hunt.prepare(world.simTime,actor,companions,scale,
         available && !foraging?.hidden && !feeding);
       const choice = brain.decide({antic,
@@ -320,14 +344,14 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     }
     wasBeingPetted = petEnjoying;
     const socialAllowedByBrain = !managed || brainChoice?.intent === 'social';
-    const socialBlocked = !socializing || !self.play_available || Boolean(play) || reacting || petEnjoying ||
+    const socialBlocked = !socializing || !socialEligible || Boolean(play) || reacting || petEnjoying ||
       actor.autoPlay || actor.mode === 'tennis' || !socialAllowedByBrain;
     const interaction = managed && companionsAI.advance(brainChoice.intent, actor,
       socializing && !activePlay && !play && !held && !napping && !petEnjoying);
     const greeting = social.advance(dt, actor, socialPeers, {
       available: !socialBlocked, interrupt: !socializing || held || napping || Boolean(play) || reacting || petEnjoying || !socialAllowedByBrain,
-      ready: actor.speed <= 1.5 && actor.blend >= 1 && ['idle','sit'].includes(actor.clip), scale, curiosity,
-      preferCat: animal.species === '鸭'
+      ready: actor.speed <= 1.5 && actor.blend >= 1 && ['idle','sit'].includes(actor.clip),
+      ...socialOptions, interest:traits.ballDrive
     });
     const resource = managed && forage.advance(foraging,actor,animal.species,world,habitat,
       brainChoice.intent === 'forage' && !activePlay && !petEnjoying, interaction?.intent === 'retreat');
@@ -493,6 +517,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
         hidden:Boolean(encounter.hidden), airborne:world.grabId !== null || actor.lift > 0 || actor.clip === 'fly', play_available:false,
         available:!play && !napping && !feedingUntil && actor.mode === 'follow' && !actor.autoPlay,
         pursuing:encounter.intent === 'pursue' ? encounter.id : null, greeting_to:encounter.greetingTo,
+        approaching:encounter.approaching,
         following:['trail','settle'].includes(encounter.intent) ? encounter.id : null,
         protected:encounter.intent === 'retreat' || companionsAI.protected, vocal:actor.clip === 'croak'};
     },
@@ -524,8 +549,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       behavior.selectMode(id);
     },
     setPersonality(p) {
-      if (autonomous) world.petPersonality = p;
-      if (p) curiosity = p.curiosity ?? clamp(p.playful * 0.7 + (1 - p.lazy) * 0.3);
+      world.petPersonality = p;
       behavior.setPersonality?.(p);
       if (autonomous) actor.ballInterest = interest.value;
     }

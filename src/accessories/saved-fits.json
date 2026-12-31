@@ -1,0 +1,194 @@
+{
+  "dino": {
+    "neck:bow": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:bell": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:clover": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:tie": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:fish": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:medal": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:scarf": {
+      "z": 4.2,
+      "y": -1
+    },
+    "neck:carrot": {
+      "z": 4.2,
+      "y": -1
+    },
+    "head:cap": {
+      "y": 13.6,
+      "z": -9.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:straw": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -18
+    },
+    "head:topHat": {
+      "y": 16.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14,
+      "roll": -4
+    },
+    "head:cowboyHat": {
+      "y": 16.6,
+      "z": -13.4,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:headphones": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -31
+    },
+    "head:crown": {
+      "y": 15,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": 2
+    },
+    "head:parting": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:greenBud": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:sprout": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:egg": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:citrus": {
+      "y": 18.4,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:mushroom": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.58,
+      "pitch": -14
+    },
+    "head:chef": {
+      "y": 22,
+      "z": -11,
+      "scale": 1.6,
+      "pitch": -14
+    },
+    "head:party": {
+      "y": 20.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:beret": {
+      "y": 12,
+      "z": -12.4,
+      "scale": 1.52,
+      "pitch": -14
+    },
+    "head:halo": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "head:horns": {
+      "y": 0.2,
+      "z": -30,
+      "scale": 1.5,
+      "pitch": -45
+    },
+    "head:antenna": {
+      "y": 11,
+      "z": -17.6,
+      "scale": 1.02,
+      "pitch": -14
+    },
+    "head:propeller": {
+      "y": 13.6,
+      "z": -17.6,
+      "scale": 1.4,
+      "pitch": -14
+    },
+    "face:glasses": {
+      "y": 19.2,
+      "z": -7,
+      "scale": 1.34,
+      "pitch": -29
+    },
+    "face:sunglasses": {
+      "y": 19.2,
+      "z": -7,
+      "scale": 1.34,
+      "pitch": -29
+    },
+    "face:patch": {
+      "y": 19.2,
+      "z": -7.4,
+      "scale": 1.56,
+      "pitch": -42,
+      "x": 8.8,
+      "yaw": 9
+    },
+    "face:blush": {
+      "y": 19.2,
+      "z": -7,
+      "scale": 1.34,
+      "pitch": -29
+    },
+    "face:moustache": {
+      "y": 8,
+      "z": 11,
+      "scale": 1.88,
+      "pitch": -29
+    },
+    "face:visor": {
+      "y": 26,
+      "z": -8.8,
+      "scale": 1.34,
+      "pitch": -14
+    }
+  },
+  "siamese": {
+    "head:crown": {
+      "pitch": 16
+    }
+  }
+}

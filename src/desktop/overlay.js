@@ -684,7 +684,7 @@ canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0 || !frame?.visible || frame.paused) return;
   const {x, y} = physical(event);
   for (const pet of frontToBack()) {
-    const action = pet.pointerDown(x, y, event.pointerId);
+    const action = pet.pointerDown(x, y, event.pointerId, event.timeStamp);
     if (!action) continue;
     event.preventDefault();
     if (action === 'spit') return;
@@ -745,7 +745,11 @@ function finishPointer(event, phase) {
     redraw=true;
     return;
   }
-  grabbers.get(event.pointerId)?.releaseGrab();
+  const grabbedPet = grabbers.get(event.pointerId);
+  if (grabbedPet && phase === 'release') {
+    const {x, y} = physical(event);
+    grabbedPet.releaseGrab(x, y, event.timeStamp);
+  } else grabbedPet?.releaseGrab();
   if (foodDrag && event.pointerId === foodDrag.pointerId) {
     if (phase === 'lostcapture') return;
     const drag = foodDrag;
@@ -864,8 +868,10 @@ window.addEventListener('pointercancel', event => {
   if (foodDrag && event.pointerId === foodDrag.pointerId) finishPointer(event, 'cancel');
 });
 canvas.addEventListener('pointermove', event => {
-  if ((event.buttons & 1) === 0) grabbers.get(event.pointerId)?.releaseGrab();
   const {x, y} = physical(event);
+  const grabbedPet = grabbers.get(event.pointerId);
+  if ((event.buttons & 1) === 0) grabbedPet?.releaseGrab();
+  else grabbedPet?.pointerDrag(x, y, event.timeStamp);
   if (furnishings.move(x,y,event.pointerId)) { redraw=true; return; }
   if (foodDrag && event.pointerId === foodDrag.pointerId) {
     if (!foodDrag.moved && Math.hypot(x - foodDrag.startX, y - foodDrag.startY) > 6 * dpr) {

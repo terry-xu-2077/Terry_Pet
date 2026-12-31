@@ -5,7 +5,7 @@ import {frame,oval,ball} from '../../accessories/geometry.js';
 import {clamp,smoothstep,V3,add3,turnAxes,CAM_AXES} from '../../engine/math.js';
 import {coatPalette,packedColor} from '../coat-colors.js';
 
-import {jointBetween} from './rig.js';
+import {jointBetween} from '../../engine/skeleton.js';
 
 const {abs,sin,cos,hypot}=Math;
 export const isBird=id=>id==='chick'||id==='cockatiel';

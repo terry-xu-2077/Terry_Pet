@@ -1,4 +1,4 @@
-import {rollTravel} from '../roll.js';
+import {armLandingRoll, landWithRoll, rollTravel} from '../roll.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamics.js';
 import {createPlayer, createPoseLayer} from '../../engine/runtime.js';
@@ -35,6 +35,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       }
     },
     onEnd(name) {
+      if (actor.throwRoll?.clip === name) actor.throwRoll = null;
       if (name === 'fly' || name === 'jump') {
         landSpring.vel -= 4.2;
         wingSpring.vel += 2.6;
@@ -79,6 +80,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
   }
 
   function grab(x, y) {
+    actor.throwRoll = null;
     actor.grabbed = true;
     actor.mode = 'follow';
     actor.following = false;
@@ -100,13 +102,14 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     placeGrab(x, y);
   }
 
-  function drop() {
+  function drop(fling) {
     if (!actor.grabbed) return;
     actor.grabbed = false;
     actor.liftTarget = 0;
     actor.liftVel = 0;
-    actor.throwVx = clamp(actor.travelVx * 0.48, -400, 400);
-    actor.throwVz = clamp(actor.travelVz * 0.42, -300, 300);
+    armLandingRoll(actor, fling);
+    actor.throwVx = clamp((fling ? fling.vx / world.scale : actor.travelVx) * 0.48, -400, 400);
+    actor.throwVz = clamp((fling ? fling.vy / world.scale : actor.travelVz) * 0.42, -300, 300);
     actor.restTime = 0;
   }
 
@@ -237,6 +240,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
         landSpring.vel -= 4.8;
         wingSpring.vel += 3.0;
         actor.liftVel = 0; actor.throwVx = 0; actor.throwVz = 0; actor.restTime = 0;
+        landWithRoll(actor, selectMode);
       }
       updatePendulum(dt);
       return;

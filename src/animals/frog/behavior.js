@@ -5,6 +5,7 @@ import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {hitBall, strikePhase} from '../../toys/ball.js';
 import {takeoff, landing} from './clips.js';
 import {aimTongue, ballReach} from './tongue.js';
+import {armLandingRoll, landWithRoll} from '../roll.js';
 
 export function createFrogBehavior(animal, world, random = Math.random) {
   let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null, contact = null, hopCooldown = 0;
@@ -17,6 +18,7 @@ export function createFrogBehavior(animal, world, random = Math.random) {
   let kickPhase = 0;
   const player = createPlayer(animal, {
     onEnd(name) {
+      if (actor.throwRoll?.clip === name) actor.throwRoll = null;
       if (name === 'jump' || name === 'roll') landSpring.vel -= 4.2;
       if (actor.mode !== 'tennis') actor.mode = 'follow';
       actor.restTime = 0;
@@ -105,6 +107,7 @@ export function createFrogBehavior(animal, world, random = Math.random) {
   }
 
   function grab(x, y) {
+    actor.throwRoll = null;
     selectMode('follow');
     actor.grabbed = true;
     actor.liftVel = 0;
@@ -115,10 +118,13 @@ export function createFrogBehavior(animal, world, random = Math.random) {
     actor._gy = actor.y;
   }
 
-  function drop() {
+  function drop(fling) {
     actor.grabbed = false;
     actor.liftTarget = 0;
     actor.liftVel = 0;
+    armLandingRoll(actor, fling);
+    actor.throwVx = fling ? clamp(fling.vx / world.scale * 0.42, -340, 340) : 0;
+    actor.throwVz = fling ? clamp(fling.vy / world.scale * 0.38, -270, 270) : 0;
   }
 
   function update(dt) {
@@ -153,9 +159,19 @@ export function createFrogBehavior(animal, world, random = Math.random) {
     if (actor.lift > 0) {
       actor.liftVel -= 490 * dt;
       actor.lift = Math.max(0, actor.lift + actor.liftVel * dt);
+      if (actor.throwRoll) {
+        Object.assign(actor, bounds(actor.x + actor.throwVx * scale * dt, actor.y + actor.throwVz * scale * dt));
+        const airDrag = Math.exp(-2.8 * dt);
+        actor.throwVx *= airDrag;
+        actor.throwVz *= airDrag;
+      }
       actor.turnRate *= Math.exp(-6.5 * dt);
       actor.yaw = wrapAngle(actor.yaw + actor.turnRate * dt);
-      if (actor.lift === 0) landSpring.vel -= 5.4;
+      if (actor.lift === 0) {
+        landSpring.vel -= 5.4;
+        actor.throwVx = actor.throwVz = 0;
+        landWithRoll(actor, selectMode);
+      }
       updatePendulum(dt);
       stepMicroLife(dt);
       return;

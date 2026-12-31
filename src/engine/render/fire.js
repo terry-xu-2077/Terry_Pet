@@ -74,16 +74,19 @@ export function drawSinged(c,rig,fx) {
   c.restore();
   if (fx.heat>0.64) {
     const body=j.spine ?? j.body ?? j.chest;
-    const k=fx.heat*(1-smoothstep(1.75,3.1,t));
+    const k=fx.heat*(1-smoothstep(3.5,6.2,t));
     flame(c,body.x-16,body.y-6,k,t);
     if (fx.heat>0.83) flame(c,body.x+16,body.y-1,k*0.7,t+1);
   }
-  if (fx.heat>0.36) for (let i=0;i<4;i++) {
-    const q=frac(t*0.95+i/4);
-    c.save();
-    c.globalAlpha*=0.75*(1-q);
-    oval(c,h.x+sin(q*7+t*4)*6,h.y-20-40*q,4+5*q,4+6*q,'#635d62');
-    c.restore();
+  if (fx.heat>0.36 && t<10) {
+    const smoke = 1-smoothstep(6,10,t);
+    for (let i=0;i<4;i++) {
+      const q=frac(t*0.95+i/4);
+      c.save();
+      c.globalAlpha*=0.75*(1-q)*smoke;
+      oval(c,h.x+sin(q*7+t*4)*6,h.y-20-40*q,4+5*q,4+6*q,'#635d62');
+      c.restore();
+    }
   }
   c.restore();
 }

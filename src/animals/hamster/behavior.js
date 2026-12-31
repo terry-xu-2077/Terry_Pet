@@ -3,6 +3,7 @@ import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamic
 import {DEG, clamp, follow, frac, mix, smoothstep, wrapAngle} from '../../engine/math.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {travelTarget} from '../../engine/motion.js';
+import {armLandingRoll, landWithRoll} from '../roll.js';
 import {WALK_STRIDE, RUN_STRIDE, evalLocomotion} from './clips.js';
 
 export function createHamsterBehavior(animal, world, random = Math.random) {
@@ -23,6 +24,7 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
       if (name === 'walk' || name === 'run') return evalLocomotion(gaitMix, gaitPhase);
     },
     onEnd(name) {
+      if (actor.throwRoll?.clip === name) actor.throwRoll = null;
       if (name === 'gather') {
         actor.mode = 'eat';
         return;
@@ -139,6 +141,7 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
   }
 
   function grab(x, y) {
+    actor.throwRoll = null;
     selectMode('follow');
     actor.grabbed = true;
     actor.liftVel = 0;
@@ -150,12 +153,13 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
     actor._gy = actor.y;
   }
 
-  function drop() {
+  function drop(fling) {
     actor.grabbed = false;
     actor.liftTarget = 0;
     actor.liftVel = 0;
-    actor.throwVx = clamp(actor.travelVx * 0.45, -380, 380);
-    actor.throwVz = clamp(actor.travelVz * 0.40, -300, 300);
+    armLandingRoll(actor, fling);
+    actor.throwVx = clamp((fling ? fling.vx / world.scale : actor.travelVx) * 0.45, -380, 380);
+    actor.throwVz = clamp((fling ? fling.vy / world.scale : actor.travelVz) * 0.40, -300, 300);
   }
 
   function update(dt) {
@@ -205,6 +209,7 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
         squashSpring.vel -= 3.4;
         earSpring.vel += 4.2;
         actor.throwVx = actor.throwVz = 0;
+        landWithRoll(actor, selectMode);
       }
       updatePendulum(dt);
       stepMicroLife(dt);

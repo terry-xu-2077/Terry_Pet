@@ -42,6 +42,32 @@ function desktop(t, id, {hungry = false, slot = 0, saved, anticRandom = () => 1}
   return {pet, frame, actor, step, storage, scale:point.scale};
 }
 
+test('Desktop throws roll after landing while slow drags, held releases and cancellations do not', t => {
+  const {pet,actor,frame,step} = desktop(t,'frog',{saved:{x:520,y:380}});
+  for (const gesture of ['slow','hold','cancel','quick']) {
+    const {x,y} = pet.areas().grab;
+    assert.equal(pet.pointerDown(x,y,1,0),true);
+    frame.cursor_y = y;
+    const interval = gesture === 'slow' ? 50 : 16;
+    for (let i=1; i<=6; i++) {
+      frame.cursor_x = x + i*25;
+      pet.pointerDrag(frame.cursor_x,y,i*interval);
+      step();
+    }
+    if (gesture === 'cancel') pet.releaseGrab();
+    else pet.releaseGrab(frame.cursor_x,y,6*interval + (gesture === 'hold' ? 120 : 4));
+    let rolled = false;
+    for (let i=0; i<95; i++) {
+      step();
+      if (actor.clip === 'roll' || actor.clip === 'rollForward') {
+        assert.equal(actor.lift,0);
+        rolled = true;
+      }
+    }
+    assert.equal(rolled, gesture === 'quick', gesture);
+  }
+});
+
 for (const id of ['siamese', 'duckling', 'frog', 'goldenHamster']) {
   test(id+' leaves newly covered ground, yields the mouse in transit and becomes grabbable on clear ground',t=>{
     const {pet,actor,frame,step}=desktop(t,id,{saved:{x:430,y:420,yaw:Math.PI/2,mode:'follow'}});

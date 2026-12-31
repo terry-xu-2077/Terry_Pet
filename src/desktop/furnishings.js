@@ -51,7 +51,8 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
         if (gap>=110*s) break;
       }
       items.push(best);
-      show(best,id==='bicycle'?'点击召唤会骑车的宠物':'点击召唤宠物，拖动换位置');
+      show(best,id==='runningWheel'?'点击召唤仓鼠，拖动换位置':
+        id==='bicycle'?'点击召唤会骑车的宠物':'点击召唤宠物，拖动换位置');
     }
     save();
   }
@@ -90,7 +91,7 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
         other.hint=null;
       }
       item.requested=5;
-      show(item,'正在召唤最近的宠物',5);
+      show(item,item.id==='runningWheel'?'正在召唤最近的仓鼠':'正在召唤最近的宠物',5);
     }
     return true;
   }
@@ -98,7 +99,7 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
     for(const item of items) {
       const visit=scene?.station?.id===item.id?scene:bedVisit?.station?.id===item.id?bedVisit:null;
       const elapsed=visit?visit.t-visit.station.arrive:-1;
-      item.inUse=(item.id==='bicycle' || item.id==='cushion') && elapsed>=0 && elapsed<stationTime(visit?.station);
+      item.inUse=['bicycle','cushion','runningWheel'].includes(item.id) && elapsed>=0 && elapsed<stationTime(visit?.station);
       if (!item.moving) position(item,item.x,item.y);
       if (item.hint && (item.hint.remaining-=dt)<=0) item.hint=null;
       if (visit && item.requested) {
@@ -106,7 +107,8 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
         show(item,item.id==='cushion'?'宠物来睡觉了':'宠物正在赶来');
       }
       if (item.requested && (item.requested=Math.max(0,item.requested-dt))===0)
-        show(item,item.id==='bicycle'?'附近没有能骑车的宠物或路线不足':'宠物暂时无法到达这里');
+        show(item,item.id==='runningWheel'?'没有仓鼠能到达滚轮':
+          item.id==='bicycle'?'附近没有能骑车的宠物或路线不足':'宠物暂时无法到达这里');
     }
   }
   function render(front,scene,origin,dpr,paint,hide,layer,bedVisit) {
@@ -118,7 +120,7 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
       const visit=scene?.station?.id===id?scene:bedVisit?.station?.id===id?bedVisit:null;
       const t=visit?visit.t-visit.station.arrive:null;
       paint(key,{x:x-62*k,y:y-104*k,w:124*k,h:132*k},layer++,
-        ctx=>drawFurniture(ctx,id,x,y,k,t??NaN,front,stationTime(visit?.station)),{revision:[x,y,k,t].join(',')});
+        ctx=>drawFurniture(ctx,id,x,y,k,t??NaN,front,stationTime(visit?.station),visit?.station),{revision:[x,y,k,t].join(',')});
       if (!front) continue;
       if (!item.hint) {hide(hintKey); continue;}
       const {text}=item.hint;

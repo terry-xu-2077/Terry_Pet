@@ -1,8 +1,9 @@
 import {drawBicycle} from '../engine/render/bicycle.js';
 import {TAU,frac,clamp} from '../engine/math.js';
+import {wheelAngle,wheelDrive,wheelRadius,wheelTread} from '../behavior/antics/running-wheel.js';
 
 // The back and front layers straddle the pet sprite. Every prop shares a ground anchor.
-export function drawFurniture(c,id,x,y,k,t,front=false,end=3.1) {
+export function drawFurniture(c,id,x,y,k,t,front=false,end=3.1,station) {
   const busy=t>=0 && t<end;
   if(id==='bicycle') {
     if(!front && !busy) {
@@ -47,7 +48,43 @@ export function drawFurniture(c,id,x,y,k,t,front=false,end=3.1) {
     oval(x-r*0.25,y-r*0.32,r*0.35,r*0.24,'white',false);
   }
   if (!front) oval(0,6,id==='kibble'||id==='fountain'?32:53,12,'#60433029',false);
-  if (id==='hideout') {
+  if (id==='runningWheel') {
+    const axis = -(wheelRadius + wheelTread);
+    const angle = Number.isFinite(t) ? wheelAngle(t,station) : 0;
+    const light = busy ? wheelDrive(t).light : 0;
+    if (!front) {
+      box(-47,2,95,9,4,'#316d70');
+      path('M-34 3L-13-53H6L29 3Z','#539692');
+      oval(0,axis,wheelRadius+2,wheelRadius+2,'#bce2d9');
+      oval(0,axis,wheelRadius-4,wheelRadius-4,'#d7f0e8','#79aaa1');
+      for (let i=0;i<18;i++) {
+        const spoke = angle + i * TAU / 18;
+        const inner = wheelRadius - 10, outer = wheelRadius - 1;
+        c.beginPath();
+        c.moveTo(cos(spoke)*inner,axis+sin(spoke)*inner);
+        c.lineTo(cos(spoke)*outer,axis+sin(spoke)*outer);
+        c.strokeStyle='#568a83';
+        c.stroke();
+      }
+      oval(0,axis,7,7,'#fdcd75');
+    } else {
+      oval(0,axis,wheelRadius+2,wheelRadius+2,null,'#386f70');
+      c.beginPath();
+      c.arc(0,axis,wheelRadius+1,0.13,Math.PI-0.13);
+      c.strokeStyle='#66a6a0';
+      c.lineWidth=4;
+      c.stroke();
+      path('M34 4H47V-4',null,'#7d633b');
+      box(43,-5,13,6,2,'#cb9354');
+      if (light) {
+        c.save();
+        c.globalAlpha*=light*0.45;
+        oval(49.5,-12,12,12,'#ffdb69',false);
+        c.restore();
+      }
+      oval(49.5,-12,6,7,light>0.2?'#ffe286':'#beb8a3');
+    }
+  } else if (id==='hideout') {
     if (!front) {
       box(-41,-51,82,60,9,'#ecae70');
       box(-36,-47,72,50,7,'#ffda99',false);

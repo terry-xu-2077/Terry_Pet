@@ -6,6 +6,7 @@ import {blend32, packRGBA, velvet32} from '../../engine/render/color.js';
 import {drawSleepEffect} from '../../engine/render/sleep.js';
 import {drawPetCall} from '../../engine/render/pet-call.js';
 import {drawSoftGroundShadow} from '../../engine/render/ground-shadow.js';
+import {jointBetween} from '../../engine/skeleton.js';
 import {V3, add3, xfAxesXYZ, lerp3, turnAxes, smoothstep, mix, sinC, TAU, sub3, len3} from '../../engine/math.js';
 import {FROG_COAT_IDS} from '../../engine/render/gpu.js';
 import {coatPalette} from '../coat-colors.js';
@@ -32,7 +33,13 @@ export const skeleton = {
       {id:s+'Knee', parent:s+'Hip', point:(rig, j, a) => {
         const {extend, tuck, crawl} = rig.pose.legs;
         const step = crawl * (rig.pose[s+'Foot'].z + 14);
-        return at(j[s+'Hip'], a.body, d * (6 - 6 * extend - 3 * tuck), -6, 10 - 28 * extend + 0.48 * step);
+        const hip=j[s+'Hip'];
+        const rest=at(hip,a.body,d*(6-6*extend-3*tuck),-6,10-28*extend+.48*step);
+        const riding=rig.pose.fx.bicycle?.weight??0;
+        if (!riding) return rest;
+        const ankle=add3(rig.target(s+'Foot'),a.root.up,3.6);
+        const pole=xfAxesXYZ(a.body,d*.9,.36,1);
+        return lerp3(rest,jointBetween(hip,ankle,pole,16.5,19).bend,riding);
       }},
       {id:s+'Foot', parent:s+'Knee', contact:s+'Foot', point:rig => rig.target(s+'Foot')}
     ])

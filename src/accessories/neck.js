@@ -1,7 +1,6 @@
 import {pendants} from './collection.js';
 import {pendant} from './novelty.js';
-import {frame, applyFit, oval, ball} from './geometry.js';
-import {addBall} from '../engine/render/surface.js';
+import {frame, applyCenteredFit, oval, ball} from './geometry.js';
 import {TAU, V3, dot3, add3, sub3, mul3, nrm3, lerp3, cross3, invAxes} from '../engine/math.js';
 const {sin, cos, sqrt, hypot, min, max} = Math;
 
@@ -181,14 +180,15 @@ export function buildNeck(s, rig, choice, colors, _pet, fit) {
   const delta = invAxes(rawHead.axes, sub3(chest, rawHead.origin));
   const strap = choice === 'clover' ? colors[2] : colors[0];
   const seam = smoothSeam(mount ? sampleCollar(mount) : sampleNeckSeam(rawHead, rig.neckGeom, delta, 20));
-  const head = applyFit(rawHead, fit);
-  const rTube = (mount ? 1.85 : 2.45) * (head.scale ?? 1);
+  const pivot = seam.reduce((center, point) => add3(center, point, 1 / seam.length), V3());
+  const head = applyCenteredFit(rawHead, fit, [pivot.x, pivot.y, pivot.z]);
+  const rTube = mount ? 1.85 : 2.45;
   const n = seam.length;
   for (let k = 0; k < n; k++) {
     const a = seam[k], b = seam[(k + 1) % n];
     for (let j = 0; j < 3; j++) {
       const p = lerp3(a, b, j / 3);
-      addBall(s, head.at(p.x, p.y, p.z), rTube, strap);
+      ball(s, head, p.x, p.y, p.z, rTube, strap);
     }
   }
   const front = seam[0];

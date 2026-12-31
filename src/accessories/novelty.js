@@ -1,12 +1,20 @@
-import {ball,oval,frame,applyFit} from './geometry.js';
+import {ball,oval,frame,applyCenteredFit} from './geometry.js';
 import {TAU} from '../engine/math.js';
 const {sin,cos}=Math;
 const sides=[-1,1];
+const hatCenters = {
+  parting: [0, -2, 5], greenBud: [0, 8, 1], sprout: [0, 10, 0],
+  egg: [0, 1, 0], citrus: [0, 8, 0], mushroom: [0, 7, 0],
+  chef: [0, 11, 0], party: [0, 15, 0], beret: [-2, 4, 0],
+  halo: [0, 16, 0], horns: [0, 6, 6], antenna: [0, 11, 1],
+  propeller: [0, 6, 0]
+};
 
 export function noveltyHat(s,rig,choice,[a,b],pet,fit) {
   const frog=pet.species==='青蛙';
   const height=pet.id==='snail'?15:frog?19:pet.species==='仓鼠'?15:pet.species==='鸭'?16:18;
-  const h=applyFit(frame(rig.joints.head,rig.axes.head).offset(0,height,frog?-5:1,0,frog?0.34:0),fit);
+  const mount = frame(rig.joints.head,rig.axes.head).offset(0,height,frog?-5:1,0,frog?0.34:0);
+  const h = applyCenteredFit(mount, fit, hatCenters[choice]);
   switch(choice) {
     case 'parting':
       for (const d of sides) {
@@ -129,7 +137,7 @@ export function pendant(s,rig,h,choice,[a,b,c],pet,fit) {
       break;
     case 'jersey': {
       const chest=rig.joints.chest ?? rig.joints.body;
-      const body=applyFit(frame(chest,rig.axes.root),fit);
+      const body=applyCenteredFit(frame(chest,rig.axes.root),fit,[0,-3,4]);
       oval(s,b,body,0,-4,1,19,16,19);
       for(const d of sides) {
         const strap=body.offset(d*9,1,15,0,-0.11,-d*0.18);

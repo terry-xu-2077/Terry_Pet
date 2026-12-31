@@ -2,6 +2,7 @@ import {fold} from '../roll.js';
 import {frame} from '../../accessories/geometry.js';
 import {V3,add3,sub3,invAxes,lerp3,len3,nrm3,cross3,turnAxes,clamp,smoothstep} from '../../engine/math.js';
 import {Pose} from './pose.js';
+import {dinoJawFrame,dinoJawTip} from './dino-head.js';
 
 const {sin,cos,max,abs}=Math;
 export const DINO_TAIL_SEGMENTS=6;
@@ -11,7 +12,9 @@ const bones=[
   {id:'spine',parent:'pelvis',point:r=>r.spine},
   {id:'chest',parent:'spine',point:r=>r.chest},
   {id:'neck',parent:'chest',point:r=>r.neck},
-  {id:'head',parent:'neck',point:r=>r.head,frame:r=>r.faceAxes}
+  {id:'head',parent:'neck',point:r=>r.head,frame:r=>r.faceAxes},
+  {id:'jaw',parent:'head',point:r=>r.jaw.origin,frame:r=>r.jaw.axes},
+  {id:'jawTip',parent:'jaw',point:r=>dinoJawTip(r.jaw)}
 ];
 for(const side of ['L','R']) {
   const arm='arm'+side,leg='legB'+side;
@@ -41,7 +44,8 @@ for(let i=0;i<=DINO_TAIL_SEGMENTS;i++) {
 
 function constrain(source,{place0,bodyAxes}) {
   const p=Pose.clone(source);
-  const k = smoothstep(19,36,p.head.y);
+  const riding=p.fx.bicycle?.weight??0;
+  const k = (1-riding)*smoothstep(19,36,p.head.y);
   const rise = 9*k*smoothstep(14,23,p.pelvis.y);
   p.pelvis.y += rise;
   p.chest.y += k*7 + rise*0.77;
@@ -68,17 +72,21 @@ function constrain(source,{place0,bodyAxes}) {
   const back=nrm3(cross3(forward,across),V3(0,1,0));
   const stand=smoothstep(.08,.84,forward.y);
   const spine=place0(add3(lerp3(p.pelvis,p.chest,.5),back,1.6-3.8*stand));
-  const head=place0(lerp3(p.chest,p.head,.86));
+  const skullCenter=lerp3(p.chest,p.head,.86);
+  skullCenter.y+=4.5*(1-u);
+  const head=place0(skullCenter);
   const faceAxes=turnAxes(bodyAxes,p.head.yaw,p.head.pitch,-p.head.roll);
   const rig={pose:p,hips,pelvis:hips,chest,spine,head,neck:lerp3(chest,head,.45),center,bodyAxes,faceAxes,
-    forward,across,back,spanLen:len3(span),stand,headSize:1.06,rolled:smoothstep(.45,1.45,abs(p.root.roll)),
+    forward,across,back,spanLen:len3(span),stand,headSize:1.28,rolled:smoothstep(.45,1.45,abs(p.root.roll)),
     arms:{},legs:{},mounts:[],knees:[],paws:[],pawAxes:[],pawCenters:[],footTargets:[],curls:[]};
+  rig.jaw=dinoJawFrame(frame(head,faceAxes,rig.headSize),p.mouth.open);
   const torso=frame(chest,bodyAxes),lap=p.fx.lap;
   for(const d of [1,-1]) {
     const side=d>0?'L':'R',i=d>0?0:1,input=p['legF'+side];
     const shoulder=torso.at(d*12,-4.5*lap,5+3*lap);
-    const hand=lerp3(torso.at(d*15.8,-9+.36*input.y,13+.65*(input.z-15.5)),
-      place0(V3(input.x,12-5.6*clamp(input.y),input.z-1.5)),lap);
+    const relaxed=torso.at(d*15.8,-9+.36*input.y,13+.65*(input.z-15.5));
+    const typing=place0(V3(input.x,12-5.6*clamp(input.y),input.z-1.5));
+    const hand=lerp3(lerp3(relaxed,typing,lap),place0(input),riding);
     const elbow=frame(lerp3(shoulder,hand,.5),bodyAxes).at(d*2.1,-1.8,-1.5);
     rig.arms[side]={shoulder,elbow,hand};
     // Shared material and impact channels use slots 0/1 for the forelimbs.

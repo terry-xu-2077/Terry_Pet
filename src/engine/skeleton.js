@@ -27,6 +27,19 @@ export function softKnee(start, end, pole, fallback, span, amount) {
   return add3(lerp3(start, end, 0.5), bend, amount * smoothstep(0, 0.85, slack));
 }
 
+// Fixed-length two-link chain with a pole that defines the bend plane.
+export function jointBetween(start,end,pole,upper,lower) {
+  const ray=sub3(end,start);
+  const axis=nrm3(ray,CAM_AXES.up);
+  const reach=clamp(len3(ray),Math.abs(upper-lower)+.01,upper+lower-.01);
+  const along=(upper*upper-lower*lower+reach*reach)/(2*reach);
+  const perpendicular=nrm3(reject3(pole,axis),CAM_AXES.side);
+  return {
+    bend:add3(add3(start,axis,along),perpendicular,sqrt(Math.max(0,upper*upper-along*along))),
+    end:add3(start,axis,reach)
+  };
+}
+
 // Ordered parent-local transforms. A constraint may supply a projected point or
 // frame for any joint; ordinary descendants still inherit its transform.
 export function compileSkeleton({bones, constrain, channels}, rest) {

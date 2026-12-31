@@ -49,6 +49,39 @@ test('Live rolls follow the heading with no lateral slide and return to idle',()
   }
 });
 
+test('A rapid 150-pixel drag makes every pet roll on landing in the throw direction', () => {
+  const step = 1/60;
+  for (const animal of animals) {
+    const scene = createPlayground({autonomous:true, random:() => 0.5});
+    scene.switchAnimal(animal);
+    scene.resize(1400, 850, 1, 120, 730);
+    const {world,actor} = scene;
+    Object.assign(actor,{x:500,y:460,yaw:-Math.PI/2});
+    Object.assign(world.toy,{x:1200,y:680});
+    const grab = {x:actor.x,y:actor.y - 33};
+    assert.ok(scene.press(grab.x, grab.y, 0, 1), animal.id);
+    for (let i=1; i<=6; i++) {
+      scene.move(grab.x + i*25, grab.y, i*16, 1);
+      scene.advance(step);
+    }
+    scene.release(100, 1);
+    assert.ok(actor.lift > 0, animal.id);
+    let landing;
+    for (let i=0; i<100; i++) {
+      scene.advance(step);
+      if (actor.clip === 'roll' || actor.clip === 'rollForward') {
+        assert.equal(actor.lift, 0, animal.id);
+        landing ??= {x:actor.x,y:actor.y};
+      }
+      if (landing && !actor.throwRoll) break;
+    }
+    assert.ok(landing, animal.id);
+    assert.ok(actor.x > landing.x + 65 && Math.abs(actor.y - landing.y) < 0.01, animal.id);
+    assert.equal(actor.clip, 'idle', animal.id);
+    assert.equal(actor.throwRoll, null, animal.id);
+  }
+});
+
 test('Mammals support the torso above the knees in stance and throughout gait changes',()=>{
   for(const a of mammals){
     const skin=a.createSkin();
@@ -94,8 +127,11 @@ test('Dinosaur chooses the unloaded hind leg and keeps its opposite foot braced 
       {phase:'pounce',elapsed:q*pounceLeap.duration},null,null);
     for(const sample of [live,overlay,q=>dino.sample(side==='L'?'pounce':'kickRight',q)]){
       sample(.1);
-      const wind=sample(.55),mid=sample(.65),hit=sample(pouncePhase),end=sample(1);
-      assert.ok(wind[leg].z<wind[support].z-24 && wind[leg].y>0);
+      const wind=sample(dino.kickPlant),firstSwing=sample(dino.kickPlant+.015);
+      const mid=sample(.65),hit=sample(pouncePhase),end=sample(1);
+      const backswing=wind[support].z-wind[leg].z;
+      assert.ok(backswing>8 && backswing<20 && wind[leg].y>0);
+      assert.ok(firstSwing[leg].z>wind[leg].z+1);
       assert.ok(wind[leg].z<mid[leg].z && mid[leg].z<hit[leg].z);
       assert.ok(hit[leg].z>hit[support].z+40);
       assert.equal(Math.sign(hit.fx.kick),side==='L'?1:-1);
@@ -114,10 +150,11 @@ test('The approaching dinosaur stops translating before its planted kick',()=>{
   const actor={x:0,y:0,yaw:0,speed:120};
   const toy={x:10,y:200,vx:8,vy:0};
   const step=q=>moveAerial(dino,{elapsed:q*pounceLeap.duration},actor,toy,1,1/60,(x,y)=>({x,y}));
-  for(let i=0;i<=53;i++)step(i/100);
+  const plantFrame=Math.round(dino.kickPlant*100);
+  for(let i=0;i<=plantFrame;i++)step(i/100);
   assert.ok(actor.y>100);
   const brace={...actor};
-  for(let i=54;i<=75;i++){
+  for(let i=plantFrame+1;i<=75;i++){
     toy.x+=.5;
     step(i/100);
     assert.deepEqual(actor,brace);
