@@ -31,8 +31,10 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
   }
   function position(item,x,y) {
     const d=displayAt(x,y), k=d.scale;
-    const pos=insideZone(clamp(x,d.workLeft+60*k,d.workRight-60*k),
-      clamp(y,d.workTop+(item.id==='bounceMat'?166:item.id==='bicycle'?144:112)*k,d.workBottom-38*k),k);
+    const wide=item.id==='runningWheel'?78:60;
+    const height=item.id==='bounceMat'?166:item.id==='bicycle'?144:item.id==='runningWheel'?145:112;
+    const pos=insideZone(clamp(x,d.workLeft+wide*k,d.workRight-wide*k),
+      clamp(y,d.workTop+height*k,d.workBottom-38*k),k);
     Object.assign(item,{x:Math.round(pos.x),y:Math.round(pos.y),scale:k});
   }
   function toggle(id) {
@@ -119,7 +121,9 @@ export function createFurnishings({displayAt,boxPosition,insideZone,storage}) {
       const x=(item.x-origin.x)/dpr,y=(item.y-origin.y)/dpr,k=item.scale/dpr;
       const visit=scene?.station?.id===id?scene:bedVisit?.station?.id===id?bedVisit:null;
       const t=visit?visit.t-visit.station.arrive:null;
-      paint(key,{x:x-62*k,y:y-104*k,w:124*k,h:132*k},layer++,
+      const wheel=id==='runningWheel';
+      const halfWidth=wheel?78:64, aboveAnchor=wheel?145:104;
+      paint(key,{x:x-halfWidth*k,y:y-aboveAnchor*k,w:2*halfWidth*k,h:(aboveAnchor+30)*k},layer++,
         ctx=>drawFurniture(ctx,id,x,y,k,t??NaN,front,stationTime(visit?.station),visit?.station),{revision:[x,y,k,t].join(',')});
       if (!front) continue;
       if (!item.hint) {hide(hintKey); continue;}

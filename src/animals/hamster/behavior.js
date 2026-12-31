@@ -3,7 +3,7 @@ import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamic
 import {DEG, clamp, follow, frac, mix, smoothstep, wrapAngle} from '../../engine/math.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {travelTarget} from '../../engine/motion.js';
-import {armLandingRoll, landWithRoll} from '../roll.js';
+import {armLandingRoll, landingRollElapsed, landWithRoll} from '../roll.js';
 import {WALK_STRIDE, RUN_STRIDE, evalLocomotion} from './clips.js';
 
 export function createHamsterBehavior(animal, world, random = Math.random) {
@@ -168,7 +168,9 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
     const personality = world.petPersonality ?? traits;
     const previous = actor.clipTime;
     const prevX = actor.x, prevY = actor.y, prevYaw = actor.yaw;
-    player.advance(dt);
+    const rolling = actor.clip === 'roll' || actor.clip === 'rollForward';
+    const elapsed = landingRollElapsed(actor, dt);
+    if (!rolling) player.advance(dt);
 
     if (actor.grabbed) {
       actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
@@ -216,14 +218,15 @@ export function createHamsterBehavior(animal, world, random = Math.random) {
       return;
     }
 
-    if (actor.clip === 'roll' || actor.clip === 'rollForward') {
+    if (rolling) {
       const duration = animal.clips[actor.clip].duration;
       const direction = actor.clip === 'rollForward' ? 1 : -1;
       const travelled = q => smoothstep(0.06, 0.96, clamp(q)) * 105 * scale * direction;
-      const distance = travelled(actor.clipTime / duration) - travelled(previous / duration);
+      const distance = travelled((previous + elapsed) / duration) - travelled(previous / duration);
       Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * distance, actor.y + Math.cos(actor.yaw) * distance));
       actor.speed = Math.abs(distance) / Math.max(dt, 1e-6);
       actor.turnRate = 0;
+      player.advance(elapsed);
       updatePendulum(dt);
       stepMicroLife(dt);
       return;

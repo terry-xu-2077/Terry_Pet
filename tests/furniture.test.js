@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {ridePose,wheelRadius} from '../src/behavior/antics/bicycle.js';
 import {canUseFurniture} from '../src/behavior/antics/furniture.js';
-import {wheelAngle,wheelDrive} from '../src/behavior/antics/running-wheel.js';
+import {wheelAngle,wheelDrive,wheelTread} from '../src/behavior/antics/running-wheel.js';
 import {animals} from '../src/animals/catalog.js';
 import {createEnsemble} from '../src/behavior/antics/ensemble.js';
 import {createJournal} from '../src/behavior/antics/journal.js';
@@ -88,6 +88,7 @@ test('Only hamsters are summoned to the wheel, and running powers the lamp', () 
     assert.equal(role.clip,'run');
     assert.deepEqual([role.x,role.y],[item.x,item.y]);
     assert.ok(role.lift>0 && pose.leftHand.y>0);
+    assert.ok(Math.abs(role.lift * animal.bodyScale * hamster.scale - wheelTread * item.scale) < 1e-8);
     assert.ok(wheelAngle(u+0.1,scene.station)>wheelAngle(u,scene.station));
   }
   director.advance(sceneDuration(scene),frame);

@@ -20,10 +20,9 @@ import {createBall, dragBall, throwBall, updateBall} from '../toys/ball.js';
 import {getBallSpec} from '../lan/balls.js';
 import {drawDesktopBall} from './toy-render.js';
 import {inPetGrabArea, petGrabArea, userFacingYaw} from '../playground/pet-grab.js';
-import {sceneDuration,swallowAt} from '../behavior/antics/surprises.js';
+import {applySinged,createGreetingScorch,greetingFire,sceneDuration,swallowAt} from '../behavior/antics/surprises.js';
 import {createEnsemble} from '../behavior/antics/ensemble.js';
 import {roleMotion, rolePose, propPosition, drawEventFx} from '../behavior/antics/choreography.js';
-import {applySinged} from '../behavior/antics/surprises.js';
 import {createTypingLoad, tiredTyping} from '../behavior/antics/overload.js';
 import {antics, createJournal} from '../behavior/antics/journal.js';
 import {createHunt, startled, tailTip} from '../behavior/antics/hunt.js';
@@ -119,7 +118,8 @@ export function createPet(host, slot) {
   const journal = createJournal({storage, random:host.anticRandom, percent:() => roster.anticPercent});
   const ensemble = primary ? createEnsemble(journal) : null;
   let performanceRole, performanceEvent, groupEvent, bedEvent, pouchEvent, menuOpen = false, requestSpit = false;
-  let singed = null;
+  const checkGreetingScorch = createGreetingScorch();
+  let singed = null, greetingBurst = null;
   const typingLoad = createTypingLoad(journal);
   const yarnPlay = createDesktopYarnPlay(Math.random, journal);
   let hunt, anticsBlocked = false;
@@ -742,6 +742,9 @@ export function createPet(host, slot) {
   }
 
   function updateSingedPose() {
+    if (!encounter.hidden && !performanceRole?.hidden) {
+      singed = checkGreetingScorch(frame.peers,animal,actor,pose,world.scale,world.simTime) ?? singed;
+    }
     if (!singed) return;
     const age = world.simTime-singed.since;
     if (age >= singed.duration) singed = null;
@@ -1311,6 +1314,7 @@ export function createPet(host, slot) {
         const greeting = animal.call;
         if (behavior.playAction) behavior.playAction(greeting);
         else behavior.selectMode(greeting);
+        greetingBurst = actor.clip === 'yawn' ? world.simTime : null;
       }
     } else if (request) {
       inspection = null;
@@ -1602,6 +1606,8 @@ export function createPet(host, slot) {
     if (!active) return null;
     return {
       pet_id:profileId, species:animal.species, speed:actor.speed, clip:encounter.roll ? encounter.phase : actor.clip,
+      greeting_fire:!performanceEvent && world.simTime-greetingBurst<2.1
+        ? greetingFire(animal,actor,pose,world.scale,greetingBurst) : null,
       hidden:Boolean(encounter.hidden), rolling:Boolean(encounter.roll), swat:encounter.swat ?? null,
       fleeing_from:encounter.catMouse && !encounter.cautious && encounter.intent === 'retreat' ? encounter.id : null,
       antics_blocked:encounter.catMouse || anticsBlocked || menuOpen || screenToyBusy || actions.playing || Boolean(feedingUntil) || typing,
@@ -1621,7 +1627,7 @@ export function createPet(host, slot) {
       x: actor.x, y: actor.y, scale: world.scale, moving: actor.speed > 13 * world.scale,
       airborne: actor.lift > 0 || grabId !== null || actor.clip === 'fly',
       available: socialAvailable && !typing && !menuOpen && !encounter.hidden, greeting_to: encounter.greetingTo ?? null,
-      approaching: encounter.approaching ?? null, play_available: playAvailable && !encounter.catMouse, yaw: actor.yaw,
+      approaching: encounter.approaching ?? null, play_available: playAvailable && !encounter.catMouse, yaw: actor.yaw, curiosity,
       ball_reach:animal.ballReach, is_duck: animal.species === '鸭', running: runningFast,
       aerial_clear: Boolean(animal.intercept) && !crossesInput(actor, toy, inputZone), intercept: brain.state.intent === 'intercept',
       ball_drive: world.petPersonality.ballDrive, agility: world.petPersonality.agility, ball_interest: yarnInterest.value, want_yarn: wantsYarn, keeps_yarn: keepsYarn

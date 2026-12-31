@@ -2,8 +2,8 @@ import {RUN_STRIDE} from '../../animals/hamster/clips.js';
 import {hamsterBodyScale} from '../../animals/body-scale.js';
 import {clamp, frac, mix, smoothstep, wrapAngle} from '../../engine/math.js';
 
-export const wheelRadius = 43;
-export const wheelTread = 12;
+export const wheelRadius = 58;
+export const wheelTread = 17;
 export const wheelDuration = 7;
 const runStart = 0.55;
 const brakeAt = 5.15;
@@ -33,7 +33,7 @@ export function wheelMotion(station, u, r) {
   r.y = mix(station.targetY,y,inside);
   r.yaw += wrapAngle(heading - r.yaw) * entry;
   r.yaw += wrapAngle(-r.yaw) * out;
-  r.lift = wheelTread / wheelRatio * inside;
+  r.lift = wheelTread / (wheelRatio * hamsterBodyScale) * inside;
   r.clip = onTread ? 'run' : 'walk';
   r.q = onTread ? frac(cycles) : frac((entry + out) * 1.3);
   r.weight = onTread ? smoothstep(0,0.72,speed) : 0.7 * Math.sin(Math.PI * inside);

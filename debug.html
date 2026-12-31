@@ -2895,6 +2895,22 @@ void main() {
     return ctx;
   }
 
+  // src/engine/render/soft-shadow.js
+  function drawSoftShadow(ctx, x, y, radiusX, radiusY, opacity = 0.24) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(radiusX, radiusY);
+    const fade2 = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    fade2.addColorStop(0, `rgba(66, 48, 48, ${opacity})`);
+    fade2.addColorStop(0.5, `rgba(66, 48, 48, ${opacity * 0.67})`);
+    fade2.addColorStop(1, "rgba(66, 48, 48, 0)");
+    ctx.fillStyle = fade2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // src/engine/render/bicycle.js
   var wheelRadius = 15;
   var standardBicycle = {
@@ -2936,10 +2952,11 @@ void main() {
       c.strokeStyle = color;
       c.stroke();
     };
-    const ink = "#3e3032", mint = "#4dccb6", cream = "#fff2ca", orange = "#f19a47";
+    const ink = "#4e484a", mint = "#6db6a6", cream = "#fff2d8", orange = "#e6a162";
     const tube = (pts, w, col = mint) => {
-      line(pts, w + 2.6, ink);
+      line(pts, w + 1.9, ink);
       line(pts, w, col);
+      line(pts.map((p) => ({ x: p.x, y: p.y - w * 0.24 })), Math.max(0.55, w * 0.26), "#fff9df91");
     };
     c.save();
     if (viewScale !== 1) c.scale(viewScale, viewScale);
@@ -2963,13 +2980,11 @@ void main() {
     for (const z of [bike.rear, bike.front]) {
       const circle = (r) => Array.from({ length: 41 }, (_, i) => rim(z, i * TAU / 40, r));
       const shadow3 = pt(z, 0);
-      c.beginPath();
-      c.ellipse(shadow3.x, shadow3.y, 12, 3, 0, 0, TAU);
-      c.fillStyle = "#52363632";
-      c.fill();
+      drawSoftShadow(c, shadow3.x, shadow3.y + 1, 16, 5, 0.23);
       for (let i = 0; i < 4; i++) line([rim(z, angle + i * TAU / 8, radius3 - 2), rim(z, angle + (i + 4) * TAU / 8, radius3 - 2)], 1.35, "#917f74");
-      line(circle(radius3), 4.5, ink);
-      line(circle(radius3 - 2.3), 1.5, cream);
+      line(circle(radius3), 4.7, ink);
+      line(circle(radius3 + 0.35).map((p) => ({ x: p.x, y: p.y - 0.55 })), 1.15, "#968987");
+      line(circle(radius3 - 2), 1.5, cream);
       dot(rim(z, angle, radius3 - 4), 2.1, orange);
       dot(pt(z, radius3), 3.7, ink);
     }
@@ -2977,6 +2992,9 @@ void main() {
     tube([saddle, stem, hub], 3.6);
     tube([front, stem, bar], 3.2);
     tube([pt(saddleZ - 6, saddleY), pt(saddleZ + 5, saddleY)], 4.5, "#b95a43");
+    const mudguard = (z, start, end2) => Array.from({ length: 15 }, (_, i) => rim(z, start + (end2 - start) * i / 14, radius3 + 3));
+    tube(mudguard(bike.rear, -1.38, 0.8), 2.3);
+    tube(mudguard(bike.front, -0.69, 1.1), 2.1);
     tube([end(-1), bend(-1), bend(1), end(1)], 2.2, cream);
     for (const d of [-1, 1]) {
       const p = pedal(d, spin2, bike);
@@ -5390,7 +5408,7 @@ void main() {
     bounceMat: { label: "蹦床", name: "弹簧起飞", chance: 0.09, minutes: 5, rx: 53, ry: 25, cy: -9 },
     bicycle: { label: "单车", name: "骑车兜风", chance: 0.13, minutes: 5, rx: 49, ry: 29, cy: -20 },
     bubbleTub: { label: "浴盆", name: "泡泡头套", chance: 0.11, minutes: 5, rx: 49, ry: 32, cy: -16 },
-    runningWheel: { label: "仓鼠滚轮", name: "跑轮点灯", chance: 0.13, minutes: 5, rx: 51, ry: 53, cy: -47 }
+    runningWheel: { label: "仓鼠滚轮", name: "跑轮点灯", chance: 0.13, minutes: 5, rx: 68, ry: 79, cy: -61 }
   };
   var furnitureAntics = Object.fromEntries(Object.entries(furniture).map(([id, { name, chance, minutes }]) => [id, { name, chance, minutes, duration: id === "bicycle" ? 60 : id === "runningWheel" ? 13 : 9 }]));
 
@@ -6285,8 +6303,642 @@ void main() {
     };
   }
 
+  // src/animals/roll.js
+  var rollTravel = (q) => smoothstep(0.06, 0.96, q);
+  var landingRollElapsed = (actor, dt) => actor.throwRoll?.clip === actor.clip ? 2 * dt : dt;
+  function armLandingRoll(actor, fling) {
+    actor.throwRoll = fling ? { yaw: Math.atan2(fling.vx, fling.vy), clip: null } : null;
+    if (fling) actor.lift = Math.max(8, actor.lift);
+  }
+  function landWithRoll(actor, selectMode) {
+    if (!actor.throwRoll) return;
+    const yaw = actor.throwRoll.yaw;
+    const backwards = Math.abs(wrapAngle(yaw - actor.yaw)) > Math.PI / 2;
+    actor.yaw = backwards ? wrapAngle(yaw + Math.PI) : yaw;
+    actor.turnRate = 0;
+    const clip3 = backwards ? "roll" : "rollForward";
+    actor.throwRoll.clip = clip3;
+    selectMode(clip3);
+  }
+  function rollFrame(root, q, direction, radius3) {
+    const tuck = smoothstep(0, 0.2, q) * (1 - smoothstep(0.8, 1, q));
+    const turn = rollTravel(q);
+    root.pivotY = radius3 * tuck;
+    root.pitch = -direction * TAU * (turn > 0.5 ? turn - 1 : turn);
+    root.y = mix(root.y, 1.25 * Math.sin(TAU * turn) ** 2, tuck);
+    return tuck;
+  }
+  function fold(part, target, tuck) {
+    for (const key in target) part[key] = mix(part[key], target[key], tuck);
+  }
+
+  // src/animals/duckling/pose.js
+  var duckPose = createPose({
+    root: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, pivotY: 0 },
+    body: { x: 0, y: 23, z: -2, roll: 0, pitch: 0, yaw: 0 },
+    head: { x: 0, y: 24, z: 8, pitch: 0, yaw: 0, roll: 0 },
+    face: { open: 0, blink: 0 },
+    tail: { yaw: 0, pitch: 0 },
+    leftWing: { x: 14, y: 4, z: 1, roll: -1.1, yaw: 0 },
+    rightWing: { x: -14, y: 4, z: 1, roll: 1.1, yaw: 0 },
+    leftTip: { x: 0 },
+    rightTip: { x: 0 },
+    leftFoot: { x: 7, y: 0, z: 0, pitch: 0 },
+    rightFoot: { x: -7, y: 0, z: 0, pitch: 0 },
+    feet: { tucked: 0 },
+    water: { amount: 0, wave: 0 },
+    fx: { quack: 0, zzz: 0, phase: 0 }
+  }, ["root.yaw", "root.pitch", "head.yaw"]);
+  var sides4 = [["left", 1], ["right", -1]];
+  function wings(p, angle, extension = 0, sweep2 = 0) {
+    p.leftWing.roll = angle;
+    p.rightWing.roll = -angle;
+    p.leftWing.yaw = sweep2;
+    p.rightWing.yaw = -sweep2;
+    p.leftTip.x = extension;
+    p.rightTip.x = -extension;
+  }
+
+  // src/animals/duckling/skin.js
+  var BODY2 = 1;
+  var HEAD2 = 2;
+  var BILL = 3;
+  var EYE2 = 4;
+  var WING = 5;
+  var FOOT = 6;
+  var MOUTH = 7;
+  function build(s, rig, bird2) {
+    const { joints: j, axes: a } = rig, p = rig.channels ?? rig.pose;
+    const [rx, ry, rz] = bird2?.body ?? [17, 15, 21];
+    addOval(s, j.body, a.body, rx, ry, rz, BODY2);
+    const bodyBalls = [];
+    for (let i = 0; i <= 6; i++) {
+      const c = lerp3(j.body, j.head, i / 6);
+      addBall(s, c, 10, BODY2);
+      bodyBalls.push({ c, r: 10 });
+      if (!bird2?.tail) addBall(s, lerp3(j.tail, j.tailTip, i / 6), 8 - 0.85 * i, BODY2);
+    }
+    addOval(s, j.head, a.head, 21, 19, 18, HEAD2);
+    rig.neckGeom = {
+      headOvals: [{ cy: 0, cz: 0, rx: 21, ry: 19, rz: 18 }],
+      bodyBalls,
+      bodyOvals: [{ c: j.body, axes: a.body, rx, ry, rz }]
+    };
+    if (bird2) bird2.features(s, rig);
+    else duckBill(s, j, a, p);
+    for (const side of ["left", "right"]) {
+      const blink = p.face.blink;
+      const eyeCenter = j[side + "Eye"], rx2 = (bird2?.eye ?? 2.5) + blink * 0.9, ry2 = (bird2?.eye ?? 2.5) + 0.15 - 1.98 * blink;
+      if (blink < 0.9) addPupil(s, rig, side === "left" ? 1 : -1, eyeCenter, a.head, rx2, ry2, 2.5, EYE2, 0.95);
+      else addOval(s, eyeCenter, a.head, rx2, bird2 ? 0.67 : ry2, 2.5, EYE2);
+      buildWingAndFoot(s, j, a, p, side, bird2);
+    }
+  }
+  function duckBill(s, j, a, p) {
+    const gap = p.face.open * 6;
+    const billAx = turnAxes(a.head, 0, 0.24, 0);
+    const billBase = add3(j.bill, a.head.nose, 0.8);
+    addOval(s, add3(billBase, a.head.up, 0.4), a.head, 9.6, 2.15, 7.2, BILL);
+    addOval(s, add3(add3(billBase, a.head.up, 2.3), a.head.nose, -1.2), billAx, 4.7, 2.95, 5.4, BILL);
+    addOval(s, add3(add3(billBase, a.head.up, 0.25), a.head.nose, 4.4), a.head, 5.6, 1.75, 5.2, BILL);
+    if (gap > 0.1) addOval(s, add3(billBase, a.head.up, -gap / 2), a.head, 7.6, gap / 2 + 1, 5.8, MOUTH);
+    addOval(s, add3(add3(billBase, a.head.up, -gap - 1.15), a.head.nose, 0.4), a.head, 7.8, 1.8, 6.4, BILL);
+    addOval(s, add3(add3(billBase, a.head.up, -gap - 1.05), a.head.nose, 3.6), a.head, 4.6, 1.35, 4.2, BILL);
+  }
+  function buildWingAndFoot(s, j, a, p, side, bird2) {
+    const wing = side + "Wing";
+    const tip = side + "Tip";
+    const spread = Math.abs(p[tip].x);
+    const center = lerp3(j[wing], j[tip], 0.48);
+    addOval(s, center, a[wing], (bird2?.wing ?? 11) + 0.52 * spread, 5, bird2?.wingDepth ?? 9, WING);
+    if (spread > 0.1) {
+      const fan = add3(center, a[wing].nose, -0.72 * spread);
+      addOval(s, fan, a[wing], 9 + 0.27 * spread, 4.2, 6.2, WING);
+    }
+    if (p.water.amount > 0.5) return;
+    const foot = j[side + "Foot"], hip = j[side + "Hip"];
+    const tuck = p.feet.tucked;
+    const ankle = add3(foot, a.root.up, mix(2.8, 1.2, tuck));
+    if (tuck < 0.92) {
+      const radius3 = 2.3 * (1 - smoothstep(0.48, 0.92, tuck));
+      const hock = j[side + "Hock"];
+      if (hock && (bird2 || p.fx.bicycle)) {
+        for (let i = 0; i <= 6; i++) {
+          addBall(s, lerp3(hip, hock, i / 6), radius3, FOOT);
+          addBall(s, lerp3(hock, ankle, i / 6), radius3 * (bird2 ? 0.78 : mix(1, 0.78, p.fx.bicycle.weight)), FOOT);
+        }
+      } else {
+        for (let i = 0; i <= 8; i++) addBall(s, lerp3(hip, ankle, i / 8), radius3, FOOT);
+      }
+    }
+    const ax = turnAxes(a.root, 0, p[side + "Foot"].pitch, 0);
+    if (bird2) return bird2.foot(s, ankle, ax, tuck);
+    addOval(
+      s,
+      add3(ankle, ax.nose, mix(4, 2.1, tuck)),
+      ax,
+      mix(6, 5.35, tuck),
+      mix(2.8, 1.65, tuck),
+      mix(8.5, 6.3, tuck),
+      FOOT
+    );
+  }
+  function createDuckSkin(plumage, palette = coatPalette("duckling"), bird2) {
+    const colors = [
+      0,
+      palette[0],
+      palette[1],
+      packRGBA(254, 145, 57),
+      0,
+      palette[2],
+      packRGBA(244, 139, 51),
+      packRGBA(121, 55, 40)
+    ];
+    return {
+      build: (s, rig) => build(s, rig, bird2),
+      material: {
+        castsCrease: (id) => id === HEAD2 || id === WING || id === BILL,
+        creaseWeight: (id, other, dz) => ramp(dz, 2, 6),
+        samePlushGroup: (a, b) => a === b,
+        prepare(rig) {
+          if (!plumage) return (id, x, y, z, shade, rim) => id === EYE2 ? projectedEye(rig, x, y, z) : velvet32(colors[id], shade, rim);
+          const h0 = rig.joints.head, ha = rig.axes.head;
+          const b0 = rig.joints.body, ba = rig.axes.body;
+          const footCol = plumage.foot ?? colors[FOOT];
+          const mouthCol = plumage.mouth ?? colors[MOUTH];
+          return (id, x, y, z, shade, rim) => {
+            let col;
+            if (id === 8 && bird2) col = bird2.crest;
+            else if (id === HEAD2 || id === BILL) {
+              const dx = x - h0.x, dy = y - h0.y, dz = z - h0.z;
+              const hx = dx * ha.side.x + dy * ha.side.y + dz * ha.side.z;
+              const hy = dx * ha.up.x + dy * ha.up.y + dz * ha.up.z;
+              const hz = dx * ha.nose.x + dy * ha.nose.y + dz * ha.nose.z;
+              col = id === HEAD2 ? plumage.head(hx, hy, hz) : plumage.bill(hx, hy, hz);
+            } else if (id === BODY2 || id === WING) {
+              const dx = x - b0.x, dy = y - b0.y, dz = z - b0.z;
+              const bx = dx * ba.side.x + dy * ba.side.y + dz * ba.side.z;
+              const by = dx * ba.up.x + dy * ba.up.y + dz * ba.up.z;
+              const bz = dx * ba.nose.x + dy * ba.nose.y + dz * ba.nose.z;
+              col = id === BODY2 ? plumage.body(bx, by, bz) : plumage.wing(bx, by, bz);
+            } else if (id === FOOT) col = footCol;
+            else if (id === EYE2) return projectedEye(rig, x, y, z);
+            else col = mouthCol;
+            return velvet32(col, shade, rim);
+          };
+        }
+      },
+      shadow(c, rig, p) {
+        p = rig.channels ?? p;
+        const { amount, wave } = p.water;
+        const size = Math.max(0.2, 1 - p.root.y / 110);
+        if (amount > 0.5) {
+          c.fillStyle = "#9dd9dcaa";
+          c.beginPath();
+          c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU);
+          c.fill();
+          return;
+        }
+        drawSoftGroundShadow(c, -2.5, 1.5, 32 * size, 11 * size, 0.42 * size);
+      },
+      effects(c, rig, p) {
+        p = rig.channels ?? p;
+        drawSleepEffect(c, rig.joints.head, p.fx.zzz, p.fx.phase, "#64504c");
+        const { amount, wave } = p.water;
+        if (amount >= 0.01) {
+          c.globalAlpha = amount;
+          c.lineCap = "round";
+          for (const d of [-1, 1]) {
+            c.strokeStyle = "#68b8c4";
+            c.lineWidth = 1.8;
+            c.beginPath();
+            c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
+            c.stroke();
+          }
+          c.strokeStyle = "#d2fbfc";
+          c.lineWidth = 3;
+          c.beginPath();
+          c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6);
+          c.stroke();
+          c.globalAlpha = 1;
+        }
+        drawPetCall(c, rig.joints.head, p.fx.quack, bird2?.call ?? "嘎～");
+      }
+    };
+  }
+  var duckSkin = createDuckSkin();
+
+  // src/animals/companions/birds.js
+  var { abs: abs8, sin: sin16, cos: cos15, hypot: hypot7 } = Math;
+  var isBird = (id) => id === "chick" || id === "cockatiel";
+  function birdSkeleton(id) {
+    const chick = id === "chick";
+    const bones3 = [
+      { id: "body", parent: "root", channel: "body" },
+      { id: "tail", parent: "body", channel: "tail", offset: V3(0, 4, -14) },
+      { id: "tailTip", parent: "tail", offset: chick ? V3(0, 6, -9) : V3(0, -14, -31) },
+      { id: "head", parent: "body", channel: "head" },
+      { id: "bill", parent: "head", offset: chick ? V3(0, -5, 23) : V3(0, -7, 25) }
+    ];
+    for (const [side, d] of sides4) {
+      const hip = side + "Hip", hock = side + "Hock", foot = side + "Foot", wing = side + "Wing";
+      const chain = (r, j, a) => jointBetween(j[hip], add3(r.projectFoot(side), a.root.up, 2.8), { x: -a.root.nose.x, y: -a.root.nose.y, z: -a.root.nose.z }, chick ? 12 : 14, chick ? 15 : 17);
+      bones3.push(
+        { id: side + "Eye", parent: "head", offset: V3(d * (chick ? 9 : 10.6), chick ? 0 : 2.3, 15.6) },
+        { id: wing, parent: "body", channel: wing, limits: { roll: [-1.3, 1.3] } },
+        { id: side + "Tip", parent: wing, channel: side + "Tip", offset: V3((chick ? 12 : 20) * d, 0, 0), color: "#d96b38" },
+        { id: hip, parent: "body", offset: V3((chick ? 5.5 : 5.9) * d, -4, chick ? 1 : -1) },
+        { id: hock, parent: hip, point: (r, j, a) => chain(r, j, a).bend },
+        { id: foot, parent: hock, point: (r) => r.projectFoot(side), contact: d > 0 ? "legBL" : "legBR" }
+      );
+    }
+    return {
+      constrain(p, { rt, center0, place0 }) {
+        if (rt.pivotY) return { projectFoot: (side) => place0(p[side + "Foot"]) };
+        const flat = frame(center0, turnAxes(CAM_AXES, rt.yaw, 0, 0));
+        return { projectFoot: (side) => {
+          const f = p[side + "Foot"];
+          return flat.at(f.x, f.y, f.z);
+        } };
+      },
+      bones: bones3,
+      channels(p) {
+        const a = duckPose.rest(), phase = p.tail.phase;
+        a.root = p.root;
+        const tuck = a.feet.tucked = 1 - smoothstep(12, 22, p.pelvis.y);
+        a.body.x = p.chest.x;
+        a.body.y = (chick ? 22 : 24) + 0.54 * (p.chest.y - 24) - (chick ? 3.5 : 7) * tuck;
+        a.body.pitch = clamp((p.chest.z - 12) * 0.018, -0.14, 0.36);
+        a.body.roll = p.chest.roll;
+        Object.assign(a.head, {
+          x: p.head.x - p.chest.x,
+          y: (chick ? 21 : 26) + 0.65 * (p.head.y - 45) - 0.4 * (p.chest.y - 24),
+          z: (chick ? 6 : 8) + 0.82 * (p.head.z - 20),
+          pitch: p.head.pitch,
+          yaw: p.head.yaw,
+          roll: -p.head.roll
+        });
+        a.tail.yaw = p.tail.side;
+        a.tail.pitch = 0.06 * sin16(phase) - 0.25 * tuck;
+        a.face.open = p.mouth.open;
+        a.face.blink = clamp(1 - p.eyes.open + p.eyes.happy);
+        a.fx = { quack: p.fx.meow, phase: p.fx.phase, zzz: p.fx.zzz };
+        for (const [side, d] of sides4) {
+          const foot = p[d > 0 ? "legBL" : "legBR"], arm = p[d > 0 ? "legFL" : "legFR"];
+          Object.assign(a[side + "Foot"], { x: foot.x + (chick ? 2.9 : 1.8) * d, y: foot.y, z: foot.z + 14, pitch: -foot.curl * 0.57 });
+          const lift = clamp(arm.y / 24);
+          Object.assign(a[side + "Wing"], {
+            x: d * (14 - tuck * 2),
+            y: 5 + 4 * tuck,
+            roll: d * (-1.05 + lift * 1.73 + 0.06 * cos15(phase)),
+            yaw: d * ((chick ? 0.08 : 0.4) + 0.012 * (arm.z - 15))
+          });
+          a[side + "Tip"].x = d * lift * (chick ? 3 : 8);
+        }
+        const u = p.fx.tuck;
+        if (u) {
+          fold(a.body, { y: 22, z: -2 }, u);
+          fold(a.head, { y: 7, z: 9, pitch: 1.1 }, u);
+          a.feet.tucked = u;
+          a.tail.pitch = -1.28 * u;
+          for (const [side, d] of sides4) {
+            fold(a[side + "Foot"], { x: 7 * d, y: 10, z: 3, pitch: -0.5 }, u);
+            fold(a[side + "Wing"], { x: 12 * d, y: 6, roll: -1.28 * d, yaw: 0.55 * d }, u);
+          }
+        }
+        return a;
+      }
+    };
+  }
+  function threeToes(s, ankle, axes, tuck) {
+    const f = frame(ankle, axes, 0.91 - 0.3 * tuck);
+    oval2(s, 6, f, 0, 0.7, 0, 3.8, 2.35, 3.2);
+    for (const d of [-1, 0, 1]) {
+      const toe = f.offset(1.55 * d, 2.1, 0.1, 0.64 * d, 0.28);
+      const len = d ? 9.3 : 11.4;
+      oval2(s, 6, toe, 0, 0, 0.41 * len, 1.82, 1.9, 0.61 * len);
+      oval2(s, 6, toe, 0, 0.22, len, 2.26, 2.24, 2.58);
+    }
+  }
+  function graspingToes(s, ankle, axes, tuck) {
+    const f = frame(ankle, axes, 0.87 - 0.24 * tuck);
+    oval2(s, 6, f, 0, 1, 0, 3.8, 2.3, 3.5);
+    for (const direction of [-1, 1]) for (const d of [-1, 1]) {
+      const len = direction > 0 ? 9.5 : 7.7;
+      const toe = f.offset(2.3 * d, 1, 1.1 * direction, direction > 0 ? d * 0.24 : Math.PI - d * 0.25, 0.25);
+      oval2(s, 6, toe, 0, 0, len * 0.37, 1.76, 1.64, len * 0.59);
+      oval2(s, 6, toe, 0, 0.42, len, 1.88, 1.9, 2.03);
+    }
+  }
+  function chickFeatures(s, rig) {
+    const h = frame(rig.joints.head, rig.axes.head);
+    for (let i = -1; i <= 1; i++) oval2(s, 8, h.offset(5 * i, 18 - abs8(i), 1, 0, 0, -0.39 * i), 0, 2 - 6 * (rig.pose.fx.tuck ?? 0), 0, 3.9, 5.8 - abs8(i), 4.3);
+    oval2(s, 3, h, 0, -4, 18.5, 5.7, 2.9, 5.5);
+    oval2(s, 3, h, 0, -6.7 - 3 * rig.pose.mouth.open, 18, 4.3, 2.1, 4.35);
+  }
+  function cockatielFeatures(s, rig) {
+    const u = rig.pose.fx.tuck ?? 0;
+    const h = frame(rig.joints.head, rig.axes.head);
+    for (const d of [-1, 1]) {
+      const tail = frame(rig.joints.tail, rig.axes.tail).offset(d * 2, 0, 0, d * (0.08 + 1.42 * u), -0.42 + 0.42 * u);
+      oval2(s, 1, tail, 0, 0, -13 + 5 * u, 4.3, 3, 19 - 6 * u);
+    }
+    for (let i = -1; i <= 1; i++) for (let j = 0; j <= 12; j++) {
+      const t = j / 12;
+      ball(s, h, i * (3 + 4 * t), 15 + (18 - 5 * abs8(i)) * t * (1 - u), -1 + (5 * i - 2) * t - 11 * t * t + 5 * rig.pose.earL.pitch * t, 3.8 - 2.8 * t, 8);
+    }
+    oval2(s, 3, h, 0, -7.2 - 3.4 * rig.pose.mouth.open, 18, 4.7, 2.9, 5.2);
+    oval2(s, 3, h, 0, -2, 18.6, 6.7, 5.1, 6.9);
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      oval2(s, 3, h, 0, -2 - 6 * t, 21.2 + 5.4 * t - 0.65 * t * t, 5.9 - 4.9 * t, 3.9 - 2.8 * t, 4.4 - 3.3 * t);
+    }
+  }
+  function birdSkin(id, colors) {
+    const chick = id === "chick";
+    const palette = [...coatPalette(id, colors), packedColor("#ffcc3b"), packedColor("#f48992"), packedColor("#fff7e6"), packedColor(chick ? "#dc8135" : "#a15e3b")];
+    const [base, mark, bib, gold, pink3, white2, foot] = palette;
+    const plumage = {
+      bill: () => chick ? bib : gold,
+      foot,
+      body: () => base,
+      wing: (_x, y, z) => !chick && y < -3 && z < -2 ? white2 : base,
+      head(x, y, z) {
+        if (chick) return z > 3 && hypot7(abs8(x) - 13, 1.6 * (y + 4)) < 3.6 ? pink3 : base;
+        if (z > 2 && hypot7(1.32 * (abs8(x) - 14.8), y + 4) < 5.3) return mark;
+        return z > 3 - 0.4 * y ? bib : base;
+      }
+    };
+    const skin = createDuckSkin(plumage, palette, chick ? { foot: threeToes, features: chickFeatures, eye: 2.1, body: [17, 16, 17], wing: 9, wingDepth: 7.6, crest: mark, call: "叽叽" } : { foot: graspingToes, features: cockatielFeatures, eye: 2.98, body: [16, 17, 20], wing: 12, wingDepth: 10, crest: bib, tail: true, call: "啾啾" });
+    skin.gpuSpec = { kind: "duck", variant: chick ? 3 : 4, palette };
+    return skin;
+  }
+
+  // src/desktop/typing.js
+  var keyboardDepth = 26;
+  var keyHeight = 3;
+  var leftKey = 8;
+  var rightKey = 3;
+  var keySpacing = 3.35;
+  var keyX = (index) => (index - 5.5) * keySpacing;
+  var keyPress = (phase) => smoothstep(0.35, 0.4, phase) * (1 - smoothstep(0.52, 0.68, phase));
+  var beakKey = /* @__PURE__ */ new Set(["鸭", "小鸡", "玄凤鹦鹉"]);
+  var keyWatchers = /* @__PURE__ */ new Set(["小羊", "螃蟹", "蜗牛", "蜜蜂", "乌龟", "守宫", "变色龙", "玉米蛇"]);
+  var typingTailSide = (yaw) => Math.sin(2 * yaw) > 0.12 ? 1 : -1;
+  function desktopTypingPose(animal, yaw, beat, time = 0, tailSide = typingTailSide(yaw)) {
+    const phase = beat % 1;
+    if (animal.id === "dino") {
+      const pose2 = animal.sample("sit", time % 3.8 / 3.8, yaw);
+      const left2 = Math.floor(beat) % 2 === 0;
+      const press = smoothstep(0.1, 0.4, phase) * (1 - smoothstep(0.52, 0.88, phase));
+      pose2.fx.lap = 1;
+      pose2.legFL.x = keyX(leftKey);
+      pose2.legFR.x = keyX(rightKey);
+      pose2.legFL.z = pose2.legFR.z = keyboardDepth;
+      pose2.legFL.y = left2 ? press : 0;
+      pose2.legFR.y = left2 ? 0 : press;
+      pose2.head.pitch = 0.21 + 0.045 * press;
+      pose2.eyes.lookY = -0.65;
+      return pose2;
+    }
+    if (animal.gaitPose) {
+      const left2 = Math.floor(beat) % 2 === 0;
+      const press = keyPress(phase);
+      const pose2 = animal.sample("sit", time % 3 / 3, yaw);
+      pose2.eyes.lookY = -0.65;
+      if (canine[animal.id] || animal.id === "rabbit" || animal.id === "raccoon") {
+        const held = left2 ? "legFL" : "legFR", idle4 = left2 ? "legFR" : "legFL";
+        const [height, length] = canine[animal.id] ?? [1, 1];
+        pose2.chest.y -= 5 + 1.5 * (1 - height);
+        pose2.chest.z += 3.5;
+        pose2.head.y -= 10;
+        pose2.head.z += 4;
+        pose2.head.pitch = 0.29;
+        pose2.chest.x += left2 ? -2 : 2;
+        Object.assign(pose2[held], {
+          x: keyX(left2 ? leftKey : rightKey),
+          y: 5.4 - 3.6 * press,
+          z: keyboardDepth - 1 - 15.5 * (length - 1),
+          curl: 0.12 * (1 - press)
+        });
+        pose2[idle4].z = Math.min(pose2[idle4].z, keyboardDepth - 11 - 15.5 * (length - 1));
+        return pose2;
+      }
+      if (isBird(animal.id)) {
+        const chick = animal.id === "chick", tilt2 = 0.24 + 1.01 * press;
+        pose2.head.yaw = 0;
+        pose2.head.roll = 0;
+        pose2.head.pitch = tilt2;
+        const rig = animal.solve(pose2);
+        const axes = turnAxes(CAM_AXES, yaw, 0, 0);
+        const bill = invAxes(axes, sub3(rig.joints.bill, rig.joints.root));
+        const goal = V3(keyX(5), 4 + 13 * (1 - press), keyboardDepth);
+        pose2.head.x += goal.x - bill.x;
+        pose2.head.y += (goal.y - bill.y) / 0.65;
+        pose2.head.z += (goal.z - bill.z) / 0.82;
+        if (!chick) pose2.earL.pitch = 0.69 + 0.45 * press;
+        return pose2;
+      }
+      const watch = animal.sample("loading", phase, yaw);
+      watch.head.pitch += 0.19;
+      watch.eyes.lookY = -0.68;
+      return watch;
+    }
+    if (animal.species === "青蛙") {
+      const pose2 = animal.sample("idle", time % 3.1 / 3.1, yaw);
+      const press = smoothstep(0.12, 0.42, phase) * (1 - smoothstep(0.52, 0.85, phase));
+      const left2 = Math.floor(beat) % 2 === 0;
+      pose2.leftHand = { x: keyX(leftKey), y: 5.5 - (left2 ? press * 3.5 : 0), z: 32 };
+      pose2.rightHand = { x: keyX(rightKey), y: 5.5 - (left2 ? 0 : press * 3.5), z: 32 };
+      pose2.head.pitch += 0.18 + press * 0.08;
+      pose2.body.roll += Math.sin(beat * Math.PI) * 0.055;
+      return pose2;
+    }
+    if (animal.species === "仓鼠") {
+      const pose2 = animal.sample("sit", time % 2.8 / 2.8, yaw);
+      const press = smoothstep(0.12, 0.42, phase) * (1 - smoothstep(0.52, 0.85, phase));
+      const left2 = Math.floor(beat) % 2 === 0;
+      pose2.leftHand = { x: keyX(leftKey), y: 6 - (left2 ? press * 3.2 : 0), z: 28 };
+      pose2.rightHand = { x: keyX(rightKey), y: 6 - (left2 ? 0 : press * 3.2), z: 28 };
+      pose2.chest.z += 3.5;
+      pose2.chest.y -= 3;
+      pose2.chest.roll += Math.sin(beat * Math.PI) * 0.05;
+      pose2.head.z += 4.5;
+      pose2.head.y -= 3.5;
+      pose2.head.pitch += 0.24 + press * 0.07;
+      return pose2;
+    }
+    if (animal.species === "鸭") {
+      const pose2 = animal.sample("sit", time % 7 / 7, yaw);
+      const peck2 = animal.sample("peck", phase);
+      const rest3 = animal.pose.rest();
+      pose2.head.y += (peck2.head.y - rest3.head.y) * 0.76;
+      pose2.head.z += (peck2.head.z - rest3.head.z) * 0.67;
+      pose2.head.pitch = peck2.head.pitch;
+      pose2.head.yaw = 0;
+      wagDesktopTail(animal, pose2, time, 1, 1.55);
+      return pose2;
+    }
+    const pose = animal.sample("sit", time % 7 / 7, yaw);
+    const left = Math.floor(beat) % 2 === 0;
+    const paw = animal.sample(left ? "pawLeft" : "pawRight", phase, yaw);
+    const leg = left ? "legFL" : "legFR";
+    const sway = Math.sin(beat * TAU / 2);
+    Object.assign(pose.legFL, { x: keyX(leftKey), y: keyHeight, z: keyboardDepth - 6.8 });
+    Object.assign(pose.legFR, { x: keyX(rightKey), y: keyHeight, z: keyboardDepth - 6.8 });
+    pose[leg].x += (paw[leg].x - IDLE_0[leg].x) * 0.18;
+    pose[leg].y += paw[leg].y * 0.22;
+    pose[leg].z += (paw[leg].z - IDLE_0[leg].z) * 0.36;
+    pose[leg].curl = paw[leg].curl * 0.75;
+    pose.chest.x += (paw.chest.x - IDLE_0.chest.x) * 0.55;
+    pose.chest.y += -6 + (paw.chest.y - IDLE_0.chest.y) * 0.4;
+    pose.chest.z += 3.5 + (paw.chest.z - IDLE_0.chest.z) * 0.45;
+    pose.chest.roll += paw.chest.roll * 0.55 - sway * 2 * DEG;
+    pose.head.x += (paw.head.x - IDLE_0.head.x) * 0.36;
+    pose.head.y += -12 + (paw.head.y - IDLE_0.head.y) * 0.32;
+    pose.head.z += 7 + (paw.head.z - IDLE_0.head.z) * 0.34;
+    pose.head.pitch += 20 * DEG + paw.head.pitch * 0.58;
+    pose.head.yaw += sway * 4 * DEG;
+    pose.head.roll += paw.head.roll * 0.43;
+    pose.eyes.lookY = -0.45;
+    for (const ear of ["earL", "earR"]) {
+      pose[ear].pitch += paw[ear].pitch * 0.38;
+      pose[ear].splay += paw[ear].splay * 0.38;
+    }
+    wagDesktopTail(animal, pose, time, 1, 0.81, tailSide);
+    return pose;
+  }
+  function wagDesktopTail(animal, pose, time, amount, rate, side = typingTailSide(pose.root.yaw)) {
+    if (!pose.tail) return;
+    const phase = time * TAU * rate;
+    if (animal.species === "鸭") {
+      pose.tail.yaw = mix(pose.tail.yaw, 0.43 * Math.sin(phase), amount);
+      return;
+    }
+    if (animal.gaitPose) return;
+    const tail = pose.tail;
+    const chain = tailChain(animal, time, side * 24 * DEG * Math.sin(phase), -side * 24 * DEG * Math.sin(phase) * (TAU * rate) ** 2);
+    const shape = {
+      side: side * (33 + 24 * Math.sin(phase)) * DEG,
+      lift: 19 * DEG,
+      curlUp: 5 * DEG,
+      curlSide: 0,
+      tipUp: 22 * DEG,
+      sHook: 52 * DEG,
+      wave: 0,
+      ground: 0,
+      steady: 1,
+      rearward: 1
+    };
+    for (const [key, value] of Object.entries(shape)) tail[key] = mix(tail[key], value, amount);
+    tail.flexUp = Array.from({ length: TAIL_BONES }, (_, bone) => mix(tail.flexUp?.[bone] ?? 0, chain.up[bone], amount));
+    tail.flexSide = Array.from({ length: TAIL_BONES }, (_, bone) => mix(tail.flexSide?.[bone] ?? 0, chain.side[bone], amount));
+  }
+  var tailChains = /* @__PURE__ */ new WeakMap();
+  function tailChain(animal, time, baseAngle, baseAccel) {
+    let state = tailChains.get(animal);
+    if (!state) {
+      const zeros = () => new Array(TAIL_BONES).fill(0);
+      state = { time, side: zeros(), sideVel: zeros(), up: zeros(), upVel: zeros() };
+      tailChains.set(animal, state);
+    }
+    let dt = time - state.time;
+    state.time = time;
+    if (!(dt > 0) || dt > 0.1) dt = 0;
+    const steps = Math.ceil(dt / (1 / 120));
+    const h = steps ? dt / steps : 0;
+    for (let s = 0; s < steps; s++) {
+      for (let b = 0; b < TAIL_BONES; b++) {
+        const along = b / (TAIL_BONES - 1);
+        const k = 95 - 62 * along, c = 9.5 - 6.2 * along;
+        const parent = b ? state.side[b - 1] : 0;
+        const drive = -baseAccel * (0.05 + 0.11 * along);
+        state.sideVel[b] += ((parent * 0.9 - state.side[b]) * k - state.sideVel[b] * c + drive * k * 0.08) * h;
+        state.side[b] = Math.max(-0.5, Math.min(0.5, state.side[b] + state.sideVel[b] * h));
+        const upParent = b ? state.up[b - 1] : 0;
+        const upDrive = 0.42 * Math.abs(baseAccel) * 0.02 * (0.3 + along) + 0.05 * Math.sin(time * 2.4 + b * 0.9);
+        state.upVel[b] += ((upParent * 0.9 + upDrive - state.up[b]) * k - state.upVel[b] * c) * h;
+        state.up[b] = Math.max(-0.4, Math.min(0.4, state.up[b] + state.upVel[b] * h));
+      }
+    }
+    return state;
+  }
+  function drawDesktopKeyboard(ctx, x, y, yaw, scale, beat, species2, opacity = 1, slide = 0) {
+    ctx.save();
+    ctx.globalAlpha *= opacity;
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    const cat2 = !["青蛙", "鸭", "仓鼠"].includes(species2);
+    const depth = (cat2 ? keyboardDepth : 34) + slide;
+    const { side, nose, up } = turnAxes(CAM_AXES, yaw, 0, 0);
+    const screen = (u, v, height) => [
+      side.x * u + nose.x * (v + depth) + up.x * height,
+      side.y * u + nose.y * (v + depth) + up.y * height
+    ];
+    function prism(left, back, width, length, bottom, top, color, rim, radius3) {
+      const right = left + width, front = back + length;
+      const edgeX = side.z >= 0 ? right : left;
+      const edgeZ = nose.z >= 0 ? front : back;
+      const face = (u1, v1, u2, v2, fill) => {
+        ctx.beginPath();
+        ctx.moveTo(...screen(u1, v1, bottom));
+        ctx.lineTo(...screen(u2, v2, bottom));
+        ctx.lineTo(...screen(u2, v2, top));
+        ctx.lineTo(...screen(u1, v1, top));
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      };
+      face(edgeX, back, edgeX, front, rim);
+      face(left, edgeZ, right, edgeZ, rim);
+      ctx.save();
+      ctx.transform(side.x, side.y, nose.x, nose.y, ...screen(0, 0, top));
+      ctx.beginPath();
+      ctx.roundRect(left, back, width, length, radius3);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.restore();
+    }
+    prism(-22, -11.5, 44, 23, -1.5, 1.8, "#dededb", "#9b9b96", 1.9);
+    const phase = beat % 1;
+    const press = keyWatchers.has(species2) ? 0 : keyPress(phase);
+    const pressed = beakKey.has(species2) ? 5 : Math.floor(beat) % 2 === 0 ? leftKey : rightKey;
+    const keys = [];
+    for (let row = 0; row < 3; row++) {
+      for (let key = 0; key < 12; key++) {
+        keys.push({
+          u: keyX(key) - 1.43,
+          v: (row - 2) * 4.1 - 1.45,
+          width: 2.86,
+          down: key === pressed && row === 2 ? press : 0,
+          color: key === 0 || key === 11 || row === 0 ? "#eaeae6" : "#faf9f5"
+        });
+      }
+    }
+    keys.push({ u: -9.5, v: 4, width: 19, down: 0, color: "#fbfaf7" });
+    for (const u of [-19.9, -15.8, 11.8, 16]) {
+      keys.push({ u, v: 4, width: 3.6, down: 0, color: "#eaeae6" });
+    }
+    keys.sort((a, b) => (a.u - b.u) * side.z + (a.v - b.v) * nose.z);
+    for (const { u, v, width, down, color } of keys) {
+      prism(
+        u,
+        v,
+        width,
+        3,
+        1.8,
+        keyHeight - down * 0.9,
+        down > 0.35 ? "#cbcdca" : color,
+        "#b7b7b2",
+        0.42
+      );
+    }
+    ctx.restore();
+  }
+
   // src/app/studio.js
-  var { abs: abs8, min: min11, round: round4 } = Math;
+  var { abs: abs9, min: min11, round: round4 } = Math;
+  var typingClip = { label: "打字", duration: 4, frames: 120, loop: true };
   var DIRS = [
     ["下", 0],
     ["右下", 45],
@@ -6297,7 +6949,7 @@ void main() {
     ["左", 270],
     ["左下", 315]
   ];
-  function createStudio(animal, renderScene, initialClip) {
+  function createStudio(animal, renderScene, initialClip, { showTyping = false } = {}) {
     const studio = {
       animal: animal.id,
       clip: initialClip ?? animal.initial,
@@ -6307,12 +6959,15 @@ void main() {
       playing: true,
       progress: 0
     };
+    const clips = () => showTyping ? { ...animal.clips, typing: typingClip } : animal.clips;
+    const currentClip = () => studio.clip === "typing" && showTyping ? typingClip : animal.clips[studio.clip];
     function rebuildClips() {
       el("clipList").replaceChildren();
-      el("clipCount").textContent = Object.keys(animal.clips).length + " 套动作";
-      for (const name of Object.keys(animal.clips)) {
+      const entries = Object.entries(clips());
+      el("clipCount").textContent = entries.length + " 套动作";
+      for (const [name, clip3] of entries) {
         const btn = document.createElement("button");
-        btn.textContent = animal.clips[name].label;
+        btn.textContent = clip3.label;
         btn.dataset.clip = name;
         btn.setAttribute("aria-pressed", name === studio.clip);
         btn.onclick = () => {
@@ -6329,7 +6984,7 @@ void main() {
       if (studio.clip === animal.intercept) studio.clip = entry.intercept ?? "run";
       animal = entry;
       studio.animal = entry.id;
-      if (!Object.hasOwn(entry.clips, studio.clip)) studio.clip = entry.initial;
+      if (!currentClip()) studio.clip = entry.initial;
       if (!shared3) studio.progress = 0;
       rebuildClips();
     }
@@ -6340,7 +6995,7 @@ void main() {
       const disp = round4(norm) % 360;
       let exactIdx = -1, nearIdx = 0, bestDiff = 999;
       DIRS.forEach(([, d], i) => {
-        const diff = min11(abs8(norm - d), 360 - abs8(norm - d));
+        const diff = min11(abs9(norm - d), 360 - abs9(norm - d));
         if (diff < bestDiff) {
           bestDiff = diff;
           nearIdx = i;
@@ -6372,7 +7027,7 @@ void main() {
     el("stPlay").onclick = () => setPlaying(!studio.playing);
     function step(delta) {
       setPlaying(false);
-      const clip3 = animal.clips[studio.clip];
+      const clip3 = currentClip();
       const i = (frameIndex(clip3, studio.progress) + delta + clip3.frames) % clip3.frames;
       studio.progress = frameProgress(clip3, i);
       renderScene();
@@ -6393,11 +7048,11 @@ void main() {
     };
     function advance(dt) {
       if (!studio.playing) return;
-      const clip3 = animal.clips[studio.clip];
+      const clip3 = currentClip();
       studio.progress = frac(studio.progress + dt * studio.rate / clip3.duration);
     }
     function draw(ctx, { width, height, scale, centered = false }, showBones, decorate) {
-      const def = animal.clips[studio.clip];
+      const def = currentClip();
       const narrow = !centered && width <= 700;
       const cx = centered || narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
       const kick = animal.sampleKick && ["pounce", "kickRight"].includes(studio.clip);
@@ -6413,7 +7068,12 @@ void main() {
       ctx.ellipse(cx, cy + 4, 68 * sc / zoom, 24 * sc / zoom, 0, 0, TAU);
       ctx.stroke();
       ctx.restore();
-      const p = animal.sample(studio.clip, studio.progress, studio.yawDeg * DEG);
+      const yaw = studio.yawDeg * DEG;
+      const typing = def === typingClip;
+      const time = studio.progress * def.duration;
+      const beat = time * 2;
+      const p = typing ? desktopTypingPose(animal, yaw, beat, time) : animal.sample(studio.clip, studio.progress, yaw);
+      if (typing) drawDesktopKeyboard(ctx, cx, cy, yaw, sc, beat, animal.species, 1, p.fx.keyboardSlide);
       if (studio.clip === "gather") {
         const reach = 34 * sc * animal.bodyScale;
         drawDesktopTreat(ctx, cx + Math.sin(p.root.yaw) * reach, cy + Math.cos(p.root.yaw) * reach * SE, sc / 1.18);
@@ -6438,7 +7098,7 @@ void main() {
       el("clipMeta").textContent = `${def.duration.toFixed(2)}s · ${def.loop ? "循环" : "单次"}`;
       el("scrub").value = round4(studio.progress * 1e3);
     }
-    return { studio, switchAnimal, setStudioYaw, advance, draw };
+    return { studio, switchAnimal, setStudioYaw, advance, draw, currentClip };
   }
 
   // src/accessories/saved-fits.json
@@ -6846,8 +7506,8 @@ void main() {
   }
 
   // src/accessories/novelty.js
-  var { sin: sin16, cos: cos15 } = Math;
-  var sides4 = [-1, 1];
+  var { sin: sin17, cos: cos16 } = Math;
+  var sides5 = [-1, 1];
   var hatCenters = {
     parting: [0, -2, 5],
     greenBud: [0, 8, 1],
@@ -6870,7 +7530,7 @@ void main() {
     const h = applyCenteredFit(mount, fit, hatCenters[choice]);
     switch (choice) {
       case "parting":
-        for (const d of sides4) {
+        for (const d of sides5) {
           const lock = h.offset(d * 10, -1, 5, 0, -0.16, -d * 0.49);
           oval2(s, a, lock, 0, 0, 0, 12, 10, 14);
           oval2(s, a, lock, d * 8, -3, 1, 6, 10, 10);
@@ -6880,15 +7540,15 @@ void main() {
       case "greenBud": {
         const crest = pet.id === "cockatiel" || pet.id === "chick";
         const stalks = pet.id === "bee" || pet.id === "snail" || pet.id === "crab";
-        const wind = sin16(rig.pose.tail?.phase ?? rig.pose.root?.yaw ?? 0);
+        const wind = sin17(rig.pose.tail?.phase ?? rig.pose.root?.yaw ?? 0);
         const stem = h.offset(crest ? 4 : 0, 0, crest ? 7 : stalks ? -5 : 1, 0.16, 0.04, 0.052 * wind);
         const longEars = pet.species === "猫" || pet.species === "犬" || pet.id === "rabbit";
         const fork = 0.3 * (stalks || crest ? 23 : longEars ? 17 : 13);
         for (let i = 0; i <= 7; i++) {
           const t = i / 7;
-          ball(s, stem, -0.39 * sin16(t * 3.7), (fork + 4) * t - 4, 0, 1.56 - 0.37 * t, a);
+          ball(s, stem, -0.39 * sin17(t * 3.7), (fork + 4) * t - 4, 0, 1.56 - 0.37 * t, a);
         }
-        for (const d of sides4) {
+        for (const d of sides5) {
           const large = d > 0, len = large ? 19 : 16;
           const blade = stem.offset(0.2, fork - (large ? 0 : 2), 0, -d * 0.11, -0.09, d * (large ? 0.63 : 0.5) + 0.045 * wind);
           oval2(s, a, blade, 2 * d, 0, 0, 3, 1.16, 1.15);
@@ -6901,10 +7561,10 @@ void main() {
       }
       case "sprout":
         oval2(s, a, h, 0, 6, 0, 1.5, 9, 1.5);
-        for (const d of sides4) oval2(s, d > 0 ? a : b, h.offset(d * 7, 14, 0, 0, 0, d * 0.51), 0, 0, 0, 10, 4.8, 3.8);
+        for (const d of sides5) oval2(s, d > 0 ? a : b, h.offset(d * 7, 14, 0, 0, 0, d * 0.51), 0, 0, 0, 10, 4.8, 3.8);
         break;
       case "egg":
-        for (let i = 0; i < 5; i++) ball(s, h, 9 * sin16(TAU * i / 5), -1, 8 * cos15(TAU * i / 5), 6.8, a);
+        for (let i = 0; i < 5; i++) ball(s, h, 9 * sin17(TAU * i / 5), -1, 8 * cos16(TAU * i / 5), 6.8, a);
         oval2(s, b, h, 0, 4, 1, 8, 6.2, 8);
         break;
       case "citrus":
@@ -6914,7 +7574,7 @@ void main() {
       case "mushroom":
         oval2(s, b, h, 0, 1, 0, 12, 6, 11);
         oval2(s, a, h, 0, 7, 0, 21, 10, 18);
-        for (let i = 0; i < 7; i++) ball(s, h, 16 * sin16(TAU * i / 7), 11, 13 * cos15(TAU * i / 7), 3.5, b);
+        for (let i = 0; i < 7; i++) ball(s, h, 16 * sin17(TAU * i / 7), 11, 13 * cos16(TAU * i / 7), 3.5, b);
         ball(s, h, 0, 15, 5, 4.7, b);
         break;
       case "chef":
@@ -6934,17 +7594,17 @@ void main() {
         break;
       }
       case "halo":
-        for (let i = 0; i < 40; i++) ball(s, h, 20 * sin16(TAU * i / 40), 16, 18 * cos15(TAU * i / 40), 2.4, a);
+        for (let i = 0; i < 40; i++) ball(s, h, 20 * sin17(TAU * i / 40), 16, 18 * cos16(TAU * i / 40), 2.4, a);
         oval2(s, b, h, 12, 16, 15, 1.7, 6, 1.8);
         oval2(s, b, h, 12, 16, 15, 5, 1.7, 1.8);
         break;
       case "horns":
-        for (const d of sides4) for (let i = 0; i < 10; i++) {
-          ball(s, h, d * (10 + sin16(i * 0.24) * 7), -1 + i * 1.75, 6, 7 - i * 0.61, i < 6 ? a : b);
+        for (const d of sides5) for (let i = 0; i < 10; i++) {
+          ball(s, h, d * (10 + sin17(i * 0.24) * 7), -1 + i * 1.75, 6, 7 - i * 0.61, i < 6 ? a : b);
         }
         break;
       case "antenna":
-        for (const d of sides4) {
+        for (const d of sides5) {
           const stalk = h.offset(d * 8, 0, 1, 0, 0, -d * 0.41);
           oval2(s, a, stalk, 0, 8, 0, 1.6, 12, 1.6);
           ball(s, stalk, 0, 19, 0, 5, b);
@@ -6954,7 +7614,7 @@ void main() {
         oval2(s, a, h, 0, 1, 0, 17, 7, 15);
         oval2(s, b, h, 0, 9, 0, 2, 7, 2);
         const rot = h.offset(0, 15, 0, rig.pose.tail?.phase * 3 || 0);
-        for (const d of sides4) oval2(s, b, rot, d * 10, 0, 0, 10, 1.8, 4.5);
+        for (const d of sides5) oval2(s, b, rot, d * 10, 0, 0, 10, 1.8, 4.5);
         ball(s, rot, 0, 0, 0, 3.2, a);
       }
     }
@@ -6968,7 +7628,7 @@ void main() {
         break;
       case "fish":
         oval2(s, b, h, -1, -4, 1, 7, 4.4, 3);
-        for (const d of sides4) oval2(s, b, h.offset(6, d * 2 - 4, 1, 0, 0, -d * 0.58), 0, 0, 0, 2.6, 3, 1.7);
+        for (const d of sides5) oval2(s, b, h.offset(6, d * 2 - 4, 1, 0, 0, -d * 0.58), 0, 0, 0, 2.6, 3, 1.7);
         ball(s, h, -4, -3, 3.8, 1, a);
         break;
       case "medal":
@@ -6977,7 +7637,7 @@ void main() {
         break;
       case "scarf":
         oval2(s, a, h, 0, -1, 0, 14, 4, 4);
-        for (const d of sides4) {
+        for (const d of sides5) {
           const tip = h.offset(d * 7, -1, 2, 0, 0, d * 0.3);
           oval2(s, a, tip, 0, -5, 0, 4, 8, 3);
           oval2(s, b, tip, 0, -11, 0, 4, 1.9, 3);
@@ -6985,23 +7645,23 @@ void main() {
         break;
       case "carrot":
         for (let i = 0; i < 8; i++) ball(s, h, 0, -3 - 1.6 * i, 2, 4.5 - i * 0.47, b);
-        for (const d of sides4) oval2(s, a, h.offset(d * 2, 1, 3, 0, 0, -d * 0.45), 0, 0, 0, 2, 4, 1.6);
+        for (const d of sides5) oval2(s, a, h.offset(d * 2, 1, 3, 0, 0, -d * 0.45), 0, 0, 0, 2, 4, 1.6);
         break;
       case "jersey": {
         const chest = rig.joints.chest ?? rig.joints.body;
         const body = applyCenteredFit(frame(chest, rig.axes.root), fit, [0, -3, 4]);
         oval2(s, b, body, 0, -4, 1, 19, 16, 19);
-        for (const d of sides4) {
+        for (const d of sides5) {
           const strap = body.offset(d * 9, 1, 15, 0, -0.11, -d * 0.18);
           oval2(s, a, strap, 0, 0, 0, 2.7, 14, 3.8);
           ball(s, strap, 0, -5, 3, 2, b);
         }
         const t = rig.pose.tail?.phase || rig.pose.fx.phase || 0;
-        const hoop = body.offset(20, -8 + 4 * cos15(3 * t), 13, 0, 0, sin16(t));
+        const hoop = body.offset(20, -8 + 4 * cos16(3 * t), 13, 0, 0, sin17(t));
         ball(s, hoop, 0, 0, 0, 9.5, c);
         oval2(s, b, hoop, 0, 0, 0, 9.8, 0.92, 9.9);
         oval2(s, b, hoop, 0, 0, 0, 0.92, 9.9, 9.9);
-        for (const d of sides4) oval2(s, b, hoop, d * 5.6, 0, 0, 2.25, 6.2, 7.9);
+        for (const d of sides5) oval2(s, b, hoop, d * 5.6, 0, 0, 2.25, 6.2, 7.9);
         break;
       }
     }
@@ -7012,19 +7672,19 @@ void main() {
       oval2(s, a, h.offset(-4, y + 5, z - 2, 0, 0, -0.34), 0, 0, 0, 18, 1.35, 1.5);
       ball(s, h, 14, y + 3, z + 1.5, 1.4, b);
     } else if (choice === "blush") {
-      for (const d of sides4) {
+      for (const d of sides5) {
         const cheek = h.offset(d * 14, y - 7, z - 6, d * 0.55);
         oval2(s, a, cheek, 0, 0, 0, 5.7, 2.8, 2.1);
         for (const x of [-1.7, 1.7]) ball(s, cheek, x, 0, 2, 0.8, b);
       }
     } else if (choice === "moustache") {
       const nose = h.offset(0, y - 7, z + 4);
-      for (const d of sides4) for (let i = 0; i < 9; i++) ball(s, nose, d * i * 1.6, -2 * sin16(i * 0.5), 0, 3.5 - i * 0.27, a);
+      for (const d of sides5) for (let i = 0; i < 9; i++) ball(s, nose, d * i * 1.6, -2 * sin17(i * 0.5), 0, 3.5 - i * 0.27, a);
       ball(s, nose, 0, 2, 2, 2.3, b);
     } else if (choice === "visor") {
       oval2(s, a, h, 0, y, z, 24, 7.4, 5);
       oval2(s, b, h, 0, y, z + 3, 22, 2.6, 2.8);
-      for (const d of sides4) oval2(s, a, h, d * 21, y, 9, 2.5, 3, 13);
+      for (const d of sides5) oval2(s, a, h, d * 21, y, 9, 2.5, 3, 13);
     }
   }
 
@@ -7142,7 +7802,7 @@ void main() {
   }
 
   // src/accessories/neck.js
-  var { sin: sin17, cos: cos16, sqrt: sqrt6, hypot: hypot7, min: min12, max: max11 } = Math;
+  var { sin: sin18, cos: cos17, sqrt: sqrt6, hypot: hypot8, min: min12, max: max11 } = Math;
   function bow(s, neck, [ribbon, knot]) {
     for (const d of [-1, 1]) {
       for (let i = 0; i <= 6; i++) {
@@ -7186,13 +7846,13 @@ void main() {
     let best = 1e9;
     for (let i = 0; i < balls.length; i++) {
       const b = balls[i];
-      const d = hypot7(p.x - b.x, p.y - b.y, p.z - b.z) - b.r;
+      const d = hypot8(p.x - b.x, p.y - b.y, p.z - b.z) - b.r;
       if (d < best) best = d;
     }
     for (let i = 0; i < ovals.length; i++) {
       const o = ovals[i];
       const dx = p.x - o.cx, dy = p.y - o.cy, dz = p.z - o.cz;
-      const q = hypot7(
+      const q = hypot8(
         dx * o.ux + dy * o.uy + dz * o.uz,
         dx * o.vx + dy * o.vy + dz * o.vz,
         dx * o.wx + dy * o.wy + dz * o.wz
@@ -7237,13 +7897,13 @@ void main() {
     const right = nrm3(cross3(upDir, V3(0, 0, 1)), V3(1, 0, 0));
     const fwd = nrm3(cross3(right, upDir), V3(0, 0, 1));
     const evalAt = (rad2, phi) => {
-      const cp = cos16(phi), sp = sin17(phi);
+      const cp = cos17(phi), sp = sin18(phi);
       return headSurface(geom.headOvals, rad2.x * cp + upDir.x * sp, rad2.y * cp + upDir.y * sp, rad2.z * cp + upDir.z * sp);
     };
     const pts = [];
     for (let k = 0; k < count; k++) {
       const ang = k * TAU / count;
-      const rad2 = add3(mul3(fwd, cos16(ang)), right, sin17(ang));
+      const rad2 = add3(mul3(fwd, cos17(ang)), right, sin18(ang));
       let lo = -1.42, hi = 1.15;
       let pLo = evalAt(rad2, lo);
       let dLo = bodySDF(balls, ovals, pLo);
@@ -7295,9 +7955,9 @@ void main() {
     });
     const count = 32;
     return Array.from({ length: count }, (_, i) => {
-      const t = TAU * i / count, z = cos16(t);
+      const t = TAU * i / count, z = cos17(t);
       const slope = -z * (0.21 + 0.095 * z + 0.13 * z * z);
-      const dir = V3(sin17(t), slope, z);
+      const dir = V3(sin18(t), slope, z);
       const ray = add3(add3(mul3(mount.axes.side, dir.x), mount.axes.up, slope), mount.axes.nose, z);
       let radius3 = 0;
       for (const { o, local, k } of shapes) {
@@ -7808,7 +8468,7 @@ void main() {
   }
 
   // src/behavior/antics/surprises.js
-  var { sin: sin18, cos: cos17, atan2: atan24, abs: abs9 } = Math;
+  var { sin: sin19, cos: cos18, atan2: atan24, abs: abs10 } = Math;
   var swallowAt = 0.6;
   var sootDurationRange = [30, 60];
   var fireRange = 176;
@@ -7828,9 +8488,9 @@ void main() {
   }
   function fireExposure(a, p) {
     const x = (p.x - a.x) / a.scale, y = (p.y - a.y) / a.scale;
-    const along = x * sin18(a.yaw) + y * cos17(a.yaw);
+    const along = x * sin19(a.yaw) + y * cos18(a.yaw);
     if (along < 35 || along > fireRange) return null;
-    const edge = abs9(x * cos17(a.yaw) - y * sin18(a.yaw)) / (22 + 0.14 * along);
+    const edge = abs10(x * cos18(a.yaw) - y * sin19(a.yaw)) / (22 + 0.14 * along);
     if (edge > 1) return null;
     const reach = (along - 35) / (fireRange - 35);
     return { hit: 0.74 + 0.44 * reach, heat: clamp(1.18 - 0.78 * reach - 0.52 * edge, 0.22, 1) };
@@ -7859,7 +8519,7 @@ void main() {
         const { hit, heat } = fireExposure(a, scene.cast[i]);
         const age = t - hit;
         const startled = pulse(0, 0.09, 0.14, 0.45, age);
-        const side = (r.x - a.x) * cos17(a.yaw) - (r.y - a.y) * sin18(a.yaw);
+        const side = (r.x - a.x) * cos18(a.yaw) - (r.y - a.y) * sin19(a.yaw);
         const yaw2 = a.yaw + 0.42 * Math.sign(side || (i % 2 ? 1 : -1));
         const escape = smoothstep(0.2, 1.33, age) * mix(88, 124, heat) * (scene.escape_scale ?? 1);
         r.sootDuration = scene.cast[i].sootDuration ?? sootDurationRange[0];
@@ -7868,12 +8528,12 @@ void main() {
         r.since = age;
         r.lift = 9 * startled;
         r.shock = startled;
-        r.wobble = sin18(age * 19) * startled;
+        r.wobble = sin19(age * 19) * startled;
         r.sweat = pulse(0.06, 0.21, 1.13, 1.52, age);
         r.flap = r.sweat * startled;
         r.yaw += wrapAngle(yaw2 - r.yaw) * smoothstep(0.04, 0.24, age);
-        r.x += sin18(yaw2) * escape * r.scale;
-        r.y += cos17(yaw2) * escape * r.scale;
+        r.x += sin19(yaw2) * escape * r.scale;
+        r.y += cos18(yaw2) * escape * r.scale;
         const running = pulse(0.16, 0.31, 1.17, 1.41, age);
         if (running > 0) Object.assign(r, { clip: "run", weight: running, escapeDistance: escape });
       }
@@ -7887,17 +8547,17 @@ void main() {
       r.yaw += wrapAngle(yaw - a.yaw) * smoothstep(0, 0.23, t);
       r.yaw += wrapAngle(-yaw) * smoothstep(0.55, 0.94, t) * (1 - smoothstep(0, 0.15, u));
       r.holding = t >= swallowAt && u < 0;
-      r.cheeks = smoothstep(0.4, 0.64, t) * (1 - smoothstep(0, 0.2, u)) * (1 + 0.046 * sin18(12 * t));
+      r.cheeks = smoothstep(0.4, 0.64, t) * (1 - smoothstep(0, 0.2, u)) * (1 + 0.046 * sin19(12 * t));
       r.gulp = pulse(0.11, 0.32, 0.48, 0.63, t) + pulse(0, 0.1, 0.2, 0.35, u);
-      r.wobble = 0.17 * sin18(9 * t) * r.cheeks;
+      r.wobble = 0.17 * sin19(9 * t) * r.cheeks;
       return;
     }
     const hamster = b.species === "仓鼠";
     const roll3 = progress(0.4, 1.37, u);
     const run3 = smoothstep(1.33, 2.26, u);
     const distance2 = 36 + 55 * release + (hamster ? 69 * roll3 + 106 * run3 : 27 * smoothstep(0.48, 1.1, u));
-    r.x = mix(b.x, a.x + sin18(yaw) * distance2 * a.scale, take);
-    r.y = mix(b.y, a.y + cos17(yaw) * distance2 * a.scale, take);
+    r.x = mix(b.x, a.x + sin19(yaw) * distance2 * a.scale, take);
+    r.y = mix(b.y, a.y + cos18(yaw) * distance2 * a.scale, take);
     r.yaw += wrapAngle(yaw - b.yaw) * take;
     r.depth = 1;
     r.hidden = t >= swallowAt && u < 0.025;
@@ -7921,7 +8581,7 @@ void main() {
         p.face.puff = r.cheeks * 0.92;
       } else {
         p.mouth.open = r.gulp;
-        p.eyes.lookX = sin18(r.since * 4) * r.cheeks;
+        p.eyes.lookX = sin19(r.since * 4) * r.cheeks;
       }
       p.head.pitch += 0.18 * r.gulp;
     }
@@ -7947,7 +8607,7 @@ void main() {
   }
 
   // src/animals/cat/geometry.js
-  var { sin: sin19, cos: cos18, sqrt: sqrt7, abs: abs10, max: max12, pow: pow5 } = Math;
+  var { sin: sin20, cos: cos19, sqrt: sqrt7, abs: abs11, max: max12, pow: pow5 } = Math;
   var cheeks = { radius: 8.2, accepts: (id) => id === PART_SKULL };
   function addPlushRound(s, rig, center, r, part) {
     const y = dot3(center, CAM_AXES.up) - rig.pose.root.y;
@@ -8000,7 +8660,7 @@ void main() {
         addBall(s, add3(scruffBase, axes.root.up, u * 7.5 * scruff), mix(7.6, 4, u) * scruff, PART_TRUNK);
       }
     }
-    const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs10(p.root.roll), 0.6, 0.15);
+    const sitSlim = 1 - 0.22 * ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs11(p.root.roll), 0.6, 0.15);
     for (const [i, { name, front: isFront }] of limbs.entries()) {
       if (coat2?.headOnly || coat2?.customLegs) continue;
       const slim = isFront ? sitSlim : 1;
@@ -8018,7 +8678,7 @@ void main() {
       }
       addOval(s, joints[name + "Toe"], axes[name + "Toe"], 5.1 * slim, 4.5 * slim, 6.5 * slim, PART_TIP + i);
     }
-    const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs10(p.root.roll), 0.6, 0.15);
+    const sitAmt = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs11(p.root.roll), 0.6, 0.15);
     if (!coat2?.headOnly && sitAmt > 0.02) {
       for (const side of [1, -1]) {
         const hMid = add3(add3(add3(joints.pelvis, axes.root.side, side * 11.4 * sitAmt), CAM_AXES.up, -3.5 * sitAmt), axes.root.nose, 3.5 * sitAmt);
@@ -8065,9 +8725,9 @@ void main() {
         const height = 15.2 * (1 - u) * (coat2?.earHeight ?? 1);
         const fan = 1 - pow5(1 - u, 1.55);
         const radW = es * (2.2 + 7 * pow5(fan, 0.85));
-        const lx = 13.4 - fan * 1.3 + height * sin19(splay);
-        const ly = 13.4 + height * cos18(splay) * cos18(fold2);
-        const lz = -0.6 - height * sin19(fold2);
+        const lx = 13.4 - fan * 1.3 + height * sin20(splay);
+        const ly = 13.4 + height * cos19(splay) * cos19(fold2);
+        const lz = -0.6 - height * sin20(fold2);
         const origin = add3(joints.head, mul3(xfAxesXYZ(axes.head, lx * sign, ly, lz), es));
         addOval(s, origin, eAxes, radW, (2.2 + fan * 2.3) * es, (2.5 + 4.3 * fan) * es, partId);
       }
@@ -8093,7 +8753,7 @@ void main() {
   var COL_PAD = packRGBA(132, 92, 82);
 
   // src/animals/cat/effects.js
-  var { sin: sin20, cos: cos19, abs: abs11, min: min13, max: max13, PI: PI11, round: round5 } = Math;
+  var { sin: sin21, cos: cos20, abs: abs12, min: min13, max: max13, PI: PI11, round: round5 } = Math;
   function drawGroundShadow(c, rig, pose) {
     const sh = pose.shadow || { alpha: 1, scale: 1 };
     if (sh.alpha <= 0.02) return;
@@ -8104,8 +8764,8 @@ void main() {
     const alt = max13(0, min13(la, lb) - 20);
     const shrink = (sh.scale || 1) / (1 + alt * 0.012);
     const cx = (x1 + x2) * 0.5 - 3.5, cy = (y1 + y2) * 0.5 + 2;
-    const rx = abs11(x1 - x2) * 0.5 + 26 * shrink;
-    const ry = abs11(y1 - y2) * 0.5 + 10.5 * shrink;
+    const rx = abs12(x1 - x2) * 0.5 + 26 * shrink;
+    const ry = abs12(y1 - y2) * 0.5 + 10.5 * shrink;
     const baseA = 0.42 * (sh.alpha || 1) * shrink;
     drawSoftGroundShadow(c, cx, cy, max13(6, rx), max13(3, ry), baseA);
     if (rig.noFeet) return;
@@ -8128,12 +8788,12 @@ void main() {
       c.fillStyle = "#F28B94";
       for (let i = 0; i < 3; i++) {
         const t = frac((fx.phase || 0) * 0.72 + i / 3);
-        const fade2 = sin20(PI11 * t);
+        const fade2 = sin21(PI11 * t);
         if (fade2 <= 0.18) continue;
         const side = i === 0 ? -18 : i === 1 ? 20 : 6;
         c.globalAlpha = fx.hearts * (fade2 - 0.18) * 1.15;
         c.font = `700 ${round5((11 + 6 * fade2) * 0.6)}px sans-serif`;
-        c.fillText("♥", hx + side + sin20(t * TAU + i) * 3, hy - 20 - 20 * t);
+        c.fillText("♥", hx + side + sin21(t * TAU + i) * 3, hy - 20 - 20 * t);
       }
       c.restore();
     }
@@ -8144,7 +8804,7 @@ void main() {
       for (let i = 0; i < 4; i++) {
         const a = (fx.phase || 0) * TAU * 2.4 + i * PI11 * 0.5;
         c.font = "700 12px sans-serif";
-        c.fillText("✦", hx + cos19(a) * 24 - 5, hy - 24 + sin20(a) * 7.5);
+        c.fillText("✦", hx + cos20(a) * 24 - 5, hy - 24 + sin21(a) * 7.5);
       }
       c.restore();
     }
@@ -8161,8 +8821,8 @@ void main() {
           const ang = (k / 4 - 0.5) * 2.2 + PI11 * 0.5;
           const r0 = 7 + spread * 6, r1 = r0 + 4.5 + 1.5 * val;
           c.beginPath();
-          c.moveTo(fp.x + cos19(ang) * r0, fp.y + sin20(ang) * r0 * 0.45);
-          c.lineTo(fp.x + cos19(ang) * r1, fp.y + sin20(ang) * r1 * 0.45);
+          c.moveTo(fp.x + cos20(ang) * r0, fp.y + sin21(ang) * r0 * 0.45);
+          c.lineTo(fp.x + cos20(ang) * r1, fp.y + sin21(ang) * r1 * 0.45);
           c.stroke();
         }
         c.restore();
@@ -8171,7 +8831,7 @@ void main() {
   }
 
   // src/animals/cat/material.js
-  var { cos: cos20, sqrt: sqrt8, abs: abs12, min: min14, max: max14, hypot: hypot8, atan2: atan25, pow: pow6 } = Math;
+  var { cos: cos21, sqrt: sqrt8, abs: abs13, min: min14, max: max14, hypot: hypot9, atan2: atan25, pow: pow6 } = Math;
   function creaseWeight(id, nb, dz) {
     if (nb === 0 || id === nb) return 0;
     if (id === PART_EAR_L || id === PART_EAR_R || nb === PART_EAR_L || nb === PART_EAR_R) return 0;
@@ -8206,12 +8866,12 @@ void main() {
     const blush = clamp(p.mouth.blush || 0, 0, 1);
     const legSole = rig.pawAxes.map((axes) => -axes.up.z);
     const legUp = rig.mounts.map((mount, i) => nrm3(sub3(mount, rig.pawCenters[i]), CAM_AXES.up));
-    const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs12(p.root.roll), 0.6, 0.15);
+    const sitS = ramp(p.pelvis.y, 18.5, 13.5) * ramp(abs13(p.root.roll), 0.6, 0.15);
     const bodyFwd = xfAxes(rig.bodyAxes, rig.forward);
     const bodyBack = xfAxes(rig.bodyAxes, rig.back);
     const bodySide = xfAxes(rig.bodyAxes, rig.across);
     const invSpan = 1 / max14(10, rig.spanLen);
-    const sideView = 1 - smoothstep(0.08, 0.72, abs12(face.nose.z));
+    const sideView = 1 - smoothstep(0.08, 0.72, abs13(face.nose.z));
     const sv2 = sideView * sideView;
     const invRxMask = 1 / mix(17.2, 90, sv2);
     const invRxSnout = 1 / mix(10.5, 45, sv2);
@@ -8270,7 +8930,7 @@ void main() {
           if (v > 0 && v < 1.05) {
             const centerEx = 0.3 - 0.5 * v;
             const halfW = 4 * pow6(clamp(v, 0, 1), 0.78);
-            const dEdge = min14(halfW - abs12(ex - centerEx), (1 - v) * 6.2, v * 7.2);
+            const dEdge = min14(halfW - abs13(ex - centerEx), (1 - v) * 6.2, v * 7.2);
             const fIn = smoothstep(-0.35, 0.55, dEdge) * smoothstep(0.15, 1.05, ez);
             if (fIn > 0.01) {
               const innerWarm = smoothstep(0.4, 2.3, dEdge) * smoothstep(0.15, 0.85, v);
@@ -8303,7 +8963,7 @@ void main() {
         col = velvet32(col, shade, rim);
         skipVelvet = true;
         if (tz > 2.8) {
-          const ax = abs12(tx);
+          const ax = abs13(tx);
           if (ty < -0.6 && ty > -7.6 && ax > 8 && ax < 19.2) {
             const bx = (ax - 12.8) * (1 / 3.2), by = (ty + 3.7) * (1 / 1.9);
             const dB2 = bx * bx + by * by;
@@ -8316,22 +8976,22 @@ void main() {
           const eye = tx >= 0 ? eyeL : eyeR;
           const u = (tx - eye.ex0) * eye.tanX + (tz - eye.ez0) * eye.tanZ;
           const v = ty - ey0;
-          if ((!coat2?.companion || dizzy > 0.25 && !coat2.orbitEyes) && abs12(u) < 4.6 && abs12(v) < 4.6) {
+          if ((!coat2?.companion || dizzy > 0.25 && !coat2.orbitEyes) && abs13(u) < 4.6 && abs13(v) < 4.6) {
             if (dizzy > 0.25) {
               const d2 = u * u + v * v;
               if (d2 < 10.24) {
                 const d = sqrt8(d2);
-                const wave = cos20(atan25(v, u) * eyeSide - d * 2.8 + eyePhase);
+                const wave = cos21(atan25(v, u) * eyeSide - d * 2.8 + eyePhase);
                 const fE = smoothstep(-0.1, 0.25, wave) * smoothstep(3.2, 2.8, d);
                 if (fE > 0.02) col = blend32(col, coat2?.iris ?? COL_EYE, fE);
               }
             } else if (open < 0.3 || happy > 0.72) {
               const dirSign = happy > 0.45 ? 1 : -1;
               const spanW = rEye + 0.3;
-              if (abs12(u) < spanW + aa) {
+              if (abs13(u) < spanW + aa) {
                 const un = clamp(u / spanW, -1, 1);
                 const arcY = dirSign * (0.8 - 1.42 * un * un);
-                const du = max14(0, abs12(u) - spanW), dv = v - arcY;
+                const du = max14(0, abs13(u) - spanW), dv = v - arcY;
                 const dArc = sqrt8(du * du + dv * dv);
                 const fE = smoothstep(0.75 + aa, 0.75 - aa, dArc);
                 if (fE > 0.02) col = blend32(col, coat2?.iris ?? COL_EYE, fE);
@@ -8360,7 +9020,7 @@ void main() {
               if (dM < 1 + aa * 0.4) {
                 const fM = smoothstep(1 + aa * 0.35, 1 - aa * 0.35, dM);
                 col = blend32(col, COL_PINK, fM);
-                const dRim = abs12(dM - 1);
+                const dRim = abs13(dM - 1);
                 const fR = smoothstep(0.32 + aa * 0.2, 0.32 - aa * 0.2, dRim);
                 col = blend32(col, COL_EYE, fR);
               }
@@ -8369,7 +9029,7 @@ void main() {
             if (dyW <= 0.35 && ax < cxW + rW + 0.8) {
               const mdy = min14(0, dyW);
               const radW = sqrt8(dxW * dxW + mdy * mdy);
-              const dStroke = abs12(radW - rW);
+              const dStroke = abs13(radW - rW);
               const capEnd = dyW > 0 ? sqrt8((dxW - rW) * (dxW - rW) + dyW * dyW) : 99;
               const dMouth = dyW <= 0 ? dStroke : min14(capEnd, ax < 0.55 ? sqrt8(ax * ax + dyW * dyW) : 99);
               const fW = smoothstep(0.58 + aa, 0.58 - aa, dMouth);
@@ -8420,376 +9080,6 @@ void main() {
       creaseWeight,
       castsCrease: (id) => id !== PART_TRUNK && id !== PART_EAR_L && id !== PART_EAR_R
     };
-  }
-
-  // src/animals/roll.js
-  var rollTravel = (q) => smoothstep(0.06, 0.96, q);
-  function armLandingRoll(actor, fling) {
-    actor.throwRoll = fling ? { yaw: Math.atan2(fling.vx, fling.vy), clip: null } : null;
-    if (fling) actor.lift = Math.max(8, actor.lift);
-  }
-  function landWithRoll(actor, selectMode) {
-    if (!actor.throwRoll) return;
-    const yaw = actor.throwRoll.yaw;
-    const backwards = Math.abs(wrapAngle(yaw - actor.yaw)) > Math.PI / 2;
-    actor.yaw = backwards ? wrapAngle(yaw + Math.PI) : yaw;
-    actor.turnRate = 0;
-    const clip3 = backwards ? "roll" : "rollForward";
-    actor.throwRoll.clip = clip3;
-    selectMode(clip3);
-  }
-  function rollFrame(root, q, direction, radius3) {
-    const tuck = smoothstep(0, 0.2, q) * (1 - smoothstep(0.8, 1, q));
-    const turn = rollTravel(q);
-    root.pivotY = radius3 * tuck;
-    root.pitch = -direction * TAU * (turn > 0.5 ? turn - 1 : turn);
-    root.y = mix(root.y, 1.25 * Math.sin(TAU * turn) ** 2, tuck);
-    return tuck;
-  }
-  function fold(part, target, tuck) {
-    for (const key in target) part[key] = mix(part[key], target[key], tuck);
-  }
-
-  // src/animals/duckling/pose.js
-  var duckPose = createPose({
-    root: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, pivotY: 0 },
-    body: { x: 0, y: 23, z: -2, roll: 0, pitch: 0, yaw: 0 },
-    head: { x: 0, y: 24, z: 8, pitch: 0, yaw: 0, roll: 0 },
-    face: { open: 0, blink: 0 },
-    tail: { yaw: 0, pitch: 0 },
-    leftWing: { x: 14, y: 4, z: 1, roll: -1.1, yaw: 0 },
-    rightWing: { x: -14, y: 4, z: 1, roll: 1.1, yaw: 0 },
-    leftTip: { x: 0 },
-    rightTip: { x: 0 },
-    leftFoot: { x: 7, y: 0, z: 0, pitch: 0 },
-    rightFoot: { x: -7, y: 0, z: 0, pitch: 0 },
-    feet: { tucked: 0 },
-    water: { amount: 0, wave: 0 },
-    fx: { quack: 0, zzz: 0, phase: 0 }
-  }, ["root.yaw", "root.pitch", "head.yaw"]);
-  var sides5 = [["left", 1], ["right", -1]];
-  function wings(p, angle, extension = 0, sweep2 = 0) {
-    p.leftWing.roll = angle;
-    p.rightWing.roll = -angle;
-    p.leftWing.yaw = sweep2;
-    p.rightWing.yaw = -sweep2;
-    p.leftTip.x = extension;
-    p.rightTip.x = -extension;
-  }
-
-  // src/animals/duckling/skin.js
-  var BODY2 = 1;
-  var HEAD2 = 2;
-  var BILL = 3;
-  var EYE2 = 4;
-  var WING = 5;
-  var FOOT = 6;
-  var MOUTH = 7;
-  function build(s, rig, bird2) {
-    const { joints: j, axes: a } = rig, p = rig.channels ?? rig.pose;
-    const [rx, ry, rz] = bird2?.body ?? [17, 15, 21];
-    addOval(s, j.body, a.body, rx, ry, rz, BODY2);
-    const bodyBalls = [];
-    for (let i = 0; i <= 6; i++) {
-      const c = lerp3(j.body, j.head, i / 6);
-      addBall(s, c, 10, BODY2);
-      bodyBalls.push({ c, r: 10 });
-      if (!bird2?.tail) addBall(s, lerp3(j.tail, j.tailTip, i / 6), 8 - 0.85 * i, BODY2);
-    }
-    addOval(s, j.head, a.head, 21, 19, 18, HEAD2);
-    rig.neckGeom = {
-      headOvals: [{ cy: 0, cz: 0, rx: 21, ry: 19, rz: 18 }],
-      bodyBalls,
-      bodyOvals: [{ c: j.body, axes: a.body, rx, ry, rz }]
-    };
-    if (bird2) bird2.features(s, rig);
-    else duckBill(s, j, a, p);
-    for (const side of ["left", "right"]) {
-      const blink = p.face.blink;
-      const eyeCenter = j[side + "Eye"], rx2 = (bird2?.eye ?? 2.5) + blink * 0.9, ry2 = (bird2?.eye ?? 2.5) + 0.15 - 1.98 * blink;
-      if (blink < 0.9) addPupil(s, rig, side === "left" ? 1 : -1, eyeCenter, a.head, rx2, ry2, 2.5, EYE2, 0.95);
-      else addOval(s, eyeCenter, a.head, rx2, bird2 ? 0.67 : ry2, 2.5, EYE2);
-      buildWingAndFoot(s, j, a, p, side, bird2);
-    }
-  }
-  function duckBill(s, j, a, p) {
-    const gap = p.face.open * 6;
-    const billAx = turnAxes(a.head, 0, 0.24, 0);
-    const billBase = add3(j.bill, a.head.nose, 0.8);
-    addOval(s, add3(billBase, a.head.up, 0.4), a.head, 9.6, 2.15, 7.2, BILL);
-    addOval(s, add3(add3(billBase, a.head.up, 2.3), a.head.nose, -1.2), billAx, 4.7, 2.95, 5.4, BILL);
-    addOval(s, add3(add3(billBase, a.head.up, 0.25), a.head.nose, 4.4), a.head, 5.6, 1.75, 5.2, BILL);
-    if (gap > 0.1) addOval(s, add3(billBase, a.head.up, -gap / 2), a.head, 7.6, gap / 2 + 1, 5.8, MOUTH);
-    addOval(s, add3(add3(billBase, a.head.up, -gap - 1.15), a.head.nose, 0.4), a.head, 7.8, 1.8, 6.4, BILL);
-    addOval(s, add3(add3(billBase, a.head.up, -gap - 1.05), a.head.nose, 3.6), a.head, 4.6, 1.35, 4.2, BILL);
-  }
-  function buildWingAndFoot(s, j, a, p, side, bird2) {
-    const wing = side + "Wing";
-    const tip = side + "Tip";
-    const spread = Math.abs(p[tip].x);
-    const center = lerp3(j[wing], j[tip], 0.48);
-    addOval(s, center, a[wing], (bird2?.wing ?? 11) + 0.52 * spread, 5, bird2?.wingDepth ?? 9, WING);
-    if (spread > 0.1) {
-      const fan = add3(center, a[wing].nose, -0.72 * spread);
-      addOval(s, fan, a[wing], 9 + 0.27 * spread, 4.2, 6.2, WING);
-    }
-    if (p.water.amount > 0.5) return;
-    const foot = j[side + "Foot"], hip = j[side + "Hip"];
-    const tuck = p.feet.tucked;
-    const ankle = add3(foot, a.root.up, mix(2.8, 1.2, tuck));
-    if (tuck < 0.92) {
-      const radius3 = 2.3 * (1 - smoothstep(0.48, 0.92, tuck));
-      const hock = j[side + "Hock"];
-      if (hock && (bird2 || p.fx.bicycle)) {
-        for (let i = 0; i <= 6; i++) {
-          addBall(s, lerp3(hip, hock, i / 6), radius3, FOOT);
-          addBall(s, lerp3(hock, ankle, i / 6), radius3 * (bird2 ? 0.78 : mix(1, 0.78, p.fx.bicycle.weight)), FOOT);
-        }
-      } else {
-        for (let i = 0; i <= 8; i++) addBall(s, lerp3(hip, ankle, i / 8), radius3, FOOT);
-      }
-    }
-    const ax = turnAxes(a.root, 0, p[side + "Foot"].pitch, 0);
-    if (bird2) return bird2.foot(s, ankle, ax, tuck);
-    addOval(
-      s,
-      add3(ankle, ax.nose, mix(4, 2.1, tuck)),
-      ax,
-      mix(6, 5.35, tuck),
-      mix(2.8, 1.65, tuck),
-      mix(8.5, 6.3, tuck),
-      FOOT
-    );
-  }
-  function createDuckSkin(plumage, palette = coatPalette("duckling"), bird2) {
-    const colors = [
-      0,
-      palette[0],
-      palette[1],
-      packRGBA(254, 145, 57),
-      0,
-      palette[2],
-      packRGBA(244, 139, 51),
-      packRGBA(121, 55, 40)
-    ];
-    return {
-      build: (s, rig) => build(s, rig, bird2),
-      material: {
-        castsCrease: (id) => id === HEAD2 || id === WING || id === BILL,
-        creaseWeight: (id, other, dz) => ramp(dz, 2, 6),
-        samePlushGroup: (a, b) => a === b,
-        prepare(rig) {
-          if (!plumage) return (id, x, y, z, shade, rim) => id === EYE2 ? projectedEye(rig, x, y, z) : velvet32(colors[id], shade, rim);
-          const h0 = rig.joints.head, ha = rig.axes.head;
-          const b0 = rig.joints.body, ba = rig.axes.body;
-          const footCol = plumage.foot ?? colors[FOOT];
-          const mouthCol = plumage.mouth ?? colors[MOUTH];
-          return (id, x, y, z, shade, rim) => {
-            let col;
-            if (id === 8 && bird2) col = bird2.crest;
-            else if (id === HEAD2 || id === BILL) {
-              const dx = x - h0.x, dy = y - h0.y, dz = z - h0.z;
-              const hx = dx * ha.side.x + dy * ha.side.y + dz * ha.side.z;
-              const hy = dx * ha.up.x + dy * ha.up.y + dz * ha.up.z;
-              const hz = dx * ha.nose.x + dy * ha.nose.y + dz * ha.nose.z;
-              col = id === HEAD2 ? plumage.head(hx, hy, hz) : plumage.bill(hx, hy, hz);
-            } else if (id === BODY2 || id === WING) {
-              const dx = x - b0.x, dy = y - b0.y, dz = z - b0.z;
-              const bx = dx * ba.side.x + dy * ba.side.y + dz * ba.side.z;
-              const by = dx * ba.up.x + dy * ba.up.y + dz * ba.up.z;
-              const bz = dx * ba.nose.x + dy * ba.nose.y + dz * ba.nose.z;
-              col = id === BODY2 ? plumage.body(bx, by, bz) : plumage.wing(bx, by, bz);
-            } else if (id === FOOT) col = footCol;
-            else if (id === EYE2) return projectedEye(rig, x, y, z);
-            else col = mouthCol;
-            return velvet32(col, shade, rim);
-          };
-        }
-      },
-      shadow(c, rig, p) {
-        p = rig.channels ?? p;
-        const { amount, wave } = p.water;
-        const size = Math.max(0.2, 1 - p.root.y / 110);
-        if (amount > 0.5) {
-          c.fillStyle = "#9dd9dcaa";
-          c.beginPath();
-          c.ellipse(0, 0, 24 * size + amount * (13 + wave), 7 * size + 5 * amount, 0, 0, TAU);
-          c.fill();
-          return;
-        }
-        drawSoftGroundShadow(c, -2.5, 1.5, 32 * size, 11 * size, 0.42 * size);
-      },
-      effects(c, rig, p) {
-        p = rig.channels ?? p;
-        drawSleepEffect(c, rig.joints.head, p.fx.zzz, p.fx.phase, "#64504c");
-        const { amount, wave } = p.water;
-        if (amount >= 0.01) {
-          c.globalAlpha = amount;
-          c.lineCap = "round";
-          for (const d of [-1, 1]) {
-            c.strokeStyle = "#68b8c4";
-            c.lineWidth = 1.8;
-            c.beginPath();
-            c.ellipse(0, 0, 41 + d * wave * 3, 16, 0, d > 0 ? -0.55 : 2.6, d > 0 ? 0.55 : 3.7);
-            c.stroke();
-          }
-          c.strokeStyle = "#d2fbfc";
-          c.lineWidth = 3;
-          c.beginPath();
-          c.ellipse(0, 0, 27, 9 + wave, 0, 0.5, 2.6);
-          c.stroke();
-          c.globalAlpha = 1;
-        }
-        drawPetCall(c, rig.joints.head, p.fx.quack, bird2?.call ?? "嘎～");
-      }
-    };
-  }
-  var duckSkin = createDuckSkin();
-
-  // src/animals/companions/birds.js
-  var { abs: abs13, sin: sin21, cos: cos21, hypot: hypot9 } = Math;
-  var isBird = (id) => id === "chick" || id === "cockatiel";
-  function birdSkeleton(id) {
-    const chick = id === "chick";
-    const bones3 = [
-      { id: "body", parent: "root", channel: "body" },
-      { id: "tail", parent: "body", channel: "tail", offset: V3(0, 4, -14) },
-      { id: "tailTip", parent: "tail", offset: chick ? V3(0, 6, -9) : V3(0, -14, -31) },
-      { id: "head", parent: "body", channel: "head" },
-      { id: "bill", parent: "head", offset: chick ? V3(0, -5, 23) : V3(0, -7, 25) }
-    ];
-    for (const [side, d] of sides5) {
-      const hip = side + "Hip", hock = side + "Hock", foot = side + "Foot", wing = side + "Wing";
-      const chain = (r, j, a) => jointBetween(j[hip], add3(r.projectFoot(side), a.root.up, 2.8), { x: -a.root.nose.x, y: -a.root.nose.y, z: -a.root.nose.z }, chick ? 12 : 14, chick ? 15 : 17);
-      bones3.push(
-        { id: side + "Eye", parent: "head", offset: V3(d * (chick ? 9 : 10.6), chick ? 0 : 2.3, 15.6) },
-        { id: wing, parent: "body", channel: wing, limits: { roll: [-1.3, 1.3] } },
-        { id: side + "Tip", parent: wing, channel: side + "Tip", offset: V3((chick ? 12 : 20) * d, 0, 0), color: "#d96b38" },
-        { id: hip, parent: "body", offset: V3((chick ? 5.5 : 5.9) * d, -4, chick ? 1 : -1) },
-        { id: hock, parent: hip, point: (r, j, a) => chain(r, j, a).bend },
-        { id: foot, parent: hock, point: (r) => r.projectFoot(side), contact: d > 0 ? "legBL" : "legBR" }
-      );
-    }
-    return {
-      constrain(p, { rt, center0, place0 }) {
-        if (rt.pivotY) return { projectFoot: (side) => place0(p[side + "Foot"]) };
-        const flat = frame(center0, turnAxes(CAM_AXES, rt.yaw, 0, 0));
-        return { projectFoot: (side) => {
-          const f = p[side + "Foot"];
-          return flat.at(f.x, f.y, f.z);
-        } };
-      },
-      bones: bones3,
-      channels(p) {
-        const a = duckPose.rest(), phase = p.tail.phase;
-        a.root = p.root;
-        const tuck = a.feet.tucked = 1 - smoothstep(12, 22, p.pelvis.y);
-        a.body.x = p.chest.x;
-        a.body.y = (chick ? 22 : 24) + 0.54 * (p.chest.y - 24) - (chick ? 3.5 : 7) * tuck;
-        a.body.pitch = clamp((p.chest.z - 12) * 0.018, -0.14, 0.36);
-        a.body.roll = p.chest.roll;
-        Object.assign(a.head, {
-          x: p.head.x - p.chest.x,
-          y: (chick ? 21 : 26) + 0.65 * (p.head.y - 45) - 0.4 * (p.chest.y - 24),
-          z: (chick ? 6 : 8) + 0.82 * (p.head.z - 20),
-          pitch: p.head.pitch,
-          yaw: p.head.yaw,
-          roll: -p.head.roll
-        });
-        a.tail.yaw = p.tail.side;
-        a.tail.pitch = 0.06 * sin21(phase) - 0.25 * tuck;
-        a.face.open = p.mouth.open;
-        a.face.blink = clamp(1 - p.eyes.open + p.eyes.happy);
-        a.fx = { quack: p.fx.meow, phase: p.fx.phase, zzz: p.fx.zzz };
-        for (const [side, d] of sides5) {
-          const foot = p[d > 0 ? "legBL" : "legBR"], arm = p[d > 0 ? "legFL" : "legFR"];
-          Object.assign(a[side + "Foot"], { x: foot.x + (chick ? 2.9 : 1.8) * d, y: foot.y, z: foot.z + 14, pitch: -foot.curl * 0.57 });
-          const lift = clamp(arm.y / 24);
-          Object.assign(a[side + "Wing"], {
-            x: d * (14 - tuck * 2),
-            y: 5 + 4 * tuck,
-            roll: d * (-1.05 + lift * 1.73 + 0.06 * cos21(phase)),
-            yaw: d * ((chick ? 0.08 : 0.4) + 0.012 * (arm.z - 15))
-          });
-          a[side + "Tip"].x = d * lift * (chick ? 3 : 8);
-        }
-        const u = p.fx.tuck;
-        if (u) {
-          fold(a.body, { y: 22, z: -2 }, u);
-          fold(a.head, { y: 7, z: 9, pitch: 1.1 }, u);
-          a.feet.tucked = u;
-          a.tail.pitch = -1.28 * u;
-          for (const [side, d] of sides5) {
-            fold(a[side + "Foot"], { x: 7 * d, y: 10, z: 3, pitch: -0.5 }, u);
-            fold(a[side + "Wing"], { x: 12 * d, y: 6, roll: -1.28 * d, yaw: 0.55 * d }, u);
-          }
-        }
-        return a;
-      }
-    };
-  }
-  function threeToes(s, ankle, axes, tuck) {
-    const f = frame(ankle, axes, 0.91 - 0.3 * tuck);
-    oval2(s, 6, f, 0, 0.7, 0, 3.8, 2.35, 3.2);
-    for (const d of [-1, 0, 1]) {
-      const toe = f.offset(1.55 * d, 2.1, 0.1, 0.64 * d, 0.28);
-      const len = d ? 9.3 : 11.4;
-      oval2(s, 6, toe, 0, 0, 0.41 * len, 1.82, 1.9, 0.61 * len);
-      oval2(s, 6, toe, 0, 0.22, len, 2.26, 2.24, 2.58);
-    }
-  }
-  function graspingToes(s, ankle, axes, tuck) {
-    const f = frame(ankle, axes, 0.87 - 0.24 * tuck);
-    oval2(s, 6, f, 0, 1, 0, 3.8, 2.3, 3.5);
-    for (const direction of [-1, 1]) for (const d of [-1, 1]) {
-      const len = direction > 0 ? 9.5 : 7.7;
-      const toe = f.offset(2.3 * d, 1, 1.1 * direction, direction > 0 ? d * 0.24 : Math.PI - d * 0.25, 0.25);
-      oval2(s, 6, toe, 0, 0, len * 0.37, 1.76, 1.64, len * 0.59);
-      oval2(s, 6, toe, 0, 0.42, len, 1.88, 1.9, 2.03);
-    }
-  }
-  function chickFeatures(s, rig) {
-    const h = frame(rig.joints.head, rig.axes.head);
-    for (let i = -1; i <= 1; i++) oval2(s, 8, h.offset(5 * i, 18 - abs13(i), 1, 0, 0, -0.39 * i), 0, 2 - 6 * (rig.pose.fx.tuck ?? 0), 0, 3.9, 5.8 - abs13(i), 4.3);
-    oval2(s, 3, h, 0, -4, 18.5, 5.7, 2.9, 5.5);
-    oval2(s, 3, h, 0, -6.7 - 3 * rig.pose.mouth.open, 18, 4.3, 2.1, 4.35);
-  }
-  function cockatielFeatures(s, rig) {
-    const u = rig.pose.fx.tuck ?? 0;
-    const h = frame(rig.joints.head, rig.axes.head);
-    for (const d of [-1, 1]) {
-      const tail = frame(rig.joints.tail, rig.axes.tail).offset(d * 2, 0, 0, d * (0.08 + 1.42 * u), -0.42 + 0.42 * u);
-      oval2(s, 1, tail, 0, 0, -13 + 5 * u, 4.3, 3, 19 - 6 * u);
-    }
-    for (let i = -1; i <= 1; i++) for (let j = 0; j <= 12; j++) {
-      const t = j / 12;
-      ball(s, h, i * (3 + 4 * t), 15 + (18 - 5 * abs13(i)) * t * (1 - u), -1 + (5 * i - 2) * t - 11 * t * t + 5 * rig.pose.earL.pitch * t, 3.8 - 2.8 * t, 8);
-    }
-    oval2(s, 3, h, 0, -7.2 - 3.4 * rig.pose.mouth.open, 18, 4.7, 2.9, 5.2);
-    oval2(s, 3, h, 0, -2, 18.6, 6.7, 5.1, 6.9);
-    for (let i = 0; i <= 8; i++) {
-      const t = i / 8;
-      oval2(s, 3, h, 0, -2 - 6 * t, 21.2 + 5.4 * t - 0.65 * t * t, 5.9 - 4.9 * t, 3.9 - 2.8 * t, 4.4 - 3.3 * t);
-    }
-  }
-  function birdSkin(id, colors) {
-    const chick = id === "chick";
-    const palette = [...coatPalette(id, colors), packedColor("#ffcc3b"), packedColor("#f48992"), packedColor("#fff7e6"), packedColor(chick ? "#dc8135" : "#a15e3b")];
-    const [base, mark, bib, gold, pink3, white2, foot] = palette;
-    const plumage = {
-      bill: () => chick ? bib : gold,
-      foot,
-      body: () => base,
-      wing: (_x, y, z) => !chick && y < -3 && z < -2 ? white2 : base,
-      head(x, y, z) {
-        if (chick) return z > 3 && hypot9(abs13(x) - 13, 1.6 * (y + 4)) < 3.6 ? pink3 : base;
-        if (z > 2 && hypot9(1.32 * (abs13(x) - 14.8), y + 4) < 5.3) return mark;
-        return z > 3 - 0.4 * y ? bib : base;
-      }
-    };
-    const skin = createDuckSkin(plumage, palette, chick ? { foot: threeToes, features: chickFeatures, eye: 2.1, body: [17, 16, 17], wing: 9, wingDepth: 7.6, crest: mark, call: "叽叽" } : { foot: graspingToes, features: cockatielFeatures, eye: 2.98, body: [16, 17, 20], wing: 12, wingDepth: 10, crest: bib, tail: true, call: "啾啾" });
-    skin.gpuSpec = { kind: "duck", variant: chick ? 3 : 4, palette };
-    return skin;
   }
 
   // src/animals/companions/pose.js
@@ -10533,14 +10823,15 @@ void main() {
         }
       }
       if (cat2.clip === "roll" || cat2.clip === "rollForward") {
+        const elapsed = landingRollElapsed(cat2, dt);
         const duration = animal.clips[cat2.clip].duration;
         const direction = cat2.clip === "rollForward" ? 1 : -1;
         const travelled = (q) => smoothstep(0.06, 0.96, clamp(q)) * (dynamics?.dodgeDistance ?? 122) * scale * direction;
-        const distance2 = travelled((cat2.clipTime + dt) / duration) - travelled(cat2.clipTime / duration);
+        const distance2 = travelled((cat2.clipTime + elapsed) / duration) - travelled(cat2.clipTime / duration);
         const ground = bounds(cat2.x + sin26(cat2.yaw) * distance2, cat2.y + cos26(cat2.yaw) * distance2);
         cat2.x = ground.x;
         cat2.y = ground.y;
-        player.advance(dt);
+        player.advance(elapsed);
         return;
       }
       player.advance(dt);
@@ -11301,7 +11592,6 @@ void main() {
   var MARK2 = 61;
   var BIB2 = 62;
   var INK2 = 63;
-  var PINK = 64;
   var WHITE2 = 65;
   var GUM = 66;
   var { abs: abs17, atan2: atan27, cos: cos29, hypot: hypot11, max: max20, PI: PI13, sin: sin29 } = Math;
@@ -11360,6 +11650,10 @@ void main() {
   var section = (u) => PI13 * (u - 0.5);
   var inHead = (h, p) => h.at(p.x, p.y, p.z);
   var inJaw = (jaw, p) => jaw.at(p.x - hinge.x, p.y - hinge.y, p.z - hinge.z);
+  function dinoMouthOrigin(head, jaw) {
+    const lip = V3(0, -3.6, 27.6);
+    return lerp3(inHead(head, lip), inJaw(jaw, lip), 0.46);
+  }
   function onSurface(h, t, a) {
     const p = cranium(t, a, true);
     const side = sub3(cranium(t, a + 5e-3, true), cranium(t, a - 5e-3, true));
@@ -11393,8 +11687,6 @@ void main() {
       }
       for (const d of [-1, 1]) oval2(s, WHITE2, h, d * 14.2, -4.2 - 1.3 * show, 18, 1.85, 2.85 * show, 2.6);
     }
-    const lip = V3(0, -3.6, 27.6);
-    rig.mouthOrigin = lerp3(place(lip), jawPlace(lip), 0.46);
     const scale = h.scale;
     rig.neckGeom.headOvals = [
       { cy: 3 * scale, cz: -6 * scale, rx: 22 * scale, ry: 21.5 * scale, rz: 17.8 * scale },
@@ -11406,8 +11698,6 @@ void main() {
       }
       const nostril = onSurface(h, 0.891, d * 0.52).offset(0, 0, 0, 0, 0, -d * 0.94);
       oval2(s, INK2, nostril, 0, 0, 0.06, 0.95, 1.72, 0.65);
-      const cheek = onSurface(h, 0.311, d * 1.345);
-      oval2(s, PINK, cheek, 0, 0, 0, 5.2, 3.65, 0.92);
       const anchor = cranium(0.368, d * 0.907, true);
       const eye = h.offset(anchor.x, anchor.y, anchor.z, d * 0.89, -0.31);
       const blink = clamp(eyes.open) * (1 - 0.38 * clamp(eyes.happy));
@@ -11532,7 +11822,9 @@ void main() {
       footTargets: [],
       curls: []
     };
-    rig.jaw = dinoJawFrame(frame(head, faceAxes, rig.headSize), p.mouth.open);
+    const headFrame = frame(head, faceAxes, rig.headSize);
+    rig.jaw = dinoJawFrame(headFrame, p.mouth.open);
+    rig.mouthOrigin = dinoMouthOrigin(headFrame, rig.jaw);
     const torso = frame(chest, bodyAxes), lap = p.fx.lap;
     for (const d of [1, -1]) {
       const side = d > 0 ? "L" : "R", i = d > 0 ? 0 : 1, input = p["legF" + side];
@@ -11588,7 +11880,7 @@ void main() {
 
   // src/animals/companions/expressions.js
   var INK3 = 63;
-  var PINK2 = 64;
+  var PINK = 64;
   var WHITE3 = 65;
   var LIP = 66;
   var { sqrt: sqrt10, max: max22 } = Math;
@@ -11677,7 +11969,7 @@ void main() {
     } else if (id === "bee" || id === "rabbit" || id === "lamb") {
       const y = id === "bee" ? 0 : -1.28;
       for (const d of [-1, 1]) arc(s, lip.offset(d * 2, y, 0.25), 2, -1.37, 0.74);
-      if (talk > 0.08) oval2(s, PINK2, lip, 0, y - 2.25, 0.12, 1.8, talk * 3, 1.22);
+      if (talk > 0.08) oval2(s, PINK, lip, 0, y - 2.25, 0.12, 1.8, talk * 3, 1.22);
     } else if (id === "gecko" || id === "chameleon" || id === "turtle") {
       const w = id === "gecko" ? 14.4 : id === "chameleon" ? 4.9 : 7.5;
       const slant = id === "chameleon" ? 0.13 : 0;
@@ -11700,7 +11992,7 @@ void main() {
   var MARK3 = 61;
   var BIB3 = 62;
   var INK4 = 63;
-  var PINK3 = 64;
+  var PINK2 = 64;
   var WHITE4 = 65;
   var sides7 = [-1, 1];
   var garden = {
@@ -11810,8 +12102,8 @@ void main() {
       const a = h.at(0, -6, 20);
       const tip = curled ? h.at(0, -6, 20 + 54 * t) : h.at(1, -6 + 9 * t, 21);
       const ctrl = h.at(0, curled ? -10 : 0, curled ? 22 + 25 * t : 32);
-      for (let i = 0; i <= 32; i++) addBall(s, bez3(a, ctrl, tip, i / 32), 1.7, PINK3);
-      addBall(s, tip, 3.5, PINK3);
+      for (let i = 0; i <= 32; i++) addBall(s, bez3(a, ctrl, tip, i / 32), 1.7, PINK2);
+      addBall(s, tip, 3.5, PINK2);
     }
   }
   function crawler(s, h, b, p, id, rig) {
@@ -11891,7 +12183,7 @@ void main() {
   var MARK4 = 61;
   var BIB5 = 62;
   var INK5 = 63;
-  var PINK4 = 64;
+  var PINK3 = 64;
   var WHITE5 = 65;
   var LIP2 = 66;
   var sides8 = [-1, 1];
@@ -12000,7 +12292,7 @@ void main() {
     const tongue = clamp(p.mouth.tongue);
     if (tongue > 0.01) {
       const base = h.offset(0, -8.9 - 1.8 * open - 2.4 * tongue, z + 0.25 + 1.5 * tongue, 0, -0.3);
-      oval2(s, PINK4, base, 0, 0, 0, 3.05 * Math.sqrt(tongue), 3.85 * tongue, 1.25 * tongue);
+      oval2(s, PINK3, base, 0, 0, 0, 3.05 * Math.sqrt(tongue), 3.85 * tongue, 1.25 * tongue);
     }
     if (id === "corgi") {
       addBall(s, rig.dogTail[0], 6.4, BIB5);
@@ -12032,8 +12324,8 @@ void main() {
     const flick2 = rig.pose.fx.flourish;
     if (flick2 > 0.015) {
       const length = 15 * flick2;
-      oval2(s, PINK4, h, 0, -6.5, 21 + length / 2, 1, 0.85, length / 2 + 1);
-      for (const d of sides8) oval2(s, PINK4, h.offset(0, -6.5, 21 + length, d * 0.49), 0, 0, 1.5, 0.72, 0.6, 2.3 * flick2);
+      oval2(s, PINK3, h, 0, -6.5, 21 + length / 2, 1, 0.85, length / 2 + 1);
+      for (const d of sides8) oval2(s, PINK3, h.offset(0, -6.5, 21 + length, d * 0.49), 0, 0, 1.5, 0.72, 0.6, 2.3 * flick2);
     }
   }
   function buildMammalLegs(s, rig, id) {
@@ -12180,7 +12472,7 @@ void main() {
     [15, "poodle", "泰迪贵宾犬", "犬", 0.86, "whiteCat"],
     [16, "borderCollie", "边境牧羊犬", "犬", 0.98, "silver"],
     [17, "dachshund", "腊肠犬", "犬", 0.86, "ginger"],
-    [18, "dino", "小恐龙", "小恐龙", 0.693, "ginger"],
+    [18, "dino", "小恐龙", "小恐龙", 0.7623, "ginger"],
     [19, "cornSnake", "玉米蛇", "玉米蛇", 0.77, "british"],
     [20, "lamb", "小羊", "小羊", 0.8, "ragdoll"],
     [21, "rabbit", "兔子", "兔子", 0.73, "whiteCat"],
@@ -12464,7 +12756,9 @@ void main() {
       const personality = world.petPersonality ?? traits2;
       const previous = actor.clipTime;
       const prevX = actor.x, prevY = actor.y, prevYaw = actor.yaw;
-      player.advance(dt);
+      const rolling = actor.clip === "roll" || actor.clip === "rollForward";
+      const elapsed = landingRollElapsed(actor, dt);
+      if (!rolling) player.advance(dt);
       if (actor.grabbed) {
         actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
         const invScale = 1 / Math.max(0.35, scale);
@@ -12508,14 +12802,15 @@ void main() {
         stepMicroLife(dt);
         return;
       }
-      if (actor.clip === "roll" || actor.clip === "rollForward") {
+      if (rolling) {
         const duration = animal.clips[actor.clip].duration;
         const direction = actor.clip === "rollForward" ? 1 : -1;
         const travelled = (q) => smoothstep(0.06, 0.96, clamp(q)) * 100 * scale * direction;
-        const distance2 = travelled(actor.clipTime / duration) - travelled(previous / duration);
+        const distance2 = travelled((previous + elapsed) / duration) - travelled(previous / duration);
         Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * distance2, actor.y + Math.cos(actor.yaw) * distance2));
         actor.speed = Math.abs(distance2) / Math.max(dt, 1e-6);
         actor.turnRate = 0;
+        player.advance(elapsed);
         updatePendulum(dt);
         stepMicroLife(dt);
         return;
@@ -13265,7 +13560,9 @@ void main() {
       const personality = world.petPersonality ?? traits2;
       const previous = actor.clipTime;
       const prevX = actor.x, prevY = actor.y, prevYaw = actor.yaw;
-      player.advance(dt);
+      const rolling = actor.clip === "roll" || actor.clip === "rollForward";
+      const elapsed = landingRollElapsed(actor, dt);
+      if (!rolling) player.advance(dt);
       if (actor.grabbed) {
         actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
         const invScale = 1 / Math.max(0.35, scale);
@@ -13308,14 +13605,15 @@ void main() {
         stepMicroLife(dt);
         return;
       }
-      if (actor.clip === "roll" || actor.clip === "rollForward") {
+      if (rolling) {
         const duration = animal.clips[actor.clip].duration;
         const direction = actor.clip === "rollForward" ? 1 : -1;
         const travelled = (q) => smoothstep(0.06, 0.96, clamp(q)) * 105 * scale * direction;
-        const distance2 = travelled(actor.clipTime / duration) - travelled(previous / duration);
+        const distance2 = travelled((previous + elapsed) / duration) - travelled(previous / duration);
         Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * distance2, actor.y + Math.cos(actor.yaw) * distance2));
         actor.speed = Math.abs(distance2) / Math.max(dt, 1e-6);
         actor.turnRate = 0;
+        player.advance(elapsed);
         updatePendulum(dt);
         stepMicroLife(dt);
         return;
@@ -13750,7 +14048,7 @@ void main() {
     p.tail.yaw = -0.38 * sway;
     p.tail.pitch = 0.06 + (fast ? 0.1 : 0.05) * -cosC(2 * q);
     wings(p, fast ? -0.34 + 0.34 * sinC(2 * q) : -1.02 + 0.12 * cosC(q), 0, fast ? 0.16 * sinC(2 * q - 0.14) : 0.06 * sinC(q - 0.15));
-    for (const [side, sign] of sides5) {
+    for (const [side, sign] of sides4) {
       const foot = p[side + "Foot"];
       const t = frac(q + (sign < 0 ? 0.5 : 0));
       const step = walkFoot(t, fast ? 54 : 29, fast ? 0.4 : 0.56, high ? 13 : fast ? 9 : 6);
@@ -13776,7 +14074,7 @@ void main() {
     p.tail.yaw = -0.26 * sway;
     p.face.open = 0.27 + 0.13 * spring;
     wings(p, 0.06 + 0.97 * cosC(q - 0.11), 6, 0.42 + 0.17 * sinC(q));
-    for (const [side, sign] of sides5) {
+    for (const [side, sign] of sides4) {
       const t = frac(q + (sign < 0 ? 0.5 : 0));
       const step = runFoot(t, half, -half, duty, 11, true);
       const foot = p[side + "Foot"];
@@ -13807,7 +14105,7 @@ void main() {
     p.tail.pitch = -0.41 * glide + 0.13 * sinC(beat);
     wings(p, mix(-1.1, 0.13 + 1.02 * cosC(beat), spread), 12 * spread, 0.26 * glide + 0.15 * sinC(beat));
     const brake = hold4(q, 0.66, 0.78, 0.83, 0.98);
-    for (const [side, sign] of sides5) {
+    for (const [side, sign] of sides4) {
       const foot = p[side + "Foot"];
       foot.y = 9 * glide;
       foot.z = -16 * glide + (11 + sign * 3) * brake;
@@ -13834,7 +14132,7 @@ void main() {
     p.face.blink += u * (1 - p.face.blink);
     p.tail.pitch = -1.4 * u;
     p.feet.tucked = u;
-    for (const [side, sign] of sides5) {
+    for (const [side, sign] of sides4) {
       fold(p[side + "Foot"], { x: sign * 7, y: 11, z: 4, pitch: -0.45 }, u);
       fold(p[side + "Wing"], { x: sign * 12, y: 6, z: -1, roll: -sign * 1.28, yaw: sign * 0.52 }, u);
     }
@@ -13873,7 +14171,7 @@ void main() {
     p.head.pitch = 0.24 * dip - 0.17 * air;
     p.face.open = air;
     wings(p, -1.1 + 2.22 * bump(q, 0.44, 0.38));
-    for (const [side, sign] of sides5) {
+    for (const [side, sign] of sides4) {
       p[side + "Foot"].z += air * (12 * sign + 6);
       p[side + "Foot"].pitch = -air * 0.48 * sign;
     }
@@ -13927,7 +14225,7 @@ void main() {
     const p = duckPose.rest();
     p.body.y = 14.8;
     p.feet.tucked = 1;
-    for (const [side, sign] of sides5) {
+    for (const [side, sign] of sides4) {
       Object.assign(p[side + "Foot"], { x: sign * 6.2, y: 0.1, z: 2.8 });
       Object.assign(p[side + "Wing"], { x: sign * 11.5, y: 9 });
     }
@@ -14053,7 +14351,7 @@ void main() {
       { id: "tailTip", parent: "tail", offset: V3(0, 7, -13) },
       { id: "head", parent: "body", channel: "head" },
       { id: "bill", parent: "head", offset: V3(0, -6, 18) },
-      ...sides5.flatMap(([side, sign]) => [
+      ...sides4.flatMap(([side, sign]) => [
         { id: side + "Eye", parent: "head", offset: V3(10 * sign, 0, 16) },
         { id: side + "Wing", parent: "body", channel: side + "Wing", limits: { roll: [-1.3, 1.3] } },
         { id: side + "Tip", parent: side + "Wing", channel: side + "Tip", offset: V3(19 * sign, 0, 0), color: "#d96b38" },
@@ -14396,12 +14694,13 @@ void main() {
         return;
       }
       if (actor.clip === "roll" || actor.clip === "rollForward") {
+        const elapsed = landingRollElapsed(actor, dt);
         const duration = animal.clips[actor.clip].duration;
         const sign = actor.clip === "rollForward" ? 1 : -1;
-        const distance2 = sign * TAU * 26 * scale * (rollTravel((actor.clipTime + dt) / duration) - rollTravel(actor.clipTime / duration));
+        const distance2 = sign * TAU * 26 * scale * (rollTravel((actor.clipTime + elapsed) / duration) - rollTravel(actor.clipTime / duration));
         Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * distance2, actor.y + Math.cos(actor.yaw) * distance2));
         actor.speed = actor.turnRate = 0;
-        player.advance(dt);
+        player.advance(elapsed);
         return;
       }
       const previous = actor.clipTime;
@@ -14657,7 +14956,7 @@ void main() {
   function createDebugger() {
     const canvas = el("field"), ctx = canvas.getContext("2d");
     let animal = siamese2, viewport, drag, last;
-    const preview = createStudio(animal, draw, "sit");
+    const preview = createStudio(animal, draw, "sit", { showTyping: true });
     const { studio, setStudioYaw } = preview;
     const fit = createFitPanel(animals, draw);
     const selectPet = createPicker(animals, (pet) => {
@@ -14671,7 +14970,7 @@ void main() {
       if (!viewport) return;
       ctx.clearRect(0, 0, viewport.width, viewport.height);
       preview.draw(ctx, viewport, el("bones").checked, fit.layer);
-      const name = animal.clips[studio.clip].label;
+      const name = preview.currentClip().label;
       if (el("currentClip").textContent !== name) el("currentClip").textContent = name;
     }
     function resize() {

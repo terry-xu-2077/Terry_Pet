@@ -11,7 +11,7 @@ const workspace = el('debugger');
 function createDebugger() {
   const canvas = el('field'), ctx = canvas.getContext('2d');
   let animal = siamese, viewport, drag, last;
-  const preview = createStudio(animal, draw, 'sit');
+  const preview = createStudio(animal, draw, 'sit', {showTyping:true});
   const {studio, setStudioYaw} = preview;
   const fit = createFitPanel(animals, draw);
   const selectPet = createPicker(animals, pet => {
@@ -26,7 +26,7 @@ function createDebugger() {
     if (!viewport) return;
     ctx.clearRect(0, 0, viewport.width, viewport.height);
     preview.draw(ctx, viewport, el('bones').checked, fit.layer);
-    const name = animal.clips[studio.clip].label;
+    const name = preview.currentClip().label;
     if (el('currentClip').textContent !== name) el('currentClip').textContent = name;
   }
   function resize() {

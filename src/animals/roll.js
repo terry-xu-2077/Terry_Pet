@@ -6,6 +6,8 @@ export const rollTravel=q=>smoothstep(.06,.96,q);
 export const isThrowing = actor => Boolean(actor.throwRoll &&
   (!actor.throwRoll.clip || actor.throwRoll.clip === actor.clip));
 
+export const landingRollElapsed = (actor, dt) => actor.throwRoll?.clip === actor.clip ? 2 * dt : dt;
+
 export function armLandingRoll(actor, fling) {
   actor.throwRoll = fling ? {yaw:Math.atan2(fling.vx, fling.vy),clip:null} : null;
   if (fling) actor.lift = Math.max(8, actor.lift);

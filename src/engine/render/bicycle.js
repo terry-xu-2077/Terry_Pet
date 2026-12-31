@@ -1,4 +1,5 @@
 import {TAU,CAM_AXES,turnAxes,xfAxesXYZ,smoothstep} from '../math.js';
+import {drawSoftShadow} from './soft-shadow.js';
 
 export const wheelRadius=15;
 export const standardBicycle={
@@ -27,8 +28,12 @@ function paintBicycle(c,yaw,{angle,spin,bike=standardBicycle,viewScale=1},handle
     for(const p of points) c.lineTo(p.x,p.y);
     c.lineWidth=width;c.strokeStyle=color;c.stroke();
   };
-  const ink='#3e3032',mint='#4dccb6',cream='#fff2ca',orange='#f19a47';
-  const tube=(pts,w,col=mint)=>{line(pts,w+2.6,ink);line(pts,w,col);};
+  const ink='#4e484a',mint='#6db6a6',cream='#fff2d8',orange='#e6a162';
+  const tube=(pts,w,col=mint)=>{
+    line(pts,w+1.9,ink);
+    line(pts,w,col);
+    line(pts.map(p=>({x:p.x,y:p.y-w*0.24})),Math.max(0.55,w*0.26),'#fff9df91');
+  };
   c.save();
   if (viewScale !== 1) c.scale(viewScale,viewScale);
   c.lineCap=c.lineJoin='round';
@@ -52,10 +57,11 @@ function paintBicycle(c,yaw,{angle,spin,bike=standardBicycle,viewScale=1},handle
   for(const z of [bike.rear,bike.front]) {
     const circle=r=>Array.from({length:41},(_,i)=>rim(z,i*TAU/40,r));
     const shadow=pt(z,0);
-    c.beginPath();c.ellipse(shadow.x,shadow.y,12,3,0,0,TAU);c.fillStyle='#52363632';c.fill();
+    drawSoftShadow(c,shadow.x,shadow.y+1,16,5,0.23);
     for(let i=0;i<4;i++) line([rim(z,angle+i*TAU/8,radius-2),rim(z,angle+(i+4)*TAU/8,radius-2)],1.35,'#917f74');
-    line(circle(radius),4.5,ink);
-    line(circle(radius-2.3),1.5,cream);
+    line(circle(radius),4.7,ink);
+    line(circle(radius+0.35).map(p=>({x:p.x,y:p.y-0.55})),1.15,'#968987');
+    line(circle(radius-2),1.5,cream);
     dot(rim(z,angle,radius-4),2.1,orange);
     dot(pt(z,radius),3.7,ink);
   }
@@ -63,6 +69,9 @@ function paintBicycle(c,yaw,{angle,spin,bike=standardBicycle,viewScale=1},handle
   tube([saddle,stem,hub],3.6);
   tube([front,stem,bar],3.2);
   tube([pt(saddleZ-6,saddleY),pt(saddleZ+5,saddleY)],4.5,'#b95a43');
+  const mudguard=(z,start,end)=>Array.from({length:15},(_,i)=>rim(z,start+(end-start)*i/14,radius+3));
+  tube(mudguard(bike.rear,-1.38,0.8),2.3);
+  tube(mudguard(bike.front,-0.69,1.1),2.1);
   tube([end(-1),bend(-1),bend(1),end(1)],2.2,cream);
   for(const d of [-1,1]){
     const p=pedal(d,spin,bike);

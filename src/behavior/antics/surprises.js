@@ -56,6 +56,49 @@ export function applySinged(p, species, age, heat, duration) {
   return p;
 }
 
+// A greeting yawn is played locally, outside of the coordinated fire event.
+export function greetingFire(animal, actor, pose, scale, burst) {
+  if (burst == null || animal.id !== 'dino' || actor.clip !== 'yawn' ||
+      !pose?.fx?.jet || !(pose.fx.reach > 0)) return null;
+  const {mouthOrigin}=animal.solve(pose);
+  const size=scale*animal.bodyScale;
+  return {burst,x:actor.x+mouthOrigin.x*size,y:actor.y+mouthOrigin.y*size,
+    yaw:pose.root.yaw,reach:pose.fx.reach*size,width:26*size*pose.fx.jet};
+}
+
+export function createGreetingScorch(random = Math.random) {
+  const lastHit=new Map();
+  return function check(peers, animal, actor, pose, scale, time) {
+    let targets;
+    const size=scale*animal.bodyScale;
+    for (const peer of peers) {
+      const fire=peer.greeting_fire;
+      const source=peer.pet_id ?? peer.slot;
+      if (!fire || peer.hidden || lastHit.get(source)===fire.burst ||
+          Math.hypot(fire.x-actor.x,fire.y-actor.y)>fire.reach+90*size) continue;
+      if (!targets) {
+        const {joints}=animal.solve(pose);
+        targets=[joints.head,joints.chest ?? joints.body].filter(Boolean);
+      }
+      const dx=sin(fire.yaw), dy=cos(fire.yaw);
+      for (const target of targets) {
+        const x=actor.x+target.x*size-fire.x, y=actor.y+target.y*size-fire.y;
+        const along=x*dx+y*dy;
+        const radius=15*size;
+        if (along<0 || along>fire.reach+radius) continue;
+        const progress=clamp(along/fire.reach);
+        const width=fire.width*mix(0.2,1,progress)+radius;
+        const edge=abs(x*dy-y*dx)/width;
+        if (edge>1) continue;
+        lastHit.set(source,fire.burst);
+        return {since:time,heat:clamp(1.18-0.78*progress-0.52*edge,0.22,1),
+          duration:mix(...sootDurationRange,random())};
+      }
+    }
+    return null;
+  };
+}
+
 export function surpriseMotion(scene,i,r) {
   const {id,cast:[a,b],t}=scene;
   if (id==='fireYawn') {

@@ -12,7 +12,7 @@ export const furniture = {
   bounceMat:{label:'蹦床',name:'弹簧起飞',chance:0.09,minutes:5,rx:53,ry:25,cy:-9},
   bicycle:{label:'单车',name:'骑车兜风',chance:0.13,minutes:5,rx:49,ry:29,cy:-20},
   bubbleTub:{label:'浴盆',name:'泡泡头套',chance:0.11,minutes:5,rx:49,ry:32,cy:-16},
-  runningWheel:{label:'仓鼠滚轮',name:'跑轮点灯',chance:0.13,minutes:5,rx:51,ry:53,cy:-47}
+  runningWheel:{label:'仓鼠滚轮',name:'跑轮点灯',chance:0.13,minutes:5,rx:68,ry:79,cy:-61}
 };
 export const furnitureAntics=Object.fromEntries(Object.entries(furniture).map(([id,{name,chance,minutes}])=>
   [id,{name,chance,minutes,duration:id==='bicycle'?60:id==='runningWheel'?13:9}]));

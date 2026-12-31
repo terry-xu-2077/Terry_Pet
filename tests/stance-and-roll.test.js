@@ -67,15 +67,19 @@ test('A rapid 150-pixel drag makes every pet roll on landing in the throw direct
     scene.release(100, 1);
     assert.ok(actor.lift > 0, animal.id);
     let landing;
+    let rollFrames = 0, rollDuration;
     for (let i=0; i<100; i++) {
       scene.advance(step);
       if (actor.clip === 'roll' || actor.clip === 'rollForward') {
         assert.equal(actor.lift, 0, animal.id);
         landing ??= {x:actor.x,y:actor.y};
+        rollDuration ??= animal.clips[actor.clip].duration;
+        rollFrames++;
       }
       if (landing && !actor.throwRoll) break;
     }
     assert.ok(landing, animal.id);
+    assert.ok(Math.abs(rollFrames * step - rollDuration / 2) <= step, animal.id);
     assert.ok(actor.x > landing.x + 65 && Math.abs(actor.y - landing.y) < 0.01, animal.id);
     assert.equal(actor.clip, 'idle', animal.id);
     assert.equal(actor.throwRoll, null, animal.id);

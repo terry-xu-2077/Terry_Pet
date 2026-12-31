@@ -481,8 +481,8 @@ test('Desktop observation turns the gaze without moving the pet and releases it 
 test('A curious pet approaches a moving peer, greets first and receives one reply', () => {
   const first = createPetSocial(0, () => 0.1);
   const second = createPetSocial(1, () => 0.45);
-  const actor = {x:0,y:0};
-  const peer = {slot:1,x:220,y:0,scale:1,moving:true,available:true};
+  const actor = {x:0,y:0,yaw:Math.PI/2};
+  const peer = {slot:1,x:220,y:0,yaw:-Math.PI/2,scale:1,moving:true,available:true,curiosity:0.3};
   const idle = {available:true, ready:true, scale:1, curiosity:0.8, interest:0.46};
   assert.ok(first.advance(2.5, actor, [peer], idle).target.x > 0);
   actor.x = 108;
@@ -819,7 +819,7 @@ test('A settled ball can be picked up and dropped, or caught and returned by a p
 
 test('Ducks seek a stationary cat and will peck at a rolling ball without a partner', () => {
   const duck = createPetSocial(1, () => 0.1);
-  const cat = {slot:0, x:195, y:0, scale:1, available:true, moving:false,species:'猫',is_duck:false};
+  const cat = {slot:0, x:215, y:0, scale:1, available:true, moving:false,species:'猫',is_duck:false};
   const actor = {slot:1, x:0, y:0, yaw:Math.PI/2, scale:1, play_available:true, is_duck:true};
   const plan = duck.advance(3, actor, [cat], {
     available:true, ready:true, scale:1, curiosity:0.52, preferCat:true

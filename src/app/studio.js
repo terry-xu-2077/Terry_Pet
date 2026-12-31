@@ -5,25 +5,31 @@ import { TAU, DEG, SE, clamp, frac } from '../engine/math.js';
 import {drawPlayground} from '../playground/draw.js';
 import {strikePhase, pouncePhase} from '../toys/ball.js';
 import {kickBallPosition} from '../animals/companions/kick-ball.js';
+import {desktopTypingPose, drawDesktopKeyboard} from '../desktop/typing.js';
 const {abs, min, round} = Math;
+const typingClip = {label:'打字', duration:4, frames:120, loop:true};
 
 export const DIRS = [
   ['下', 0], ['右下', 45], ['右', 90], ['右上', 135],
   ['上', 180], ['左上', 225], ['左', 270], ['左下', 315]
 ];
 
-export function createStudio(animal, renderScene, initialClip) {
+export function createStudio(animal, renderScene, initialClip, {showTyping = false} = {}) {
   const studio = {
     animal: animal.id, clip: initialClip ?? animal.initial,
     dirIndex: 0, yawDeg: 0, rate: 1, playing: true, progress: 0
   };
 
+  const clips = () => showTyping ? {...animal.clips, typing:typingClip} : animal.clips;
+  const currentClip = () => studio.clip === 'typing' && showTyping ? typingClip : animal.clips[studio.clip];
+
   function rebuildClips() {
     el('clipList').replaceChildren();
-    el('clipCount').textContent = Object.keys(animal.clips).length + ' 套动作';
-    for (const name of Object.keys(animal.clips)) {
+    const entries = Object.entries(clips());
+    el('clipCount').textContent = entries.length + ' 套动作';
+    for (const [name, clip] of entries) {
       const btn = document.createElement('button');
-      btn.textContent = animal.clips[name].label;
+      btn.textContent = clip.label;
       btn.dataset.clip = name;
       btn.setAttribute('aria-pressed', name === studio.clip);
       btn.onclick = () => {
@@ -41,7 +47,7 @@ export function createStudio(animal, renderScene, initialClip) {
     if (studio.clip === animal.intercept) studio.clip = entry.intercept ?? 'run';
     animal = entry;
     studio.animal = entry.id;
-    if (!Object.hasOwn(entry.clips, studio.clip)) studio.clip = entry.initial;
+    if (!currentClip()) studio.clip = entry.initial;
     if (!shared) studio.progress = 0;
     rebuildClips();
   }
@@ -87,7 +93,7 @@ export function createStudio(animal, renderScene, initialClip) {
 
   function step(delta) {
     setPlaying(false);
-    const clip = animal.clips[studio.clip];
+    const clip = currentClip();
     const i = (frameIndex(clip, studio.progress) + delta + clip.frames) % clip.frames;
     studio.progress = frameProgress(clip, i);
     renderScene();
@@ -109,12 +115,12 @@ export function createStudio(animal, renderScene, initialClip) {
 
   function advance(dt) {
     if (!studio.playing) return;
-    const clip = animal.clips[studio.clip];
+    const clip = currentClip();
     studio.progress = frac(studio.progress + dt * studio.rate / clip.duration);
   }
 
   function draw(ctx, {width, height, scale, centered = false}, showBones, decorate) {
-    const def = animal.clips[studio.clip];
+    const def = currentClip();
     const narrow = !centered && width <= 700;
     const cx = centered || narrow ? width * 0.5 : Math.max(width * 0.56, width * 0.5 + 160);
     const kick=animal.sampleKick && ['pounce','kickRight'].includes(studio.clip);
@@ -130,7 +136,12 @@ export function createStudio(animal, renderScene, initialClip) {
     ctx.ellipse(cx, cy + 4, 68 * sc/zoom, 24 * sc/zoom, 0, 0, TAU);
     ctx.stroke();
     ctx.restore();
-    const p = animal.sample(studio.clip, studio.progress, studio.yawDeg * DEG);
+    const yaw = studio.yawDeg * DEG;
+    const typing = def === typingClip;
+    const time = studio.progress * def.duration;
+    const beat = time * 2;
+    const p = typing ? desktopTypingPose(animal, yaw, beat, time) : animal.sample(studio.clip, studio.progress, yaw);
+    if (typing) drawDesktopKeyboard(ctx, cx, cy, yaw, sc, beat, animal.species, 1, p.fx.keyboardSlide);
     if (studio.clip === 'gather') {
       const reach = 34*sc*animal.bodyScale;
       drawDesktopTreat(ctx, cx+Math.sin(p.root.yaw)*reach, cy+Math.cos(p.root.yaw)*reach*SE, sc/1.18);
@@ -152,5 +163,5 @@ export function createStudio(animal, renderScene, initialClip) {
     el('scrub').value = round(studio.progress * 1000);
   }
 
-  return {studio, switchAnimal, setStudioYaw, advance, draw};
+  return {studio, switchAnimal, setStudioYaw, advance, draw, currentClip};
 }

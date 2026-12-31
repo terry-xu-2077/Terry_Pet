@@ -5,7 +5,7 @@ import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {hitBall, strikePhase} from '../../toys/ball.js';
 import {takeoff, landing} from './clips.js';
 import {aimTongue, ballReach} from './tongue.js';
-import {armLandingRoll, landWithRoll} from '../roll.js';
+import {armLandingRoll, landingRollElapsed, landWithRoll} from '../roll.js';
 
 export function createFrogBehavior(animal, world, random = Math.random) {
   let traits = animal.personality, nextIdle = 5, lastHit = -1, leap = null, contact = null, hopCooldown = 0;
@@ -132,7 +132,9 @@ export function createFrogBehavior(animal, world, random = Math.random) {
     const personality = world.petPersonality ?? traits;
     const previous = actor.clipTime;
     const prevX = actor.x, prevY = actor.y, prevYaw = actor.yaw;
-    player.advance(dt);
+    const rolling = actor.clip === 'roll' || actor.clip === 'rollForward';
+    const elapsed = landingRollElapsed(actor, dt);
+    if (!rolling) player.advance(dt);
     if (actor.grabbed) {
       actor.lift = mix(actor.lift, actor.liftTarget, follow(16, dt));
       const invScale = 1 / Math.max(0.35, scale);
@@ -176,14 +178,15 @@ export function createFrogBehavior(animal, world, random = Math.random) {
       stepMicroLife(dt);
       return;
     }
-    if (actor.clip === 'roll' || actor.clip === 'rollForward') {
+    if (rolling) {
       const duration = animal.clips[actor.clip].duration;
       const direction = actor.clip === 'rollForward' ? 1 : -1;
       const travelled = q => smoothstep(0.06, 0.96, clamp(q)) * 100 * scale * direction;
-      const distance = travelled(actor.clipTime / duration) - travelled(previous / duration);
+      const distance = travelled((previous + elapsed) / duration) - travelled(previous / duration);
       Object.assign(actor, bounds(actor.x + Math.sin(actor.yaw) * distance, actor.y + Math.cos(actor.yaw) * distance));
       actor.speed = Math.abs(distance) / Math.max(dt, 1e-6);
       actor.turnRate = 0;
+      player.advance(elapsed);
       updatePendulum(dt);
       stepMicroLife(dt);
       return;

@@ -2,7 +2,7 @@ import {fold} from '../roll.js';
 import {frame} from '../../accessories/geometry.js';
 import {V3,add3,sub3,invAxes,lerp3,len3,nrm3,cross3,turnAxes,clamp,smoothstep} from '../../engine/math.js';
 import {Pose} from './pose.js';
-import {dinoJawFrame,dinoJawTip} from './dino-head.js';
+import {dinoJawFrame,dinoJawTip,dinoMouthOrigin} from './dino-head.js';
 
 const {sin,cos,max,abs}=Math;
 export const DINO_TAIL_SEGMENTS=6;
@@ -79,7 +79,9 @@ function constrain(source,{place0,bodyAxes}) {
   const rig={pose:p,hips,pelvis:hips,chest,spine,head,neck:lerp3(chest,head,.45),center,bodyAxes,faceAxes,
     forward,across,back,spanLen:len3(span),stand,headSize:1.28,rolled:smoothstep(.45,1.45,abs(p.root.roll)),
     arms:{},legs:{},mounts:[],knees:[],paws:[],pawAxes:[],pawCenters:[],footTargets:[],curls:[]};
-  rig.jaw=dinoJawFrame(frame(head,faceAxes,rig.headSize),p.mouth.open);
+  const headFrame=frame(head,faceAxes,rig.headSize);
+  rig.jaw=dinoJawFrame(headFrame,p.mouth.open);
+  rig.mouthOrigin=dinoMouthOrigin(headFrame,rig.jaw);
   const torso=frame(chest,bodyAxes),lap=p.fx.lap;
   for(const d of [1,-1]) {
     const side=d>0?'L':'R',i=d>0?0:1,input=p['legF'+side];

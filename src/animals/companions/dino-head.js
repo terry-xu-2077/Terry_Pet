@@ -4,7 +4,7 @@ import {PART_PATTERN} from '../cat/parts.js';
 import {addSurfacePatch} from '../../engine/render/surface.js';
 import {TAU, V3, bump, clamp, cross3, lerp3, sampleSpline, smoothstep, sub3} from '../../engine/math.js';
 
-const BASE=60, MARK=61, BIB=62, INK=63, PINK=64, WHITE=65, GUM=66;
+const BASE=60, MARK=61, BIB=62, INK=63, WHITE=65, GUM=66;
 const {abs,atan2,cos,hypot,max,PI,sin}=Math;
 const columns=36, rows=48;
 
@@ -55,6 +55,11 @@ const section=u=>PI*(u-0.5);
 const inHead=(h,p)=>h.at(p.x,p.y,p.z);
 const inJaw=(jaw,p)=>jaw.at(p.x-hinge.x,p.y-hinge.y,p.z-hinge.z);
 
+export function dinoMouthOrigin(head, jaw) {
+  const lip=V3(0,-3.6,27.6);
+  return lerp3(inHead(head,lip),inJaw(jaw,lip),0.46);
+}
+
 function onSurface(h,t,a) {
   const p=cranium(t,a,true);
   const side=sub3(cranium(t,a+0.005,true),cranium(t,a-0.005,true));
@@ -99,8 +104,6 @@ export function drawDinoHead(s,rig,h) {
     for(const d of [-1,1]) oval(s,WHITE,h,d*14.2,-4.2-1.3*show,18,1.85,2.85*show,2.6);
   }
 
-  const lip=V3(0,-3.6,27.6);
-  rig.mouthOrigin=lerp3(place(lip),jawPlace(lip),0.46);
   const scale=h.scale;
   rig.neckGeom.headOvals=[
     {cy:3*scale,cz:-6*scale,rx:22*scale,ry:21.5*scale,rz:17.8*scale},
@@ -114,8 +117,6 @@ export function drawDinoHead(s,rig,h) {
     const nostril=onSurface(h,0.891,d*0.52).offset(0,0,0,0,0,-d*0.94);
     oval(s,INK,nostril,0,0,0.06,0.95,1.72,0.65);
 
-    const cheek=onSurface(h,0.311,d*1.345);
-    oval(s,PINK,cheek,0,0,0,5.2,3.65,0.92);
     const anchor=cranium(0.368,d*0.907,true);
     const eye=h.offset(anchor.x,anchor.y,anchor.z,d*0.89,-0.31);
     const blink=clamp(eyes.open)*(1-0.38*clamp(eyes.happy));

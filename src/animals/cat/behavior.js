@@ -1,5 +1,5 @@
 import {playsBall} from '../ball-play.js';
-import {armLandingRoll, landWithRoll} from '../roll.js';
+import {armLandingRoll, landingRollElapsed, landWithRoll} from '../roll.js';
 import {advanceRunFatigue, ballIsApproaching, ballReactionDelay} from '../../engine/athletic-traits.js';
 import {clinginess} from '../../engine/clingy.js';
 import { updateDynamics, applyDynamics } from './dynamics.js';
@@ -280,14 +280,15 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
       }
     }
     if (cat.clip === 'roll' || cat.clip === 'rollForward') {
+      const elapsed = landingRollElapsed(cat, dt);
       const duration = animal.clips[cat.clip].duration;
       const direction = cat.clip === 'rollForward' ? 1 : -1;
       const travelled = q => smoothstep(0.06, 0.96, clamp(q)) * (dynamics?.dodgeDistance??122) * scale * direction;
-      const distance = travelled((cat.clipTime + dt) / duration) - travelled(cat.clipTime / duration);
+      const distance = travelled((cat.clipTime + elapsed) / duration) - travelled(cat.clipTime / duration);
       const ground = bounds(cat.x + sin(cat.yaw) * distance, cat.y + cos(cat.yaw) * distance);
       cat.x = ground.x;
       cat.y = ground.y;
-      player.advance(dt);
+      player.advance(elapsed);
       return;
     }
     player.advance(dt);

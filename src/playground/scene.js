@@ -4,6 +4,7 @@ import {createForaging, foragePose} from '../behavior/forage.js';
 import {activityRate} from '../ecology/rhythm.js';
 import {createCompanionship, applyAttention} from '../behavior/companionship.js';
 import {createBrain} from '../behavior/brain.js';
+import {applySinged,createGreetingScorch,greetingFire} from '../behavior/antics/surprises.js';
 import {createFoodRequest} from '../behavior/food-request.js';
 import {createYarnCue, createYarnInterest} from '../behavior/interest.js';
 import {createJournal} from '../behavior/antics/journal.js';
@@ -23,6 +24,8 @@ import {createPetNap, yarnTouchesPet} from './nap.js';
 import {createPetSocial, petSpacing} from './social.js';
 import {createYarnPlay, createYarnPoseLayer, yarnNoticeRadius, yarnCarryWeight, yarnPlayGuide, yarnPlayPose} from '../toys/yarn-play.js';
 const {min, max, hypot} = Math;
+const greetingCuriosity = traits =>
+  traits.curiosity ?? clamp((traits.playful ?? 0.55) * 0.7 + (1 - (traits.lazy ?? 0.5)) * 0.3);
 
 // The world is owned by one playground. Resizing and drawing never advance a clock.
 export function createPlayground({random = Math.random, autonomous = false, memory, care, observerId = 'lab-self', anticRandom = random} = {}) {
@@ -37,6 +40,18 @@ export function createPlayground({random = Math.random, autonomous = false, memo
   const {toy, rawCursor} = world;
   let lastPointTime = 0;
   let pose = behavior.evaluate(0);
+  const checkGreetingScorch = createGreetingScorch(random);
+  let singed = null, greetingBurst = null;
+
+  function updateSingedPose(companions) {
+    if (!encounter.hidden) {
+      singed = checkGreetingScorch(companions,animal,actor,pose,world.scale,world.simTime) ?? singed;
+    }
+    if (!singed) return;
+    const age=world.simTime-singed.since;
+    if (age>=singed.duration) singed=null;
+    else applySinged(pose,animal.species,age,singed.heat,singed.duration);
+  }
   const nap = createPetNap(random);
   const petThrow = createPetThrow();
   const duckPetting = createDuckPetting();
@@ -194,6 +209,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       played = false;
       behavior.update(dt);
       pose = behavior.evaluate(dt);
+      updateSingedPose(companions);
       return;
     }
     const napUpdate = facilitySleep ? {} : nap.advance(dt, actor, {cursor:rawCursor, scale, species:animal.species,
@@ -211,7 +227,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       social = createPetSocial(slot, random);
     }
     const traits = world.petPersonality ?? animal.personality ?? {};
-    const curiosity = traits.curiosity ?? clamp((traits.playful ?? 0.55) * 0.7 + (1 - (traits.lazy ?? 0.5)) * 0.3);
+    const curiosity = greetingCuriosity(traits);
     const socialOptions = {scale, curiosity, preferCat:animal.species === '鸭', encounterPeers:companions};
     const onFeet = !napping && !held && !facilitySleep && ['idle','sit','walk','jog','run'].includes(actor.clip);
     const self = {slot, pet_id:observerId, species:animal.species, x:actor.x,y:actor.y,yaw:actor.yaw,scale, airborne:held, is_duck:animal.species === '鸭',
@@ -285,7 +301,8 @@ export function createPlayground({random = Math.random, autonomous = false, memo
           !play && !actor.autoPlay && ['idle','sit','walk','jog','run','beg'].includes(actor.clip) &&
           foodRequest.available(world.simTime, careStore)
       } : null;
-      const greetingAnimation = social.holding && actor.mode === animal.call;
+      const greetingAnimation = social.holding &&
+        (actor.mode === animal.call || (greetingBurst != null && actor.clip === 'yawn'));
       const brainBlocked = held || facilitySleep || feeding || world.dragId !== null ||
         (!napping && !napUpdate.enter && !greetingAnimation && !['follow','sit','sleep','beg'].includes(actor.mode));
       const antic = animal.species === '青蛙' && hunt.prepare(world.simTime,actor,companions,scale,
@@ -402,6 +419,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       if (encounter.greet) {
         if (behavior.playAction) behavior.playAction(animal.call);
         else behavior.selectMode(animal.call);
+        greetingBurst = actor.clip === 'yawn' ? world.simTime : null;
       }
     } else if (feedingUntil > world.simTime) {
       world.pointer = null;
@@ -469,6 +487,7 @@ export function createPlayground({random = Math.random, autonomous = false, memo
       hunt.apply(pose,actor,scale);
       if (!held && !napping && !feedingUntil && !petEnjoying) startled(pose,animal.species,observerId,companions);
     }
+    updateSingedPose(companions);
   }
 
   function switchAnimal(entry) {
@@ -511,9 +530,11 @@ export function createPlayground({random = Math.random, autonomous = false, memo
     get encounter() { return encounter; }, get napping() { return napping; },
     peerSnapshot(slot) {
       return {slot, live:true, clip:actor.clip, ...hunt.signal(), antics_blocked:Boolean(napping || feedingUntil || play),
+        greeting_fire:world.simTime-greetingBurst<2.1 ? greetingFire(animal,actor,pose,world.scale,greetingBurst) : null,
         ...(animal.species === '猫' ? tailTip(animal,actor,pose,world.scale) : {}),
         pet_id:observerId, species:animal.species, is_duck:animal.species === '鸭',
         x:actor.x, y:actor.y, yaw:actor.yaw, speed:actor.speed, scale:world.scale, moving:actor.speed > 10 * world.scale,
+        curiosity:greetingCuriosity(world.petPersonality ?? animal.personality ?? {}),
         hidden:Boolean(encounter.hidden), airborne:world.grabId !== null || actor.lift > 0 || actor.clip === 'fly', play_available:false,
         available:!play && !napping && !feedingUntil && actor.mode === 'follow' && !actor.autoPlay,
         pursuing:encounter.intent === 'pursue' ? encounter.id : null, greeting_to:encounter.greetingTo,

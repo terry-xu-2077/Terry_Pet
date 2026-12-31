@@ -31,6 +31,33 @@ test('Dinosaur rolls once per greeting and breathes fire below the 50% threshold
   }
 });
 
+test('A dinosaur greeting yawn singes a nearby pet in the fire path after the flame reaches it',()=>{
+  const entries=[dino,animals.find(a=>a.id==='siamese'),animals.find(a=>a.id==='goldenHamster')];
+  const positions=[[420,380,Math.PI/2],[510,380,-Math.PI/2],[327,380,Math.PI/2]];
+  const scenes=entries.map((entry,i)=>{
+    const scene=createPlayground({autonomous:true,observerId:entry.id,random:()=>0.2});
+    scene.switchAnimal(entry);
+    scene.resize(1000,800,1,80,700);
+    scene.setPersonality({...entry.personality,curiosity:i===0?1:0.1});
+    scene.selectMode('follow');
+    const [x,y,yaw]=positions[i];
+    Object.assign(scene.actor,{x,y,yaw});
+    return scene;
+  });
+  let sawFire=false;
+  for(let frame=0;frame<200;frame++) {
+    const peers=scenes.map((scene,slot)=>scene.peerSnapshot(slot));
+    peers[2].available=false;
+    sawFire ||= Boolean(peers[0].greeting_fire);
+    scenes.forEach((scene,slot)=>scene.advance(1/60,{slot,companions:peers.filter(p=>p.slot!==slot),
+      socializing:slot!==2,allowBallPlay:false}));
+    if (!sawFire) assert.ok(!scenes[1].pose.fx.soot);
+  }
+  assert.ok(sawFire);
+  assert.equal(scenes[1].pose.fx.soot,1);
+  assert.ok(!scenes[2].pose.fx.soot);
+});
+
 test('Dinosaur gets one fire roll after five continuous seconds in the running gait',()=>{
   for(const chance of [0.499,0.5]) {
     const {world}=createPlayground();

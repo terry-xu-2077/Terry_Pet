@@ -68,6 +68,26 @@ test('Desktop throws roll after landing while slow drags, held releases and canc
   }
 });
 
+test('Desktop dinosaur publishes a fire hit area when its greeting becomes a yawn', t => {
+  t.mock.method(Math,'random',()=>0.2);
+  const {pet,frame,step,actor,scale}=desktop(t,'dino',{saved:{x:520,y:380,yaw:Math.PI/2}});
+  frame.peers=[{slot:1,pet_id:'other',species:'猫',x:actor.x+100,y:actor.y,yaw:-Math.PI/2,
+    available:true,scale,curiosity:0,moving:false,speed:0}];
+  let activeFire;
+  for (let i=0;i<145;i++) {
+    step();
+    const point=pet.petPoint();
+    if (point.greeting_fire) {
+      assert.equal(point.clip,'yawn');
+      assert.ok(point.greeting_fire.x>point.x && point.greeting_fire.reach>0);
+      activeFire ??= point.greeting_fire;
+      assert.equal(point.greeting_fire.burst,activeFire.burst);
+    }
+  }
+  assert.ok(activeFire);
+  assert.equal(pet.petPoint().greeting_fire,null);
+});
+
 for (const id of ['siamese', 'duckling', 'frog', 'goldenHamster']) {
   test(id+' leaves newly covered ground, yields the mouse in transit and becomes grabbable on clear ground',t=>{
     const {pet,actor,frame,step}=desktop(t,id,{saved:{x:430,y:420,yaw:Math.PI/2,mode:'follow'}});
@@ -127,7 +147,7 @@ test('Desktop observation, escape and protection yield immediately to input', t 
   const {pet, frame, actor, step, scale} = desktop(t, 'goldenHamster', {saved:{x:600,y:380}});
   actor.yaw = 0;
   const cat = {slot:1, pet_id:'other', species:'猫', x:actor.x, y:actor.y + 131 * scale,
-    yaw:Math.PI / 2, scale, available:true, moving:true, speed:140 * scale};
+    yaw:Math.PI / 2, scale, available:true, moving:true, speed:140 * scale, curiosity:1};
   frame.peers = [cat];
   step();
   assert.equal(pet.decision.intent,'observe');
@@ -231,7 +251,7 @@ test('Desktop frog sees a moving cat tail, sends a reaction and records only a f
   const {pet, actor, step, frame, scale} = desktop(t,'frog',{saved:{x:520,y:380},anticRandom:() => 0});
   actor.yaw = Math.PI / 2;
   const cat = {slot:1,pet_id:'other',species:'猫',x:actor.x + 119*scale,y:actor.y + 27*scale,clip:'idle',
-    yaw:Math.PI/2,scale,available:true,speed:0,tip_x:actor.x + 77*scale,tip_y:actor.y - 28*scale};
+    yaw:Math.PI/2,scale,available:true,speed:0,curiosity:1,tip_x:actor.x + 77*scale,tip_y:actor.y - 28*scale};
   frame.peers = [cat];
   let signalled = false;
   for (let i=0;i<146;i++) {

@@ -1,4 +1,4 @@
-import {armLandingRoll, landWithRoll, rollTravel} from '../roll.js';
+import {armLandingRoll, landingRollElapsed, landWithRoll, rollTravel} from '../roll.js';
 import {advanceRunFatigue} from '../../engine/athletic-traits.js';
 import {createOrganicBlink, createSpring, stepSpring} from '../../engine/dynamics.js';
 import {createPlayer, createPoseLayer} from '../../engine/runtime.js';
@@ -247,12 +247,13 @@ export function createDuckBehavior(animal, world, random = Math.random) {
     }
 
     if(actor.clip==='roll'||actor.clip==='rollForward'){
+      const elapsed = landingRollElapsed(actor, dt);
       const duration=animal.clips[actor.clip].duration;
       const sign=actor.clip==='rollForward'?1:-1;
-      const distance=sign*TAU*26*scale*(rollTravel((actor.clipTime+dt)/duration)-rollTravel(actor.clipTime/duration));
+      const distance=sign*TAU*26*scale*(rollTravel((actor.clipTime+elapsed)/duration)-rollTravel(actor.clipTime/duration));
       Object.assign(actor,bounds(actor.x+Math.sin(actor.yaw)*distance,actor.y+Math.cos(actor.yaw)*distance));
       actor.speed=actor.turnRate=0;
-      player.advance(dt);
+      player.advance(elapsed);
       return;
     }
     const previous = actor.clipTime;

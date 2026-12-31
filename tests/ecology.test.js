@@ -44,28 +44,32 @@ test('Duck preview and execution prefer only an explicitly identified cat, indep
   }
 });
 
-test('A passing pair gets one greeting roll per encounter, with 40% at minimum curiosity', () => {
-  const actor = {x:0,y:0,speed:20};
-  const other = peer('犬',1,115,0);
-  const options = {scale:1, curiosity:0, available:true, ready:true};
+test('A stationary pair rolls once at 80% and only one pet needs to face the other', () => {
+  const actor = {x:0,y:0,yaw:Math.PI/2,speed:0};
+  const other = peer('犬',0,200,0,{yaw:-Math.PI/2,curiosity:0.2});
+  const options = {scale:0.7, curiosity:0.75, available:true, ready:true};
   let rolls = 0;
-  const first = createPetSocial(0, () => (++rolls === 1 ? 0.4 : 0.399));
-  const second = createPetSocial(1, () => assert.fail('Only one pet should initiate at close range'));
-  const firstPeer = peer('兔子',0,0,0,{moving:true});
+  const first = createPetSocial(1, () => (++rolls === 1 ? 0.8 : 0.799));
+  const second = createPetSocial(0, () => assert.fail('The less curious pet should not initiate'));
+  const firstPeer = peer('兔子',1,0,0,{yaw:actor.yaw,curiosity:0.75});
 
+  assert.equal(first.peek(actor, [{...other,x:201}], options).meeting, false);
+  assert.equal(first.peek({...actor,yaw:-Math.PI/2}, [{...other,yaw:actor.yaw}], options).meeting, false);
+  assert.equal(first.peek(actor, [{...other,yaw:actor.yaw}], options).meeting, true);
+  assert.equal(first.peek({...actor,yaw:0}, [{...other,yaw:actor.yaw}], options).meeting, true);
   assert.equal(first.peek(actor, [other], options).meeting, true);
   assert.equal(first.advance(step, actor, [other], options).greet, undefined);
   for (let i = 0; i < 600; i++) {
     assert.equal(first.advance(step, actor, [other], options).greet, undefined);
-    assert.equal(second.advance(step, other, [firstPeer], options).greet, undefined);
+    assert.equal(second.advance(step, other, [firstPeer], {...options,curiosity:0.2}).greet, undefined);
   }
   assert.equal(rolls, 1);
-  first.advance(step, actor, [{...other,x:200}], {...options, available:false});
-  assert.equal(first.advance(step, actor, [other], options).greetingTo, 1);
+  first.advance(step, actor, [{...other,x:225}], {...options, available:false});
+  assert.equal(first.advance(step, {...actor,yaw:-Math.PI/2}, [other], options).greetingTo, 0);
   assert.equal(rolls, 2);
 
-  const curious = createPetSocial(0, () => 0.65);
-  assert.equal(curious.advance(step, actor, [other], {...options, curiosity:0.5}).greet, true);
+  const tied = createPetSocial(0, () => 0.65);
+  assert.equal(tied.advance(step, other, [firstPeer], options).greet, true);
 });
 
 test('The recipient rolls once per invitation using its own interest', () => {

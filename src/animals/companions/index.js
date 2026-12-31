@@ -32,7 +32,7 @@ const breeds = [
   [15,'poodle','泰迪贵宾犬','犬',0.86,'whiteCat'],
   [16,'borderCollie','边境牧羊犬','犬',0.98,'silver'],
   [17,'dachshund','腊肠犬','犬',0.86,'ginger'],
-  [18,'dino','小恐龙','小恐龙',0.693,'ginger'],
+  [18,'dino','小恐龙','小恐龙',0.7623,'ginger'],
   [19,'cornSnake','玉米蛇','玉米蛇',0.77,'british'],
   [20,'lamb','小羊','小羊',0.8,'ragdoll'],
   [21,'rabbit','兔子','兔子',0.73,'whiteCat'],

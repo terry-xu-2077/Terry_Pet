@@ -103,6 +103,16 @@ struct PawContact {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+struct GreetingFire {
+    burst: f64,
+    x: f64,
+    y: f64,
+    yaw: f64,
+    reach: f64,
+    width: f64,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
 struct PetPoint {
     request_spit: Option<bool>,
     hidden: Option<bool>,
@@ -137,7 +147,9 @@ struct PetPoint {
     airborne: bool,
     available: bool,
     greeting_to: Option<usize>,
+    greeting_fire: Option<GreetingFire>,
     approaching: Option<usize>,
+    curiosity: Option<f64>,
     #[serde(default)]
     play_available: bool,
     #[serde(default)]
