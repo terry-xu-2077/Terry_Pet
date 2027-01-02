@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod config;
 mod media;
+#[cfg(windows)]
+mod overlay_window;
 mod screen_capture;
 mod screen_circle;
 mod screen_density;
@@ -551,7 +553,7 @@ fn paint_screen_prop(
         let position = *monitor.position();
         let size = monitor.size();
         view.set_position(position)
-            .and_then(|_| view.set_size(PhysicalSize::new(size.width, size.height)))
+            .and_then(|_| view.set_size(PhysicalSize::new(size.width, overlay_height(size.height))))
             .map_err(|err| err.to_string())?;
         *owner = Some(ScreenPropPlacement {
             label: window.label().to_owned(),
@@ -890,6 +892,11 @@ fn render_mode(state: State<'_, DesktopState>) -> &'static str {
     }
 }
 
+// Keep the native window short of fullscreen without shifting any screen coordinates.
+fn overlay_height(height: u32) -> u32 {
+    height.saturating_sub(1).max(1)
+}
+
 struct OverlayLayout {
     client: WindowBounds,
     displays: Vec<Display>,
@@ -913,7 +920,7 @@ fn overlay_layout(
             .map(|layout| (layout.client, layout.displays.clone()))
             .ok_or_else(|| "No displays available".to_string());
     };
-    let overlay = displays.iter().skip(1).fold(
+    let mut overlay = displays.iter().skip(1).fold(
         WindowBounds {
             left: first.left,
             top: first.top,
@@ -927,6 +934,7 @@ fn overlay_layout(
             bottom: bounds.bottom.max(d.bottom),
         },
     );
+    overlay.bottom = overlay.top + overlay_height((overlay.bottom - overlay.top) as u32) as i32;
     let outer = window.outer_position().map_err(|err| err.to_string())?;
     let size = window.outer_size().map_err(|err| err.to_string())?;
     if outer.x != overlay.left
@@ -961,7 +969,7 @@ fn overlay_layout(
     Ok((bounds, displays))
 }
 
-/// One call per animation frame for the single-webview overlay: keeps the overlay covering the
+/// One call per animation frame for the single-webview overlay: keeps the overlay aligned with the
 /// whole virtual desktop, toggles click-through from every hit area and returns the shared input.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -1413,6 +1421,10 @@ fn main() {
             )));
             let window = app.get_webview_window("pet").expect("pet window");
             window.set_ignore_cursor_events(true)?;
+            #[cfg(windows)]
+            if app.state::<DesktopState>().single_webview {
+                overlay_window::install(window.hwnd()?)?;
+            }
             typing::install(&window)?;
             if !app.state::<DesktopState>().single_webview {
                 for label in ["yarn", "screen-prop"] {
@@ -1423,9 +1435,12 @@ fn main() {
                         .iter()
                         .find(|config| config.label == label)
                         .expect("legacy desktop window config");
-                    WebviewWindowBuilder::from_config(app, config)?
-                        .build()?
-                        .set_ignore_cursor_events(true)?;
+                    let view = WebviewWindowBuilder::from_config(app, config)?.build()?;
+                    view.set_ignore_cursor_events(true)?;
+                    #[cfg(windows)]
+                    if label == "screen-prop" {
+                        overlay_window::install(view.hwnd()?)?;
+                    }
                 }
             }
 
