@@ -1,0 +1,219 @@
+* {box-sizing:border-box}
+/* Match the desktop studio cards, avatar selection and pet menu. */
+:root {
+  --ink:#4f3928; --muted:#785a44; --line:#e7cfb2; --paper:#fffdf8;
+  --green:#176a62; --mint:#e5f6ef; --teal:#26847e; --cream:#fff3e0;
+  --accent:#e57a59; --canvas:radial-gradient(circle,#875d3933 1px,transparent 1.25px) 0 0/21px 21px,
+    linear-gradient(165deg,#ead2b4,#debc96);
+}
+body {margin:0; display:flex; height:100dvh; flex-direction:column; color:var(--ink); background:var(--paper); font:14px/1.5 "Microsoft YaHei UI",system-ui,sans-serif}
+header,nav,.brand,h2,#palette,.title,.row,.caption,.heading {display:flex; align-items:center; gap:9px}
+header {padding:13px 22px; border-bottom:1px solid var(--line); gap:14px; flex-wrap:wrap}
+.brand {font:bold 24px "Trebuchet MS",sans-serif; letter-spacing:-1px; color:var(--green)}
+.brand svg {width:28px; transform:rotate(-15deg)}
+h1,h2,h3,p {margin:0}
+h1 {font-size:17px; border-left:1px solid var(--line); padding-left:15px}
+h2 {font-size:15px; justify-content:space-between}
+nav {margin-left:14px; gap:20px}
+a {font-weight:600; color:var(--green); text-decoration:none}
+nav a {color:var(--muted); font-size:13px}
+a:hover {text-decoration:underline}
+button,input,select {font:inherit; color:inherit; border:1px solid var(--line); background:white; border-radius:9px; min-width:0; padding:7px 10px}
+input,select {width:100%; font-size:13px}
+button,select,input[type=checkbox] {cursor:pointer}
+button {white-space:nowrap; font-size:13px; font-weight:600}
+button:hover:not(:disabled) {background:var(--mint); color:var(--green)}
+:focus-visible {outline:2px solid var(--teal); outline-offset:1px}
+button:disabled {cursor:default; opacity:.45}
+#speciesPicker {display:flex; gap:9px; align-items:center; color:var(--green); font-size:13px; font-weight:600; white-space:nowrap}
+#species {width:125px; color:var(--green); background:var(--mint); border-color:#b3d6c9; font-size:14px; font-weight:bold}
+#status {font-size:12px; color:var(--muted); margin-left:auto}
+#status.dirty {color:#ad580e}
+#save {background:#278783; color:white; padding:9px 17px; border:0}
+#save:hover:not(:disabled) {background:#1f726e; color:white}
+main {display:grid; flex:1; min-height:0}
+aside {min-height:0; overflow:auto; scrollbar-width:thin; scrollbar-color:#ccdcd3 transparent}
+small {color:var(--muted); font-size:12px; font-weight:500}
+#palette {flex-wrap:wrap; gap:6px; margin-right:auto}
+#palette button,.caption {display:flex; gap:6px; align-items:center; color:var(--tone)}
+#palette button {font-size:12px; padding:6px 9px}
+#palette button:hover {background:var(--wash)}
+#palette svg,.caption svg {width:16px; height:16px}
+#undo,#redo {padding:0 8px; font-size:19px}
+.trigger {--tone:#236c71; --wash:#d5f0f6}
+.cooldown {--tone:#78624f; --wash:#f4ede2}
+#monitor h3 {font-size:13px; margin:10px 0 4px}
+#trace {font-variant-numeric:tabular-nums; background:#fff5e7; padding:6px 9px; border-radius:8px}
+#trace:empty {display:none}
+.event {--tone:#176a62; --wash:#def3eb}
+.condition {--tone:#3167a5; --wash:#e4effe}
+.timer {--tone:#9c6211; --wash:#fff1d7}
+.motion {--tone:#99482f; --wash:#ffe9db}
+.track .motion .row {justify-content:space-between; cursor:pointer}
+#palette .motion {background:var(--wash); border-color:#f1c9ae}
+#palette .motion[hidden] {display:none}
+#motionLibrary {width:min(580px,94vw); max-height:94dvh; overflow:hidden; border:1px solid var(--line); padding:0; border-radius:16px; color:var(--ink); background:var(--paper)}
+#motionLibrary[open] {display:grid; grid-template-rows:auto minmax(0,1fr)}
+#motionLibrary::backdrop {background:#19392e50}
+#motionLibrary .title {padding:12px 20px; margin:0; border-bottom:1px solid var(--line)}
+.motionBody {display:grid; grid-template-columns:2fr 3fr; align-items:center; gap:20px; padding:18px 20px; overflow:auto; overscroll-behavior:contain}
+.motionPick {display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0}
+#motionHint {color:var(--muted); font-size:13px}
+.motionPick .row {justify-content:space-between; white-space:nowrap; gap:4px}
+.motionPick label[for] {font-weight:600; gap:10px}
+.motionPick label:not([for]) {font-size:12px}
+#motionChoices {padding:10px; background:var(--mint); border-color:#a6cdbb; color:var(--green); font-size:15px; font-weight:600}
+.motionView {min-width:0}
+.motionStage {border-radius:12px; background:linear-gradient(#fff7eb,#fae8d2); overflow:hidden}
+#motionPreview {display:block; width:100%; height:auto; cursor:grab; touch-action:none; user-select:none}
+#motionPreview:active {cursor:grabbing}
+#motionPreview:focus-visible {outline-offset:-3px; border-radius:12px}
+#motionProgress {height:3px; background:var(--teal); transform-origin:left}
+.motionViewTools {display:flex; align-items:center; gap:10px; margin-top:6px; font-size:12px; color:var(--muted)}
+#motionAngle {margin-left:auto; font-variant-numeric:tabular-nums}
+#resetMotionView {padding:2px 7px; font-size:12px; color:var(--green)}
+#confirmMotion {margin-left:auto; background:var(--teal); color:white; border-color:transparent; padding-inline:14px}
+#confirmMotion:hover:not(:disabled) {background:var(--green)}
+@media (max-width:490px) {
+  .motionBody {grid-template-columns:1fr; gap:12px; padding:14px}
+  .motionView {width:min(100%,280px); margin:auto}
+  #motionLibrary .title {padding:10px 14px; gap:6px}
+  #motionTitle {font-size:15px}
+  #confirmMotion {padding-inline:8px}
+}
+@media (max-height:420px) {
+  #motionLibrary .title {padding:6px 12px}
+  .motionBody {padding:10px 12px; gap:12px}
+  #motionPreview {max-height:max(90px,calc(94dvh - 110px)); object-fit:contain}
+}
+.track {border-top:1px solid var(--line); margin:12px 0; padding-top:12px}
+.track .heading button {padding:4px 7px; font-size:12px; color:var(--green)}
+.track .block {padding:8px 10px; margin:7px 0}
+.track .block.motion {background:#fffcf6; border-color:#efdac4}
+.track .block.selected {border-color:var(--teal); background:#f2faf6}
+.track .heading {margin-bottom:5px}
+.track canvas {width:100%; border-radius:10px; background:#f8eee1}
+.track canvas[hidden] {display:none}
+.track .controls {display:flex; gap:4px}
+.track .controls button {border:none; background:none; padding:2px 5px}
+.track .controls button:hover {background:var(--mint)}
+.track .row input {min-width:45px; padding:6px}
+.track .row select {padding:6px 3px}
+.track .row select:first-child:not(:only-child) {width:55%; min-width:96px}
+.track .row label {display:flex; align-items:center; gap:5px; flex:1}
+.track .row label span {font-size:12px}
+.chance {--tone:#8051a5; --wash:#f1e8fc}
+.action {--tone:#ab5039; --wash:#fce9df}
+.sourceInfo {padding:10px 12px; margin:10px 0 14px; border-left:3px solid #e7b78d; background:#fff5e7; border-radius:5px}
+.sourceInfo b {color:#236c71}
+.sourceInfo p {margin:5px 0}
+.sourceInfo button {font-size:12px; color:#236c71; margin-top:3px; padding:4px 7px}
+.sourceInfo small {display:block; color:#15745d}
+.sourceInfo small:empty {display:none}
+.port {position:absolute; top:40px; transform:translate(-50%,-50%); width:15px; height:15px; padding:0; border:3px solid var(--tone); background:white; cursor:crosshair; border-radius:50%}
+.port:after {content:""; position:absolute; inset:-9px}
+.port.in {left:0}
+.port.out {left:100%; background:var(--tone); box-shadow:inset 0 0 0 2px white}
+.condition .port.out {top:19px; border-color:#19805b; background:#19805b}
+.condition .port.no {top:62px; left:100%; border-color:#c56b32; background:#c56b32; box-shadow:inset 0 0 0 2px white}
+.condition .port[data-label]:before {content:attr(data-label); position:absolute; left:14px; top:-19px; font-size:12px; font-weight:bold; color:#167553; background:#fff5e7; border-radius:5px; padding:0 3px}
+.condition .port.no:before {color:#ab5426; top:9px}
+.inheritNote {color:var(--green)}
+#properties .routes {display:grid; gap:4px; margin-top:6px}
+.routes button {text-align:left; white-space:normal; font-size:12px; color:var(--green); padding:5px 7px}
+.routes button:last-child {color:#ab5426}
+.port:hover,.port.start {outline:5px solid #39a47b4d}
+#inspector {border-left:1px solid var(--line); font-size:13px}
+#inspector section {padding:18px}
+.title {justify-content:space-between; margin-bottom:7px}
+.title h2 {font-size:17px}
+.title label {white-space:nowrap; font-size:12px}
+input[type=checkbox] {width:auto; accent-color:var(--green); vertical-align:middle}
+p {font-size:12px; color:var(--muted); line-height:1.75}
+.block {padding:10px; border-radius:10px; border:1px solid var(--line); margin:10px 0}
+.block.selected {border-color:#6aa397; background:#f4fcf8}
+.heading {margin-bottom:7px; justify-content:space-between; font-weight:bold; color:var(--tone)}
+.row {gap:5px; margin-top:6px}
+.row select:first-child:not(:only-child) {width:34%; min-width:60px; padding-inline:5px}
+.timer .row select:first-child:not(:only-child) {min-width:68px}
+.row button {flex:1; font-size:12px; font-weight:500; padding:6px}
+.row span {font-size:12px; color:var(--muted); white-space:nowrap}
+.block p {margin-top:6px}
+#monitor {border-top:1px solid var(--line)}
+#monitor h2,#pet {margin-bottom:10px}
+#values {display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px}
+#values div {display:flex; justify-content:space-between; background:#faf3e6; padding:6px; font-size:12px; border-radius:6px}
+#notice {position:fixed; bottom:50px; left:50%; transform:translateX(-50%); max-width:86vw; padding:11px 18px; border-radius:11px; background:#382b22; color:white; box-shadow:0 4px 19px #0c232228}
+@media(max-width:1180px) {
+  .brand {display:none}
+  h1 {padding:0; border:none}
+}
+@media(max-width:1100px) {
+  #inspector section {padding:12px}
+  header {padding:10px 13px; gap:10px}
+  #palette button {padding:6px}
+  nav {margin:0; gap:10px}
+}
+@media(max-width:900px) {
+  .brand {display:none}
+  h1 {border:none; padding:0}
+}
+@media(max-width:680px) {
+  #species {width:108px; padding:5px}
+  #speciesPicker {font-size:0; gap:0}
+  nav {display:none}
+  #status {margin-left:0}
+  #inspector section {padding:9px}
+  header {gap:6px; padding:7px}
+  h1 {font-size:14px}
+  header button,#save {padding:6px; font-size:12px}
+  #speciesPicker {display:flex; gap:9px; align-items:center; color:var(--green); font-size:13px; font-weight:600; white-space:nowrap}
+#species {width:125px; color:var(--green); background:var(--mint); border-color:#b3d6c9; font-size:14px; font-weight:bold}
+#status {font-size:11px}
+}
+/* Teaching and watching share one workspace. */
+#school {width:min(790px,94vw);max-height:94dvh;padding:0;background:var(--paper);border:1px solid var(--line);border-radius:22px;color:var(--ink)}
+#school::backdrop,#newMove::backdrop {background:#34221966}
+#school [hidden] {display:none}
+#school section {padding:20px 22px}
+#school .story {min-height:168px;border-top:1px solid var(--line)}
+#school .meadow {padding:0;overflow:hidden}
+#school h2 {font-size:19px}
+#school button {border-radius:11px}
+#school button:not(:disabled):active{transform:translateY(2px)}
+.fieldHead,.tryRow,.watch,.interactionFields {display:flex;align-items:center;gap:10px}
+.fieldHead,.tryRow {padding:14px 20px;flex-wrap:wrap}
+.fieldHead span {font-size:13px;color:var(--muted)}
+#backTraining {margin-left:auto}
+.field {position:relative;aspect-ratio:740/368;overflow:hidden;isolation:isolate}
+.field svg,.field canvas {position:absolute;inset:0;width:100%;height:100%}
+.watch {position:absolute;top:12px;right:15px;gap:6px}
+#school .watch button {font-size:12px;border:0;background:#fffdf8d9;color:#336e60;padding:6px 10px}
+#school .pickPet {position:absolute;width:22%;height:43%;translate:-50% -100%;border:none;border-radius:50%;background:transparent;padding:0}
+#school .pickPet:is(:hover,:focus-visible)::after {content:"";position:absolute;inset:88% 10% -3%;border-radius:50%;border:2px solid #fffdf8cc}
+.petFlag {position:absolute;z-index:3;translate:-50% 0;border-radius:10px;background:#fff7eb;color:var(--ink);box-shadow:0 2px 4px #565a2a24;font-size:13px;font-weight:600;width:100px;text-align:center;padding:5px 6px}
+.petFlag.active {background:var(--green);border-color:#fffdf8;color:white}
+.petFlag option {background:var(--paper);color:var(--ink)}
+.watch {z-index:4}
+.tryRow strong {font-size:13px;color:var(--muted);margin-right:5px}
+#school .tryRow button {background:#fff4df;border-color:#f0cfab;color:#945333;padding-inline:15px}
+#school .tryRow button:hover {background:#ffe1bf}
+#school .story h2 {font-size:15px}
+#stories {display:grid;gap:8px;padding:0;margin:13px 0 0;list-style:none;color:var(--muted);font-size:13px}
+#stories li {display:flex;align-items:center;gap:12px}
+#stories time {color:#95765a;font-variant-numeric:tabular-nums}
+#stories li:first-child {font-weight:600;color:var(--green)}
+#stories li:first-child time {color:var(--teal)}
+.interactionFields {margin:9px 0;gap:6px;flex-wrap:wrap;font-size:13px}
+.interactionFields {background:#f8efe2;padding:10px;border-radius:10px}
+.interactionFields select {width:auto;flex:1;min-width:96px;padding:6px 4px;font-size:12px}
+.interactionFields b {font-size:12px}
+#newEvent {border-radius:17px;background:var(--paper);color:var(--ink);border:1px solid var(--line);width:min(360px,94vw);padding:22px}
+#newEvent input,#newEvent p {margin:9px 0}
+#newEvent::backdrop {background:#4a33255e}
+@media(max-width:650px){
+  .fieldHead,.tryRow {padding:10px;gap:4px}
+  .petFlag {font-size:12px;width:82px;padding:3px 0}
+  #school .tryRow button {padding-inline:6px}
+  .fieldHead span {font-size:12px;margin-left:6px}
+}

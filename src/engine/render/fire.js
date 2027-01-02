@@ -34,7 +34,7 @@ function flame(c,x,y,k,t) {
 
 export function drawFireJet(c,rig,fx) {
   const mouth=rig.mouthOrigin ?? add3(rig.head,xfAxesXYZ(rig.faceAxes,0,-13,26));
-  const yaw=rig.pose.root.yaw, dx=sin(yaw), dy=cos(yaw);
+  const yaw=fx.jetYaw ?? rig.pose.root.yaw, dx=sin(yaw), dy=cos(yaw);
   const t=fx.jetTime;
   c.save();
   c.translate(mouth.x,mouth.y);

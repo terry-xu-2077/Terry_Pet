@@ -68,7 +68,7 @@ test('Desktop throws roll after landing while slow drags, held releases and canc
   }
 });
 
-test('Desktop dinosaur publishes a fire hit area when its greeting becomes a yawn', t => {
+test('Desktop dinosaur publishes a fire hit area while greeting without a yawn', t => {
   t.mock.method(Math,'random',()=>0.2);
   const {pet,frame,step,actor,scale}=desktop(t,'dino',{saved:{x:520,y:380,yaw:Math.PI/2}});
   frame.peers=[{slot:1,pet_id:'other',species:'猫',x:actor.x+100,y:actor.y,yaw:-Math.PI/2,
@@ -78,7 +78,7 @@ test('Desktop dinosaur publishes a fire hit area when its greeting becomes a yaw
     step();
     const point=pet.petPoint();
     if (point.greeting_fire) {
-      assert.equal(point.clip,'yawn');
+      assert.notEqual(point.clip,'yawn');
       assert.ok(point.greeting_fire.x>point.x && point.greeting_fire.reach>0);
       activeFire ??= point.greeting_fire;
       assert.equal(point.greeting_fire.burst,activeFire.burst);
@@ -559,9 +559,9 @@ for (const id of ['duckling', 'frog', 'goldenHamster']) {
 }
 
 test('Four desktop species share snapshots, respect pause and release all social motion while typing', t => {
-  const {pet,frame,storage} = desktop(t,'siamese',{saved:{x:360,y:380}});
   let seed = 82;
   t.mock.method(Math,'random',() => ((seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296));
+  const {pet,frame,storage} = desktop(t,'siamese',{saved:{x:360,y:380}});
   const enabled = ['main','duck','frog','hamster'];
   storage.setItem(rosterKey,JSON.stringify({enabled,pets:enabled.map(id => ({id})),size:100}));
   const pets = [pet];

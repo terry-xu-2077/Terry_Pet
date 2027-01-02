@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TerryPet · 行为编辑器</title>
+<link rel="stylesheet" href="behavior.css">
+<link rel="stylesheet" href="network.css">
+</head>
+<body class="wideMap">
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true" fill="currentColor"><ellipse cx="5" cy="13" rx="3.5" ry="4.6"/><ellipse cx="12" cy="6" rx="3.5" ry="4.5"/><ellipse cx="21" cy="7" rx="3.5" ry="4.5"/><ellipse cx="27" cy="14" rx="3.5" ry="4.6"/><path d="M7 24Q16 6 25 24C30 35 19 29 16 29S2 35 7 24"/></svg>TerryPet</div>
+  <h1>行为图</h1>
+  <label id="speciesPicker">我的宠物 <select id="species" aria-label="选择物种画布" disabled></select></label>
+  <input type="search" id="findRoute" aria-label="查找事件或行为" placeholder="查找事件或行为">
+  <div id="mapUndo"><button id="undo" title="撤销 Ctrl+Z" aria-label="撤销">↶</button>
+      <button id="redo" title="重做 Ctrl+Y" aria-label="重做">↷</button></div>
+  <output id="status" role="status">正在读取</output>
+  <button id="watch">▶ 看它玩</button><button id="save" disabled>保存并应用</button>
+</header>
+<dialog id="school">
+  <div class="playSide">
+    <section class="meadow">
+      <div class="fieldHead">
+        <h2>自由对练</h2>
+        <span>点击宠物切换控制</span>
+        <button id="backTraining" aria-label="回到行为图">×</button>
+      </div>
+      <div class="field">
+        <svg viewBox="0 0 740 368" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#afddd9"/><stop offset="1" stop-color="#fff4d4"/></linearGradient>
+            <linearGradient id="grass" x2="0" y2="1"><stop stop-color="#badb8b"/><stop offset="1" stop-color="#91c788"/></linearGradient>
+            <g id="tree"><path fill="#c48f62" d="M-5 0l2-52h7L6 0z"/><path fill="#69ac86" d="M0-122C-28-122-67-20-2-20S30-122 0-122"/><path fill="#8ec68f" d="M0-122C-23-122-51-51-21-41S23-121 0-122"/><path d="M0-9v-62m0 25l-16-14m16 7l12-14" fill="none" stroke="#598e73" stroke-linecap="round" stroke-width="4"/></g>
+            <g id="puff" fill="#fffef3"><rect x="-58" y="-13" height="27" width="116" rx="14"/><circle cx="-19" cy="-9" r="22"/><circle cx="14" cy="-16" r="30"/></g>
+            <g id="bloom"><path d="M0 0v16" stroke-width="2" stroke="#77a963"/><circle r="6" fill="#fff8e5"/><circle r="3" fill="#f4b444"/></g>
+          </defs>
+          <rect width="740" height="230" fill="url(#sky)"/>
+          <circle cx="542" cy="66" r="39" fill="#fff2bd"/><circle cx="542" cy="66" r="49" fill="#fff4c4" opacity=".35"/>
+          <use href="#puff" transform="translate(137 64) scale(.85)"/><use href="#puff" transform="translate(600 93) scale(.7)"/><use href="#puff" transform="translate(335 37) scale(.4)"/>
+          <path d="M0 172Q113 54 241 156T496 148T740 119V244H0" fill="#a0ceaa"/>
+          <path d="M0 157Q122 113 305 177Q455 80 740 184V231H0" fill="#8ac09a"/>
+          <path d="M0 168Q184 122 340 173T740 151V368H0" fill="url(#grass)"/>
+          <use href="#tree" transform="translate(81 177) scale(.74)"/><use href="#tree" transform="translate(17 195) scale(1.2)"/><use href="#tree" transform="translate(705 179)"/>
+          <g stroke="#fff0c9" stroke-width="7" stroke-linecap="round"><path d="M514 168l230-21m-211 4v34m48-38v34m48-39v35m48-40v35m48-39v35"/></g>
+          <ellipse cx="373" cy="257" rx="316" ry="71" fill="#cee096"/>
+          <ellipse cx="373" cy="259" rx="285" ry="58" fill="none" stroke="#fff9ce" stroke-dasharray="9 9" stroke-width="3" opacity=".76"/>
+          <g fill="none" stroke="#77b375" stroke-linecap="round" stroke-width="4"><path d="M51 270l-6-8m12 7l4-12m133 77l-4-8m10 7l3-7m424 5l-5-9m10 7l6-12M668 213l-4-8m12 7l3-7M249 179l-3-6m9 6l4-9"/></g>
+          <use href="#bloom" x="86" y="321"/><use href="#bloom" x="62" y="307"/><use href="#bloom" x="684" y="289"/><use href="#bloom" x="699" y="302"/><use href="#bloom" x="138" y="193"/><use href="#bloom" x="505" y="335"/>
+        </svg>
+        <canvas id="playground" width="1480" height="736"></canvas>
+        <button class="pickPet" aria-pressed="true"></button>
+        <button class="pickPet" aria-pressed="false"></button>
+        <select id="nameA" class="petFlag" aria-label="切换第一只宠物"></select>
+        <select id="nameB" class="petFlag" aria-label="切换第二只宠物"></select>
+        <div class="watch"><button id="pausePlay">Ⅱ 暂停</button><button id="again">↻ 重来</button></div>
+      </div>
+      <div class="tryRow"><strong id="commandPet"></strong><button id="sayHi">打个招呼</button><button id="chaseMe">追对方</button><button id="spitFire">喷火</button></div>
+    </section>
+    <section class="story"><h2>刚才发生了什么</h2><ol id="stories" aria-live="polite"></ol></section>
+  </div>
+</dialog>
+<dialog id="newMove">
+  <h2>教它一招<button id="closeMove">×</button></h2>
+  <div class="firstLink"><div id="chooseEvent"><b>当</b></div><span>→</span><button id="chooseStep">就 · 选动作</button></div>
+</dialog>
+<main>
+  <section id="network" aria-label="宠物行为图">
+    <div id="mapTools">
+      <button id="backMap" hidden>‹ 全图</button><strong id="flowTitle"></strong>
+      <div id="branchSwitch" hidden></div>
+      <button id="arrange" hidden title="恢复本页的自动排列">自动排列</button>
+      <button id="newMoveButton">＋ 新招</button>
+      <button id="autoRun" aria-pressed="true">自动运行</button>
+    </div>
+
+    <div id="mapPane"><div id="fitSpace"><div id="board"></div></div></div>
+    <div id="mapFoot"><button id="testToggle">模拟事件</button><div id="testEvents" hidden></div><output id="previewState" role="status"></output><button id="mapLive">运行记录</button><details id="extrasMenu"><summary>更多</summary><div><a href="debug.html">动作调试</a><a href="index.html" target="_blank">网页桌面 ↗</a><button id="reset">重置当前物种</button></div></details></div>
+  </section>
+  <aside id="inspector">
+    <div id="mapTabs"><strong id="editTab">节点</strong><button id="liveTab" hidden>运行记录</button><button id="hidePanel" aria-label="收起侧栏">×</button></div>
+    <section id="properties"></section>
+    <button id="moreSettings">整条路线 ›</button>
+    <div id="palette" hidden></div>
+    <section id="monitor">
+      <h2>宠物参数 <small id="live">未连接</small></h2>
+      <p id="offline">在同一浏览器打开<a href="index.html" target="_blank" rel="noopener">网页桌面 ↗</a>，即可查看实际数值。</p>
+      <div id="stream" hidden>
+        <select id="pet" aria-label="观察宠物"></select>
+        <p id="now"></p><h3>运行时触发记录</h3><div id="trace"></div><div id="values"></div>
+      </div>
+    </section>
+  </aside>
+</main>
+<dialog id="newEvent"><form>
+  <h2>新建互动事件</h2><p>用接收方的口吻命名，例如「听到吼叫」。</p>
+  <input required maxlength="24" aria-label="事件名称" placeholder="事件名称">
+  <div class="row"><button id="cancelEvent" type="button">取消</button><button>使用这个事件</button></div>
+</form></dialog>
+<div id="linkMenu" popover="manual"></div>
+<dialog id="motionLibrary" aria-labelledby="motionTitle" aria-describedby="motionHint">
+  <div class="title">
+    <h2 id="motionTitle"></h2>
+    <button id="confirmMotion"></button>
+    <button id="closeLibrary">关闭</button>
+  </div>
+  <div class="motionBody">
+    <div class="motionPick">
+      <p id="motionHint"></p>
+      <label class="row" for="motionChoices">动作<select id="motionChoices" autofocus></select></label>
+      <div class="row">
+        <small id="motionDetail"></small>
+        <label title="稍后手动连线"><input type="checkbox" id="standalone"> 独立放置</label>
+      </div>
+    </div>
+    <div class="motionView">
+      <div class="motionStage">
+        <canvas id="motionPreview" width="576" height="400" tabindex="0" role="slider"
+          aria-label="动作预览视角" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0"
+          aria-description="左右拖动或按左右方向键旋转，双击复位"></canvas>
+        <div id="motionProgress"></div>
+      </div>
+      <div class="motionViewTools">
+        <span>↔ 左右拖动旋转</span>
+        <span id="motionAngle" aria-hidden="true"></span>
+        <button id="resetMotionView" aria-label="重置预览视角">复位</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+<output id="notice" role="alert" hidden></output>
+<script type="module" src="./behavior.js"></script>
+</body>
+</html>

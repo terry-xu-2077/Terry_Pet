@@ -10,7 +10,9 @@ body {margin:0; min-height:100dvh; display:grid; place-items:center; background:
 #debugger button[aria-pressed=true], #debugger #stPlay {background:#21786c; border-color:#21786c; color:white}
 #debugger #petSwitch {font-weight:600; padding:0 12px 0 3px; background:#f0f4ec; border-radius:18px}
 #petSwitch canvas {width:44px; height:40px}
-#debugger #backToDesktop {margin-left:auto; color:inherit; font-weight:600; text-decoration:none; padding:8px 10px}
+#debugger #toBehavior {margin-left:auto; color:#186457; text-decoration:none; background:#e0f1e6; font-weight:600; border-radius:11px; padding:8px 12px}
+#debugger #toBehavior:hover {background:#cbe8da}
+#debugger #backToDesktop { color:inherit; font-weight:600; text-decoration:none; padding:8px 10px}
 #petPicker {position:absolute; z-index:2; top:66px; left:14px; background:#fffdf7; width:min(530px,calc(100% - 50px)); padding:10px; max-height:calc(100% - 105px); overflow:auto; box-shadow:0 9px 46px #14342736; border-radius:18px}
 #animalList {display:grid; grid-template-columns:repeat(auto-fit,minmax(92px,1fr)); gap:5px}
 #animalList button {flex-direction:column; font-size:13px; gap:0; padding:5px 2px}

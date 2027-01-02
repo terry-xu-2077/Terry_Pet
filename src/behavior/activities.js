@@ -2,7 +2,7 @@ import {clamp} from '../engine/math.js';
 
 // Score non-ball everyday intents: rest/wake, companion social interaction, exploration, and begging when hungry.
 // Returns 0 for ineligible intents so memory preferences can only bias eligible actions.
-export function scoreActivities(scores, {actor, traits = {}, rest, social, explore, care = null}) {
+export function scoreActivities(scores, {actor, traits = {}, rest, social, explore, care = null}, begLimit = 0.36) {
   const lazy = traits.lazy ?? 0.5;
   const curiosity = traits.curiosity ?? 0.5;
   const talkative = traits.talkative ?? 0.5;
@@ -55,8 +55,8 @@ export function scoreActivities(scores, {actor, traits = {}, rest, social, explo
     scores.explore = raw > 0.05 ? clamp(raw) : 0;
   }
 
-  if (care?.canBeg && hunger < 0.36) {
-    scores.beg = clamp((1 - hunger / 0.38) * (0.46 + 0.16 * talkative + 0.14 * affinity));
+  if (care?.canBeg && hunger <= begLimit) {
+    scores.beg = clamp((1 - hunger / (begLimit + 0.02)) * (0.46 + 0.16 * talkative + 0.14 * affinity));
   } else {
     scores.beg = 0;
   }

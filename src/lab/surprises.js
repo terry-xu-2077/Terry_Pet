@@ -2,7 +2,7 @@ import {sceneDuration} from '../behavior/antics/surprises.js';
 import {furniture} from '../behavior/antics/furniture.js';
 import {el} from '../app/dom.js';
 import {ensemblePreview,drawEnsemble} from '../app/ensemble-preview.js';
-import {createJournal} from '../behavior/antics/journal.js';
+import {rehearsalJournal} from '../behavior/antics/journal.js';
 
 // Rehearse with disposable state, without touching the desktop journal.
 export function installSurprises(lab) {
@@ -31,7 +31,7 @@ export function installSurprises(lab) {
       '在桌面纸箱里取出'+furniture[choice.value].label+'，拖动摆放，点击召唤最近的宠物。';
     const world={width:460,height:196,scale:1,simTime:0};
     if(ride) world.rideArea=()=>({kind:el('rideKind').value,bounds:{left:36,right:424,top:65,bottom:181}});
-    const preview=ensemblePreview(choice.value,world,createJournal({random:()=>0}),[host.value,guest.value]);
+    const preview=ensemblePreview(choice.value,world,rehearsalJournal({random:()=>0}),[host.value,guest.value]);
     let last=performance.now(),active=false;
     function tick(now) {
       const state=preview.advance(Math.max(0,Math.min(0.1,(now-last)/1000))*(ride?Number(el('rideRate').value):1));

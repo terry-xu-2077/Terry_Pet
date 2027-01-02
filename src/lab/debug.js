@@ -16,6 +16,7 @@ function createDebugger() {
   const fit = createFitPanel(animals, draw);
   const selectPet = createPicker(animals, pet => {
     animal = pet;
+    el('toBehavior').href = 'behavior.html#'+encodeURIComponent(pet.species);
     preview.switchAnimal(pet);
     fit.select(pet);
   }, () => null);

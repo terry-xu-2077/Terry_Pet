@@ -31,7 +31,7 @@ test('Dinosaur rolls once per greeting and breathes fire below the 50% threshold
   }
 });
 
-test('A dinosaur greeting yawn singes a nearby pet in the fire path after the flame reaches it',()=>{
+test('A dinosaur greeting with fire singes a nearby pet in the fire path after the flame reaches it',()=>{
   const entries=[dino,animals.find(a=>a.id==='siamese'),animals.find(a=>a.id==='goldenHamster')];
   const positions=[[420,380,Math.PI/2],[510,380,-Math.PI/2],[327,380,Math.PI/2]];
   const scenes=entries.map((entry,i)=>{

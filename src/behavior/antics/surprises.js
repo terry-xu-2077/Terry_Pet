@@ -1,6 +1,6 @@
 import {clamp, mix, smoothstep as ease, wrapAngle} from '../../engine/math.js';
 import {stationTime} from './bicycle.js';
-import {antics} from './journal.js';
+import {antics} from './catalog.js';
 import {rollPose} from '../../animals/hamster/clips.js';
 
 const {sin,cos,atan2,abs} = Math;
@@ -14,6 +14,11 @@ const fireJet = t => ({
   reach:(fireRange-35)*progress(0.74,1.18,t)
 });
 export const runningFireDuration = 1.63-0.7;
+
+// A graph effect follows the final pose, without opening the jaw or steering the head.
+export function applyFireEffect(p,elapsed) {
+  Object.assign(p.fx,fireJet(elapsed+0.7),{jetTime:elapsed,jetYaw:p.root.yaw+p.head.yaw});
+}
 
 export function applyRunningFire(p, elapsed) {
   const {jet,reach}=fireJet(elapsed+0.7);
@@ -57,13 +62,13 @@ export function applySinged(p, species, age, heat, duration) {
 }
 
 // A greeting yawn is played locally, outside of the coordinated fire event.
-export function greetingFire(animal, actor, pose, scale, burst) {
-  if (burst == null || animal.id !== 'dino' || actor.clip !== 'yawn' ||
+export function greetingFire(animal, actor, pose, scale, burst, clip = actor.clip, contact) {
+  if (burst == null || animal.id !== 'dino' || !['yawn','fire'].includes(clip) ||
       !pose?.fx?.jet || !(pose.fx.reach > 0)) return null;
   const {mouthOrigin}=animal.solve(pose);
   const size=scale*animal.bodyScale;
-  return {burst,x:actor.x+mouthOrigin.x*size,y:actor.y+mouthOrigin.y*size,
-    yaw:pose.root.yaw,reach:pose.fx.reach*size,width:26*size*pose.fx.jet};
+  return {burst,...(contact?{contact}:{}),x:actor.x+mouthOrigin.x*size,y:actor.y+mouthOrigin.y*size,
+    yaw:pose.fx.jetYaw ?? pose.root.yaw,reach:pose.fx.reach*size,width:26*size*pose.fx.jet};
 }
 
 export function createGreetingScorch(random = Math.random) {
@@ -91,7 +96,8 @@ export function createGreetingScorch(random = Math.random) {
         const edge=abs(x*dy-y*dx)/width;
         if (edge>1) continue;
         lastHit.set(source,fire.burst);
-        return {since:time,heat:clamp(1.18-0.78*progress-0.52*edge,0.22,1),
+        const contact={event:fire.contact?.event??'被熏黑',depth:fire.contact?.depth??1,from:source,x:fire.x,y:fire.y};
+        return {since:time,contact,heat:clamp(1.18-0.78*progress-0.52*edge,0.22,1),
           duration:mix(...sootDurationRange,random())};
       }
     }

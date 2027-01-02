@@ -1,6 +1,6 @@
 import {ensemblePreview,drawEnsemble} from './ensemble-preview.js';
 import {animals} from '../animals/catalog.js';
-import {antics, createJournal} from '../behavior/antics/journal.js';
+import {antics, rehearsalJournal} from '../behavior/antics/journal.js';
 import {createHunt, startled, tailTip} from '../behavior/antics/hunt.js';
 import {moveStunt, stuntPose} from '../behavior/antics/ball.js';
 import {createBallPlay, ballPlayPose, moveAerial} from '../behavior/play.js';
@@ -18,7 +18,7 @@ export function createPreview(id) {
   const companion = pair && animals.find(a => a.species === (cat ? '猫' : '仓鼠'));
   const toy = createBall();
   const world = {width:460,height:196,topY:40,bottomY:175,dragId:null,scale:1,simTime:0,toy};
-  const journal = createJournal({random:() => 0,now:() => Math.round(world.simTime*1000)});
+  const journal = rehearsalJournal({random:() => 0,now:() => Math.round(world.simTime*1000)});
   const group = ensemblePreview(id,world,journal);
   if (group) return group;
   const hunt = createHunt('self',journal);

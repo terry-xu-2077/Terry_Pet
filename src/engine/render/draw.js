@@ -30,7 +30,7 @@ export function drawRig(c, x, y, scale, rig, skin, debug = false, decorate = nul
   const outlineRadius = OUTLINE_R_MODEL * outlineScale / bodyScale;
   scale *= bodyScale;
   const {pose} = rig;
-  const rearJet = pose.fx?.jet > 0 && cos(pose.root.yaw) < -1e-6;
+  const rearJet = pose.fx?.jet > 0 && cos(pose.fx.jetYaw ?? pose.root.yaw) < -1e-6;
   if (pose.fx?.size != null) {
     if (pose.fx.size < 0.02) return rig;
     y -= pose.root.y * scale * (1-pose.fx.size)*0.927;

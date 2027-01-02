@@ -182,12 +182,15 @@ export function createScreenToy(invoke, onStatus, random = Math.random) {
     });
   }
 
-  function advance(dt, actor, {allow, automatic, active, time, scale, duck, screen, reach:ballReach}) {
+  function advance(dt, actor, {allow, automatic, allowScan, active, time, scale, duck, screen, reach:ballReach}) {
     if (!active || !enabled) {
       clear();
       return {};
     }
-    if (!prop && !scanning && allow && (queued || automatic && time >= nextScan)) scan(actor, time, duck, scale, screen);
+    if (!prop && !scanning && allow && (queued || automatic && time >= nextScan)) {
+      if (queued || !allowScan || allowScan()) scan(actor, time, duck, scale, screen);
+      else nextScan = time + 15;
+    }
     if (!prop) return {};
     if (prop.phase === 'held') {
       if (time - (lastUpdate ?? -1) >= 1 / 30 - 1e-5) paint(time);

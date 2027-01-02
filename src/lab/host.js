@@ -52,6 +52,9 @@ const endings = {escaped:'脱身', safe:'安全', hidden:'躲藏', lost:'跟丢'
   timeout:'时间到', gone:'目标离开', distracted:'转移注意', yield:'让给同伴',interrupted:'被打断', switched:'切换目标'};
 const percent = value => Math.round(value*100)+'%';
 
+const monitor = location.protocol === 'http:' && typeof BroadcastChannel === 'function'
+  ? new BroadcastChannel('terrypet.behavior') : null;
+let nextSample = 0;
 function inspect(pets,points,dt) {
   elapsed += dt;
   const rows = pets.map(pet => {
@@ -67,6 +70,10 @@ function inspect(pets,points,dt) {
     previous = changes;
   }
   snapshot = {time:elapsed,pets:rows,events};
+  if (monitor && performance.now() >= nextSample) {
+    nextSample = performance.now() + 400;
+    monitor.postMessage(pets.map((pet,i) => ({id:pet.petId,name:rows[i].name,intent:rows[i].intent,scores:rows[i].scores,values:pet.parameters(),triggers:pet.triggerState()})));
+  }
   renderInspector();
 }
 function renderInspector() {

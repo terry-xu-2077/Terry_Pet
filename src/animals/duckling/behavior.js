@@ -367,7 +367,7 @@ export function createDuckBehavior(animal, world, random = Math.random) {
       }
       const sleepAt = traits ? mix(32, 18, traits.lazy) : 24;
       const sitAt = traits ? mix(12, 6, traits.lazy) : 9;
-      const rest = t > sleepAt ? 'sleep' : t > sitAt ? 'sit' : t > 5 && t < 6.85 ? 'wag' : 'idle';
+      const rest = world.allowIdleSleep !== false && t > sleepAt ? 'sleep' : t > sitAt ? 'sit' : t > 5 && t < 6.85 ? 'wag' : 'idle';
       player.play(rest, 0.26);
     }
   }

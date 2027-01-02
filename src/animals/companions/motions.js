@@ -1,3 +1,4 @@
+import {greetingFirePercent} from '../../behavior/sequences.js';
 import {Pose} from './pose.js';
 import {TAU,clamp,mix,frac,smoothstep,bump,wrapAngle,follow} from '../../engine/math.js';
 import {walkFoot} from '../../engine/gait.js';
@@ -230,11 +231,11 @@ export function companionDynamics(animal) {
   const ground=groundPace(id,animal.bodyScale);
   let runSeconds=0;
   return {
-    alternateGreeting: id==='dino' ? {clip:'yawn', chance:0.50} : null,
+    alternateGreeting: id==='dino' ? {clip:'yawn', chance:greetingFirePercent/100} : null,
     rollDodge:id==='dino',
     dodgeDistance:TAU*radiusFor(id)*animal.bodyScale,
     startle:({turtle:'trick',snail:'trick',bee:'stretch'})[id],
-    update(s,dt,{scale,moved,maxWalk,heading,target,canMove,random}) {
+    update(s,dt,{scale,moved,maxWalk,heading,target,canMove,random,graphManaged}) {
       if(ground&&s.mode==='perform'&&(s.clip==='walk'||s.clip==='run')){
         s.gaitPhase=frac(s.clipTime/clips[s.clip].duration);
         s.gaitMix=Number(s.clip==='run');
@@ -263,7 +264,7 @@ export function companionDynamics(animal) {
           }
         }
       }
-      if(id==='dino') {
+      if(id==='dino' && !graphManaged) {
         if(!running) {
           runSeconds=0;
           s.runFireTime=null;

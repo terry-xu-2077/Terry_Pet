@@ -64,7 +64,7 @@ export function createDesktopObservation(random = Math.random) {
   let pitch = 0;
   let weight = 0;
 
-  function advance(dt, actor, {cursor, peers, yarn, window, display, scale} = {}) {
+  function advance(dt, actor, {cursor, peers, yarn, window, display, scale, allowLook} = {}) {
     remaining -= dt;
     if (!cursor) {
       target = null;
@@ -84,7 +84,7 @@ export function createDesktopObservation(random = Math.random) {
       add(yarn, yarn?.speed > 24 ? 2.5 : 0.85, 410);
       for (const peer of peers) add(peer, 1.8, 420);
       add(nearestWindowEdge(actor, window, display), 1.35, 560);
-      if (candidates.length && random() < 0.82) {
+      if (candidates.length && (allowLook ? allowLook() : random() < 0.82)) {
         const point = candidates.reduce((best, next) => next.score > best.score ? next : best).point;
         target = {x: point.x, y: point.y};
         if (point === cursor) {

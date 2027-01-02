@@ -68,6 +68,12 @@ const zoneCloseLabel = document.getElementById('zoneCloseLabel');
 const lasso = {mode: 'off', drawing: false, pointerId: null, points: [], dragIdx: -1, hoverIdx: -1};
 
 const host = {
+  takeTrigger(id,rule) {
+    for (const pet of pets.values()) if (pet.petId === id) return pet.takeTrigger(rule);
+  },
+  parametersFor(id) {
+    for (const pet of pets.values()) if (pet.petId === id) return pet.parameters();
+  },
   invoke,
   async scanCircle(request) {
     if (screenProp || scanPending) return null;

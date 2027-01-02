@@ -143,7 +143,8 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
   function selectMode(id, perform = false) {
     const {toy, simTime} = world;
     const alternate = dynamics?.alternateGreeting;
-    if (alternate && id === animal.call && !cat.grabbed) {
+    // Hosts with a behavior canvas schedule greeting clips on their own timeline.
+    if (alternate && id === animal.call && !cat.grabbed && !world.hasMotionGraph?.(animal)) {
       if (random() < alternate.chance) {
         id = alternate.clip;
         perform = true;
@@ -533,7 +534,8 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
     cat.travelVz = ((cat.y - prevY) * invScale) / max(0.004, dt);
 
     advanceDynamics(cat, dt, {
-      ...movement, random, scale, moved, canMove, isSwiping, target, heading, isSleeping
+      ...movement, random, scale, moved, canMove, isSwiping, target, heading, isSleeping,
+      graphManaged:world.hasMotionGraph?.(animal)
     });
 
     advanceRunFatigue(cat, dt, canMove && cat.gaitMix > 0.45, personality.endurance);
@@ -550,7 +552,7 @@ export function createPursuitBehavior(animal,world,random=Math.random,dynamics) 
         if (cat.clip === 'walk' || cat.clip === 'run') transitionTo('idle', 0.18);
         if (cat.mode === 'follow' && !cat.autoPlay && !cat.returning && !isQuirk) {
           cat.restTime += dt;
-          const sleepAt = mix(34, 24, personality.lazy);
+          const sleepAt = world.allowIdleSleep === false ? Infinity : mix(34, 24, personality.lazy);
           const kneadAt = sleepAt - 6;
           if (cat.clip === 'loading' && cat.clipTime > animal.clips.loading.duration) {
             transitionTo('sit', 0.24);

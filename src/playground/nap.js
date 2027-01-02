@@ -20,7 +20,7 @@ export function createPetNap(random = Math.random) {
     cooldown = 4;
   }
 
-  function advance(dt, actor, {cursor, scale, species, canDoze, bumped, held}) {
+  function advance(dt, actor, {cursor, scale, species, canDoze, bumped, held, allowDoze = () => true}) {
     cooldown = Math.max(0, cooldown - dt);
     const stroking = cursor.speed >= 15 && cursor.speed <= 505 &&
       inPetGrabArea(cursor.x, cursor.y, petGrabArea(actor, scale, species));
@@ -40,6 +40,7 @@ export function createPetNap(random = Math.random) {
     }
     strokes = !cooldown && canDoze && stroking ? strokes + dt : Math.max(0, strokes - dt * 1.7);
     if (!held && (asleep || lyingDown || strokes >= 2.1)) {
+      if (!asleep && !lyingDown && !allowDoze()) { strokes = 0; return {}; }
       remaining = 5 + random() * 25;
       settle = 0.55;
       strokes = 0;

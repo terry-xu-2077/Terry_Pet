@@ -104,6 +104,7 @@ struct PawContact {
 
 #[derive(Clone, Deserialize, Serialize)]
 struct GreetingFire {
+    contact: Option<serde_json::Value>,
     burst: f64,
     x: f64,
     y: f64,
@@ -148,6 +149,8 @@ struct PetPoint {
     available: bool,
     greeting_to: Option<usize>,
     greeting_fire: Option<GreetingFire>,
+    #[serde(default)]
+    interactions: Vec<serde_json::Value>,
     approaching: Option<usize>,
     curiosity: Option<f64>,
     #[serde(default)]

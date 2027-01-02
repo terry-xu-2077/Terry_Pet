@@ -3,7 +3,7 @@ import {root, read, buildScript, sounds} from './web-assets.mjs';
 
 // Use the very same overlay and settings window as the single-window desktop build.
 const platform = {localStorage:'window.terryLab.storage', 'globalThis.localStorage':'window.terryLab.storage'};
-const [desktop,settings,panel,wallpaper,adapter,overlay,config,arenaTemplate,arenaCss,debugTemplate,debugCss,debug] = await Promise.all([
+const [desktop,settings,panel,wallpaper,adapter,overlay,config,arenaTemplate,arenaCss,debugTemplate,debugCss,debug,behaviorTemplate,behaviorCss,behavior] = await Promise.all([
   read('src/desktop/index.html'), read('src/desktop/settings.html'), read('src/lab/panel.html'), read('src/lab/style.css'),
   buildScript('src/lab/host.js',{TERRY_OFFLINE_SFX:JSON.stringify(sounds)}),
   buildScript('src/lab/main.js',{...platform,TERRY_OFFLINE_SFX:'window.terryLab.sounds'}),
@@ -11,7 +11,8 @@ const [desktop,settings,panel,wallpaper,adapter,overlay,config,arenaTemplate,are
     TERRY_OFFLINE_ICONS:'parent.terryLab.icons',
     localStorage:'parent.terryLab.storage','globalThis.localStorage':'parent.terryLab.storage'}),
   read('src/lan/index.html'),read('src/lan/styles.css'),
-  read('src/lab/debug.html'),read('src/lab/debug.css'),buildScript('src/lab/debug.js')
+  read('src/lab/debug.html'),read('src/lab/debug.css'),buildScript('src/lab/debug.js'),
+  read('src/lab/behavior.html'),read('src/lab/behavior.css'),buildScript('src/lab/behavior.js')
 ]);
 const icons = {};
 for (const name of await readdir(new URL('src/desktop/icons/',root))) {
@@ -40,7 +41,14 @@ const debugHtml = debugTemplate.replace('<!doctype html>',generated)
   .replace('<script type="module" src="./debug.js"></script>',()=>'<script>'+debug.outputFiles[0].text+'</script>')
   .replaceAll('\r\n','\n');
 
-for (const [file,output] of [['index.html',html],['debug.html',debugHtml]]) {
+const networkCss = await read('src/lab/network.css');
+const behaviorHtml = behaviorTemplate.replace('<!doctype html>',generated)
+  .replace('<link rel="stylesheet" href="behavior.css">',()=>'<style>'+behaviorCss+'</style>')
+  .replace('<link rel="stylesheet" href="network.css">',()=>'<style>'+networkCss+'</style>')
+  .replace('<script type="module" src="./behavior.js"></script>',()=>'<script>'+behavior.outputFiles[0].text+'</script>')
+  .replaceAll('\r\n','\n');
+
+for (const [file,output] of [['index.html',html],['debug.html',debugHtml],['behavior.html',behaviorHtml]]) {
   if (process.argv.includes('--check')) {
     if ((await read(file)).replaceAll('\r\n','\n') !== output) throw Error(file+' is out of date. Run node scripts/build.mjs');
   } else {
